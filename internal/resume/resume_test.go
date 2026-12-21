@@ -364,13 +364,42 @@ func TestR8_InvalidModelJSONRejected(t *testing.T) {
 	})
 }
 
-// TestR63_TruncatedPDFRefusedBeforeAnyCall: a PDF with no end-of-file marker
-// is damaged, so LeGaJ says so itself and sends nothing.
+// truncatedPDF has no end-of-file marker: a download or sync cut short.
+var truncatedPDF = []byte("%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\n2 0 obj << /Length 900 >> stream\nBT /F1 11 Tf")
+
+// TestR63_TruncatedPDFRefusedAtUpload: a damaged PDF is refused when it's
+// uploaded, so it never becomes the current resume that Applied rows pin
+// (R10) and nothing is stored (gate V3-1 CR4).
+func TestR63_TruncatedPDFRefusedAtUpload(t *testing.T) {
+	f := newFixture(t)
+	_, err := f.svc.Store(ctx, "cv.pdf", truncatedPDF)
+	if apperr.CodeOf(err) != apperr.CodeInvalid || !strings.Contains(err.Error(), "damaged or incomplete") {
+		t.Fatalf("err = %v, want the damaged-PDF message", err)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(f.dir, "resumes")); len(entries) != 0 {
+		t.Fatalf("the refused upload left %d files", len(entries))
+	}
+	if len(f.ai.Requests()) != 0 {
+		t.Fatal("a damaged PDF was sent to Gemini")
+	}
+}
+
+// TestR63_TruncatedPDFRefusedBeforeAnyCall: a stored PDF that was damaged
+// after upload, or stored by V2 before uploads were checked, is refused
+// before the read, so LeGaJ says so itself and sends nothing. (Changed by
+// design in gate V3-1: Store now refuses a damaged upload, so the damage is
+// made on disk.)
 func TestR63_TruncatedPDFRefusedBeforeAnyCall(t *testing.T) {
 	f := newFixture(t)
-	truncated := []byte("%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\n2 0 obj << /Length 900 >> stream\nBT /F1 11 Tf")
-	info, err := f.svc.Store(ctx, "cv.pdf", truncated)
+	info, err := f.svc.Store(ctx, "cv.pdf", samplePDF)
 	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := f.svc.Path(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, truncatedPDF, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	_, err = f.svc.Parse(ctx, info.ID)
@@ -379,6 +408,46 @@ func TestR63_TruncatedPDFRefusedBeforeAnyCall(t *testing.T) {
 	}
 	if len(f.ai.Requests()) != 0 {
 		t.Fatal("a damaged PDF was sent to Gemini")
+	}
+}
+
+// TestR63_PaddedPDFStillSent: some scanners and sync tools pad a finished
+// PDF with NULs or whitespace after its end-of-file marker. Such a file is
+// complete, so it's sent, not refused as damaged (gate V3-1 CR10).
+func TestR63_PaddedPDFStillSent(t *testing.T) {
+	padded := append(append([]byte{}, samplePDF...), make([]byte, 8192)...)
+	padded = append(padded, []byte("\r\n \t\n")...)
+	f := newFixture(t)
+	info, err := f.svc.Store(ctx, "cv.pdf", padded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.ai.PushErr(apperr.New(apperr.CodeAIUnavailable, "stop here"))
+	_, err = f.svc.Parse(ctx, info.ID)
+	if strings.Contains(fmt.Sprint(err), "damaged or incomplete") {
+		t.Fatalf("a padded, complete PDF was refused: %v", err)
+	}
+	if len(f.ai.Requests()) != 1 {
+		t.Fatalf("%d requests, want the PDF sent once", len(f.ai.Requests()))
+	}
+}
+
+// TestR63_TrailingDataAfterEOFAccepted: a few kilobytes of other data after
+// %%EOF (an appended mail signature, sync metadata) don't make a complete
+// PDF "damaged"; refusing it would block the upload outright (gate V3-1 r2).
+func TestR63_TrailingDataAfterEOFAccepted(t *testing.T) {
+	trailing := append(append([]byte{}, samplePDF...), bytes.Repeat([]byte("x-sync-meta: 0123456789abcdef\n"), 400)...)
+	f := newFixture(t)
+	info, err := f.svc.Store(ctx, "cv.pdf", trailing)
+	if err != nil {
+		t.Fatalf("Store refused a complete PDF with trailing data: %v", err)
+	}
+	f.ai.PushErr(apperr.New(apperr.CodeAIUnavailable, "stop here"))
+	if _, err := f.svc.Parse(ctx, info.ID); strings.Contains(fmt.Sprint(err), "damaged or incomplete") {
+		t.Fatalf("Parse refused it: %v", err)
+	}
+	if len(f.ai.Requests()) != 1 {
+		t.Fatalf("%d requests, want the PDF sent once", len(f.ai.Requests()))
 	}
 }
 

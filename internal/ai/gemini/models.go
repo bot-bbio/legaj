@@ -10,12 +10,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/bot-bbio/legaj/internal/ai"
 	"github.com/bot-bbio/legaj/internal/apperr"
-	"github.com/bot-bbio/legaj/internal/logx"
 )
 
 // maxModelPages bounds the listing walk, in case a page token repeats.
@@ -59,18 +58,27 @@ func (c *Client) ListModels(ctx context.Context) ([]ai.ModelInfo, error) {
 		if token != "" {
 			q.Set("pageToken", token)
 		}
-		hreq, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(baseURL, "/")+"?"+q.Encode(), nil)
+		pageURL := strings.TrimSuffix(baseURL, "/") + "?" + q.Encode()
+		// Retried once on a 5xx, 408 or dropped connection, so one blip
+		// doesn't send the app to its fallback list (gate V3-1 CR8). A 429
+		// isn't retried: its wait can be a minute, and the caller has a list.
+		res, err := c.retrying(ctx, "(model list)", ListAttempts, func() (result, error) {
+			hreq, err := http.NewRequestWithContext(ctx, http.MethodGet, pageURL, nil)
+			if err != nil {
+				return result{}, apperr.Wrap(err, apperr.CodeInternal, apperr.GenericMessage)
+			}
+			res, err := c.send(ctx, hreq, key)
+			if res.status == http.StatusTooManyRequests {
+				res.retryable = false
+			}
+			return res, err
+		})
 		if err != nil {
-			return nil, apperr.Wrap(err, apperr.CodeInternal, apperr.GenericMessage)
-		}
-		start := time.Now()
-		res, err := c.send(ctx, hreq, key)
-		outcome := "ok"
-		if err != nil {
-			outcome = "error"
-		}
-		logx.LogAICall(c.log, logx.AICall{Provider: "gemini", Model: "(model list)", Status: res.status, Attempt: 1, Duration: time.Since(start), Outcome: outcome})
-		if err != nil {
+			if res.status == http.StatusNotFound && apperr.CodeOf(err) == apperr.CodeInvalid {
+				// send's 404 message is about a selected model; none was. A
+				// 404 that send read as a bad key keeps the key message.
+				return nil, apperr.Wrap(err, apperr.CodeAIUnavailable, "Gemini's list of models isn't available right now. Try again later.")
+			}
 			return nil, err
 		}
 		var page struct {
@@ -133,14 +141,16 @@ func versionParts(v string) []int {
 }
 
 // displayName keeps a listed display name short and printable, falling back
-// to the ID.
+// to the ID. Control characters (C0, C1), format characters (bidi overrides,
+// zero-width, BOM) and line separators go: they can hide, reorder or break
+// the text shown in Settings.
 func displayName(name, id string) string {
-	name = strings.Map(func(r rune) rune {
-		if r < ' ' || r == 0x7f {
+	name = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) {
 			return -1
 		}
 		return r
-	}, strings.TrimSpace(name))
+	}, name))
 	if name == "" {
 		return id
 	}

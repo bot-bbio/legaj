@@ -241,26 +241,135 @@ func TestR34_UnsafeMessageOnlyInLiveSuite(t *testing.T) {
 // R67: no model ID is built into the app outside the seed
 // ---------------------------------------------------------------------------
 
-// modelIDLiteral is a quoted Gemini model ID such as "gemini-3.1-flash-lite".
-var modelIDLiteral = regexp.MustCompile("[\"`]gemini-[0-9]")
+// modelID matches a model ID such as gemini-3.1-flash-lite, an alias such as
+// gemini-flash-latest (which can move to a preview), or another Google family
+// (gemma-3-27b-it), however it's quoted or prefixed ("models/gemini-…", a
+// comment). "gemini" alone, the package and API name, doesn't match, nor
+// does a name like the key's Credential Manager entry "gemini-api-key".
+var modelID = regexp.MustCompile(`\bgemini-([0-9]|(flash|pro|ultra|nano|exp|live|embedding)\b)|\bgemma-[0-9]`)
+
+// seedDeclaration is the one line allowed to name a model: the seed.
+var seedDeclaration = regexp.MustCompile(`^\s*DefaultModel\s*=\s*"gemini-[0-9][^"]*"\s*$`)
+
+// appCode reports whether rel is app code the R67 rule covers: Go outside
+// tests, and the frontend's sources outside tests and the e2e harness.
+func appCode(rel string) bool {
+	switch {
+	case strings.HasSuffix(rel, "_test.go"), strings.HasSuffix(rel, ".test.ts"), strings.HasSuffix(rel, ".e2e.ts"),
+		strings.HasPrefix(rel, "frontend/e2e/"):
+		return false
+	case strings.HasSuffix(rel, ".go"):
+		return true
+	case strings.HasPrefix(rel, "frontend/"):
+		for _, ext := range []string{".ts", ".svelte", ".js", ".mjs", ".html"} {
+			if strings.HasSuffix(rel, ext) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// modelIDViolations lists the lines of src that name a model ID. In
+// gemini.go only the seed's declaration may (R67, D42).
+func modelIDViolations(rel string, src []byte) []string {
+	var out []string
+	for i, line := range strings.Split(string(src), "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		if !modelID.MatchString(line) {
+			continue
+		}
+		if rel == "internal/ai/gemini/gemini.go" && seedDeclaration.MatchString(line) {
+			continue
+		}
+		out = append(out, rel+":"+strconv.Itoa(i+1)+": "+strings.TrimSpace(line))
+	}
+	return out
+}
+
+// TestR67_DetectorCatchesModelIDs: the rule sees IDs in every form app code
+// can hold them, and exempts only the seed (gate V3-1 F6).
+func TestR67_DetectorCatchesModelIDs(t *testing.T) {
+	for _, c := range []struct {
+		rel, src string
+		want     int
+	}{
+		{"frontend/src/views/Settings.svelte", `<option value='gemini-2.5-flash'>Flash</option>`, 1},
+		{"frontend/src/lib/models.ts", "export const fallback = `gemini-3.1-flash`;", 1},
+		{"internal/ai/chain.go", `const next = "models/gemini-3.1-flash"`, 1},
+		{"internal/core/core.go", "// falls back to gemini-2.5-flash", 1},
+		// Aliases and other families are model IDs too (gate V3-1 r2 C2-3).
+		{"internal/ai/chain.go", `fallback := "gemini-flash-latest"`, 1},
+		{"internal/ai/chain.go", `fallback := "gemini-flash-lite-latest"`, 1},
+		{"frontend/src/lib/models.ts", "const local = 'gemma-3-27b-it';", 1},
+		{"internal/ai/gemini/gemini.go", "package gemini // talks to the gemini API", 0},
+		{"internal/secrets/secrets.go", `keyringUser = "gemini-api-key"`, 0},
+		{"internal/ai/gemini/gemini.go", "const (\n\tDefaultModel = \"gemini-3.1-flash-lite\"\n)", 0},
+		{"internal/ai/gemini/gemini.go", "\tDefaultModel = \"gemini-3.1-flash-lite\"\n\tsecond = \"gemini-2.5-flash\"", 1},
+		{"internal/ai/gemini/gemini.go", "\tDefaultModel = \"gemini-3.1-flash-lite\" // or gemini-2.5-flash", 1},
+	} {
+		if got := len(modelIDViolations(c.rel, []byte(c.src))); got != c.want {
+			t.Errorf("%s %q: %d violations, want %d", c.rel, c.src, got, c.want)
+		}
+	}
+	for rel, want := range map[string]bool{
+		"internal/ai/gemini/models.go":        true,
+		"internal/ai/gemini/models_test.go":   false,
+		"frontend/src/views/Settings.svelte":  true,
+		"frontend/src/lib/api.ts":             true,
+		"frontend/src/views/Settings.test.ts": false,
+		"frontend/e2e/fixtures.ts":            false,
+		"scripts/live.ps1":                    false,
+		"README.md":                           false,
+	} {
+		if got := appCode(rel); got != want {
+			t.Errorf("appCode(%s) = %v, want %v", rel, got, want)
+		}
+	}
+}
 
 func TestR67_NoModelIDOutsideTheSeed(t *testing.T) {
 	root := repoRoot(t)
 	var violations []string
 	walkFiles(t, root, func(rel, abs string) {
-		if !strings.HasSuffix(rel, ".go") || strings.HasSuffix(rel, "_test.go") || rel == "internal/ai/gemini/gemini.go" {
+		if !appCode(rel) {
 			return
 		}
 		src, err := os.ReadFile(abs)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if modelIDLiteral.Match(src) {
+		violations = append(violations, modelIDViolations(rel, src)...)
+	})
+	if len(violations) > 0 {
+		t.Fatalf("model IDs belong only in the seed (gemini.DefaultModel); everything else comes from the live listing (R67, D42):\n%s", strings.Join(violations, "\n"))
+	}
+}
+
+// ---------------------------------------------------------------------------
+// R50: the one allowed side-by-side split is the Files tab's details pane
+// ---------------------------------------------------------------------------
+
+// TestR50_AllowedSplitOnlyInFiles: the layout suite's side-column check
+// exempts anything under data-allowed-split, so the attribute may appear
+// only in the Files view (R58), never on another screen (gate V3-1 F2).
+func TestR50_AllowedSplitOnlyInFiles(t *testing.T) {
+	root := repoRoot(t)
+	var violations []string
+	walkFiles(t, root, func(rel, abs string) {
+		if !strings.HasPrefix(rel, "frontend/src/") || !appCode(rel) || rel == "frontend/src/views/Files.svelte" {
+			return
+		}
+		src, err := os.ReadFile(abs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(src, []byte("data-allowed-split")) {
 			violations = append(violations, rel)
 		}
 	})
 	if len(violations) > 0 {
-		t.Fatalf("model IDs belong only in the seed (gemini.DefaultModel); everything else comes from the live listing (R67, D42):\n%s", strings.Join(violations, "\n"))
+		t.Fatalf("data-allowed-split exempts a screen from R50's no-side-column check; only views/Files.svelte may use it:\n%s", strings.Join(violations, "\n"))
 	}
 }
 

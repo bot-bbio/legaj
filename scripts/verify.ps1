@@ -113,8 +113,18 @@ Invoke-Step 'svelte-check' { Invoke-InFrontend { & $npm run check } }
 Invoke-Step 'eslint' { Invoke-InFrontend { & $npm run lint } }
 Invoke-Step 'vitest' { Invoke-InFrontend { & $npm run test } }
 # Layout in a real browser (R70): the build from above, served on loopback,
-# in Microsoft Edge (WebView2's engine) against a fake backend.
-Invoke-Step 'layout suite (Edge)' { Invoke-InFrontend { & $npm run e2e } }
+# in Microsoft Edge (WebView2's engine) against a fake backend. The preview
+# server gets a free loopback port for this run, so two verifies (two
+# worktrees) can run at once (gate V3-1 F7).
+$probe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+$probe.Start()
+$env:LEGAJ_E2E_PORT = [string]$probe.LocalEndpoint.Port
+$probe.Stop()
+try {
+    Invoke-Step 'layout suite (Edge)' { Invoke-InFrontend { & $npm run e2e } }
+} finally {
+    Remove-Item Env:\LEGAJ_E2E_PORT -ErrorAction SilentlyContinue
+}
 
 # --- App -------------------------------------------------------------------
 if ($SkipAppBuild) {

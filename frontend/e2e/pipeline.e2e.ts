@@ -1,12 +1,15 @@
 /**
  * Pipeline layout in a real browser (R46, R50, R70).
  *
- * Item 5 proves the harness on the V2 bugs the user hit: they're asserted as
- * expected failures (`test.fail`), so this run passes only while the checks
- * still see them. The checks' own correctness is shown in
- * layout-checks.e2e.ts, and a screen V2 gets right is the control.
- * Item 25 rebuilds the table, removes the `test.fail` marks and widens the
- * matrix to every viewport and scheme.
+ * Item 5 proves the harness on the V2 bugs the user hit. Each V2 test opens
+ * the screen, asserts that the check reports that very bug, and that every
+ * backend call was handled. A broken setup (a renamed button, an unhandled
+ * call, a missing table) therefore fails the run, where an expected failure
+ * (`test.fail`) would have passed it (gate V3-1 CR1, F3). The checks' own
+ * correctness is shown in layout-checks.e2e.ts, and a screen V2 gets right is
+ * the control. Items 25 (R46) and 30 (R50) fix the bugs: they turn these
+ * assertions into `toEqual([])` and widen the matrix to every viewport and
+ * scheme.
  */
 import { expect, test, type Page } from '@playwright/test';
 
@@ -30,16 +33,19 @@ for (const viewport of [VIEWPORTS[0], VIEWPORTS[2]]) {
   test.describe(`V2 regressions at ${viewport.width}×${viewport.height} (item 25 fixes them)`, () => {
     test.use({ viewport });
 
-    test('R46: nothing scrolls or clips sideways', async ({ page }) => {
-      test.fail(true, "V2: the row links don't fit their 18rem column, and below ~1,330px the columns don't fit at all");
+    test("R46, V2 bug: the table scrolls sideways (the row links don't fit their 18rem column)", async ({ page }) => {
       await openPipeline(page);
-      expect(await horizontalOverflow(page)).toEqual([]);
+      expect(await horizontalOverflow(page)).not.toEqual([]);
+      await expectAllHandled(page);
     });
 
-    test('R46: headers stay over their columns after scrolling right', async ({ page }) => {
-      test.fail(true, "V2: the body scrolls sideways under a header row that doesn't (C52)");
+    test("R46, V2 bug: headers drift from their columns after scrolling right (C52)", async ({ page }) => {
       await openPipeline(page);
-      expect(await headerMisalignment(page, 'Applications')).toEqual([]);
+      const problems = await headerMisalignment(page, 'Applications');
+      expect(problems).not.toEqual([]);
+      // Real misalignments only: not "no table" or a header/cell count mismatch.
+      for (const p of problems) expect(p).toContain(': header ');
+      await expectAllHandled(page);
     });
   });
 }
@@ -47,12 +53,13 @@ for (const viewport of [VIEWPORTS[0], VIEWPORTS[2]]) {
 test.describe('V2 Review side panel (item 30 removes it)', () => {
   test.use({ viewport: VIEWPORTS[1] });
 
-  test('R50: no side column', async ({ page }) => {
-    test.fail(true, 'V2: Review opens as a 20–26rem column beside the table');
+  test('R50, V2 bug: Review opens as a 20–26rem column beside the table', async ({ page }) => {
     await openPipeline(page);
     await page.getByRole('button', { name: 'Review', exact: true }).click();
     await expect(page.getByRole('complementary', { name: 'Review' })).toBeVisible();
-    expect(await sideColumns(page)).toEqual([]);
+    const problems = await sideColumns(page);
+    expect(problems.some((p) => p.startsWith('"Review" '))).toBe(true);
+    await expectAllHandled(page);
   });
 });
 

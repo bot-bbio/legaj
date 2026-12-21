@@ -28,6 +28,11 @@ if (-not $env:LEGAJ_LIVE_GEMINI_KEY) {
     exit 1
 }
 
+# Run in an open session (.\scripts\live.ps1) instead of with -File, this
+# script shares that session's environment: restore what it changes.
+$savedHome = $env:LEGAJ_HOME
+$savedModel = $env:LEGAJ_LIVE_GEMINI_MODEL
+
 $scratch = Join-Path $env:TEMP ('legaj-live-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $scratch | Out-Null
 $env:LEGAJ_HOME = $scratch
@@ -45,7 +50,9 @@ try {
 } finally {
     Pop-Location
     Remove-Item Env:LEGAJ_LIVE_GEMINI_KEY -ErrorAction SilentlyContinue
-    Remove-Item Env:LEGAJ_LIVE_GEMINI_MODEL -ErrorAction SilentlyContinue
+    # Put back what the session had (gate V3-1 CR9).
+    if ($null -eq $savedHome) { Remove-Item Env:LEGAJ_HOME -ErrorAction SilentlyContinue } else { $env:LEGAJ_HOME = $savedHome }
+    if ($null -eq $savedModel) { Remove-Item Env:LEGAJ_LIVE_GEMINI_MODEL -ErrorAction SilentlyContinue } else { $env:LEGAJ_LIVE_GEMINI_MODEL = $savedModel }
     Remove-Item -Recurse -Force $scratch -ErrorAction SilentlyContinue
 }
 exit $code

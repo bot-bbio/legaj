@@ -8,10 +8,13 @@
 import { defineConfig } from '@playwright/test';
 
 // The config runs in Node; this frontend doesn't install Node's type
-// definitions, so the one field used is declared here.
-declare const process: { readonly execPath: string };
+// definitions, so the fields used are declared here.
+declare const process: { readonly execPath: string; readonly env: Readonly<Record<string, string | undefined>> };
 
-const port = 4179;
+// verify.ps1 picks a free port for each run (LEGAJ_E2E_PORT), so two
+// worktrees can verify at once; a hand run uses 4179.
+const requested = Number(process.env['LEGAJ_E2E_PORT']);
+const port = Number.isInteger(requested) && requested > 1024 && requested < 65536 ? requested : 4179;
 
 export default defineConfig({
   testDir: './e2e',

@@ -117,19 +117,86 @@ func TestR67_ListModelsRequest(t *testing.T) {
 }
 
 // TestR67_ListModelsErrorsMapped: listing errors carry the same honest
-// messages as any Gemini call (R63).
+// messages as any Gemini call (R63), except a 404: no model was selected, so
+// the listing says its own list is missing (gate V3-1 CR8).
 func TestR67_ListModelsErrorsMapped(t *testing.T) {
 	h := newHarness(t, reply{status: 400, body: errBody(400, "INVALID_ARGUMENT", "API key not valid.", "API_KEY_INVALID")})
 	if _, err := h.client.ListModels(context.Background()); apperr.CodeOf(err) != apperr.CodeAIKeyRejected {
 		t.Fatalf("err = %v, want key rejected", err)
 	}
+
+	h = newHarness(t, reply{status: 404, body: errBody(404, "NOT_FOUND", "x", "")})
+	_, err := h.client.ListModels(context.Background())
+	if apperr.CodeOf(err) != apperr.CodeAIUnavailable || strings.Contains(err.Error(), "selected") {
+		t.Fatalf("404: got %q %q, want unavailable with the listing's own message", apperr.CodeOf(err), err.Error())
+	}
+
+	// The key check still wins over the listing's 404 wording (gate V3-1 r2).
+	h = newHarness(t, reply{status: 404, body: errBody(404, "NOT_FOUND", "x", "API_KEY_INVALID")})
+	if _, err := h.client.ListModels(context.Background()); apperr.CodeOf(err) != apperr.CodeAIKeyRejected {
+		t.Fatalf("404 with a bad key: err = %v, want key rejected", err)
+	}
+}
+
+// TestR67_ListModelsFailsFastOnQuota: a listing that hits the quota isn't
+// retried (it would wait up to a minute per try); the caller falls back to
+// the list it has (gate V3-1 r2).
+func TestR67_ListModelsFailsFastOnQuota(t *testing.T) {
+	h := newHarness(t,
+		reply{status: 429, body: errBody(429, "RESOURCE_EXHAUSTED", "quota", ""), headers: map[string]string{"Retry-After": "60"}},
+		reply{status: 200, body: listing(t, "", map[string][]string{"gemini-3.1-flash-lite": nil})},
+	)
+	if _, err := h.client.ListModels(context.Background()); apperr.CodeOf(err) != apperr.CodeAIRateLimited {
+		t.Fatalf("err = %v, want rate limited", err)
+	}
+	if len(h.tr.requests) != 1 || len(h.sleeps) != 0 {
+		t.Fatalf("%d requests, %d waits: want one request, no wait", len(h.tr.requests), len(h.sleeps))
+	}
+}
+
+// TestR67_ListModelsRetriesTransientErrors: a 503 or a dropped connection on
+// the listing is retried like a generation call, so one blip doesn't send
+// the app to its fallback list (gate V3-1 CR8).
+func TestR67_ListModelsRetriesTransientErrors(t *testing.T) {
+	h := newHarness(t,
+		reply{status: 503, body: errBody(503, "UNAVAILABLE", "overloaded", "")},
+		reply{status: 200, body: listing(t, "", map[string][]string{"gemini-3.1-flash-lite": nil})},
+	)
+	models, err := h.client.ListModels(context.Background())
+	if err != nil {
+		t.Fatalf("ListModels: %v", err)
+	}
+	if got := ids(models); !slices.Equal(got, []string{"gemini-3.1-flash-lite"}) {
+		t.Fatalf("models = %q", got)
+	}
+	if len(h.tr.requests) != 2 || len(h.sleeps) != 1 {
+		t.Fatalf("%d requests, %d waits: want one retry after a wait", len(h.tr.requests), len(h.sleeps))
+	}
+
+	var replies []reply
+	for range 10 {
+		replies = append(replies, reply{status: 503, body: errBody(503, "UNAVAILABLE", "overloaded", "")})
+	}
+	h = newHarness(t, replies...)
+	if _, err := h.client.ListModels(context.Background()); apperr.CodeOf(err) != apperr.CodeAIUnavailable {
+		t.Fatalf("persistent 503: err = %v", err)
+	}
+	// Fewer tries than a generation call: the listing has a fallback, and a
+	// Settings refresh shouldn't spin for minutes (gate V3-1 r2).
+	if n := len(h.tr.requests); n != gemini.ListAttempts {
+		t.Fatalf("%d requests, want %d", n, gemini.ListAttempts)
+	}
 }
 
 // TestR67_ListedDisplayNamesCleaned: display names come from the network and
-// are shown in Settings, so control characters go, long ones are cut, and an
-// empty one falls back to the ID.
+// are shown in Settings, so control and format characters go (C0, C1,
+// bidi overrides, zero-width, line separators: they can reverse or hide
+// text), long ones are cut, and an empty one falls back to the ID.
 func TestR67_ListedDisplayNamesCleaned(t *testing.T) {
+	// Built from code points so no invisible character sits in this file.
+	invisible := string([]rune{0x202E, 0x200B, 0x0085, 0x2028, 0x2066, 0xFEFF})
 	body, _ := json.Marshal(map[string]any{"models": []any{
+		map[string]any{"name": "models/gemini-2.0-flash-lite", "displayName": "Gemini" + invisible + " Lite", "supportedGenerationMethods": []string{"generateContent"}},
 		map[string]any{"name": "models/gemini-3.1-flash-lite", "displayName": "Gemini\n3.1\x07 Flash-Lite", "supportedGenerationMethods": []string{"generateContent"}},
 		map[string]any{"name": "models/gemini-3.1-flash", "displayName": strings.Repeat("Ł", 200), "supportedGenerationMethods": []string{"generateContent"}},
 		map[string]any{"name": "models/gemini-2.5-flash", "displayName": "  ", "supportedGenerationMethods": []string{"generateContent"}},
@@ -145,6 +212,9 @@ func TestR67_ListedDisplayNamesCleaned(t *testing.T) {
 	}
 	if got["gemini-3.1-flash-lite"] != "Gemini3.1 Flash-Lite" {
 		t.Errorf("control characters kept: %q", got["gemini-3.1-flash-lite"])
+	}
+	if got["gemini-2.0-flash-lite"] != "Gemini Lite" {
+		t.Errorf("format characters kept: %+q", got["gemini-2.0-flash-lite"])
 	}
 	if n := len([]rune(got["gemini-3.1-flash"])); n != 80 {
 		t.Errorf("long name is %d runes, want 80", n)

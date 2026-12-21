@@ -58,12 +58,19 @@ func TestR63_APIErrorLogsStatusAndReasonOnly(t *testing.T) {
 	for _, verb := range []string{"%v", "%+v", "%#v", "%s"} {
 		leaks(t, "apiErr "+verb, fmt.Sprintf(verb, apiErr))
 		leaks(t, "err "+verb, fmt.Sprintf(verb, err))
+		// A copy of the struct, not only the pointer (gate V3-1 CR7).
+		leaks(t, "apiErr value "+verb, fmt.Sprintf(verb, *apiErr))
+	}
+	// Only the pointer is an error, so errors.As with a value target is a
+	// vet error instead of a match that silently never happens (gate V3-1 r2).
+	if _, ok := any(*apiErr).(error); ok {
+		t.Fatal("the APIError value type implements error; use pointer receivers")
 	}
 	if js, jerr := json.Marshal(apiErr); jerr == nil {
 		leaks(t, "apiErr as JSON", string(js))
 	}
 	var logged bytes.Buffer
-	logx.New(&logged, logx.NewRedactor(), slog.LevelDebug).Error("x", "err", err)
+	logx.New(&logged, logx.NewRedactor(), slog.LevelDebug).Error("x", "err", err, "value", *apiErr)
 	leaks(t, "logged error", strings.ReplaceAll(logged.String(), `\"`, `"`))
 	leaks(t, "AI call log", h.log.String())
 }
@@ -105,6 +112,56 @@ func TestR63_ErrorMessagesInOrder(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestR63_OnlyA400IsBlamedOnLeGaJ: R63's "most likely a LeGaJ bug" message
+// is for a request Gemini refused: a 400 it doesn't explain, or a 413 (LeGaJ
+// sent too much). Every other status still says whose problem it is (G9),
+// never V2's bare "couldn't process this request" (D51): a 407 is the user's
+// network proxy, anything else is unexpected and named by its status. A 408
+// is a timeout, so it's retried like a 5xx (gate V3-1 CR2, r2 C2-4).
+func TestR63_OnlyA400IsBlamedOnLeGaJ(t *testing.T) {
+	const (
+		rejected   = "Gemini couldn't accept LeGaJ's request. If it keeps happening, please report it: it's most likely a LeGaJ bug."
+		proxy      = "A proxy on your network asked LeGaJ to sign in before it could reach Gemini. Check your network's proxy settings, or try another network."
+		unexpected = "Gemini sent an unexpected answer (HTTP 409). Try again; if it keeps happening, please report it."
+	)
+	for name, c := range map[string]struct {
+		rp   reply
+		code apperr.Code
+		msg  string
+	}{
+		"407 proxy":         {reply{status: 407, body: `<html>Proxy Authentication Required</html>`}, apperr.CodeAIUnavailable, proxy},
+		"413 too large":     {reply{status: 413, body: errBody(413, "", "Request Entity Too Large", "")}, apperr.CodeAIRequestRejected, rejected},
+		"409 conflict enum": {reply{status: 409, body: errBody(409, "ABORTED", "x", "")}, apperr.CodeInternal, unexpected},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, c.rp)
+			_, err := h.client.Generate(context.Background(), textRequest())
+			if apperr.CodeOf(err) != c.code || err.Error() != c.msg {
+				t.Fatalf("got %q %q, want %q %q", apperr.CodeOf(err), err.Error(), c.code, c.msg)
+			}
+			if strings.Contains(err.Error(), "couldn't process this request") {
+				t.Fatal("V2's message names no one (D51)")
+			}
+			if len(h.tr.requests) != 1 {
+				t.Fatalf("%d requests, want no retry", len(h.tr.requests))
+			}
+		})
+	}
+
+	t.Run("408 is retried", func(t *testing.T) {
+		h := newHarness(t,
+			reply{status: 408, body: `<html>Request Timeout</html>`},
+			reply{status: 200, body: okBody("ok")},
+		)
+		if _, err := h.client.Generate(context.Background(), textRequest()); err != nil {
+			t.Fatalf("Generate: %v", err)
+		}
+		if len(h.tr.requests) != 2 {
+			t.Fatalf("%d requests, want the 408 retried once", len(h.tr.requests))
+		}
+	})
 }
 
 // TestR63_APIErrorWithoutReasons keeps V2's cause text when Gemini sends no

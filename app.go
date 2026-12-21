@@ -173,13 +173,21 @@ func (a *App) public(op string, err error) error {
 	if err == nil {
 		return nil
 	}
-	level := slog.LevelInfo // the user's input or a state they can fix
-	switch apperr.CodeOf(err) {
-	case apperr.CodeInternal, apperr.CodeStorage, apperr.CodeAIUnavailable:
-		level = slog.LevelError
-	}
-	a.log().Log(context.Background(), level, "call failed", "op", op, "code", string(apperr.CodeOf(err)), "err", err)
+	code := apperr.CodeOf(err)
+	a.log().Log(context.Background(), failureLevel(code), "call failed", "op", op, "code", string(code), "err", err)
 	return apperr.Public(err)
+}
+
+// failureLevel is the log level of a failed call: Error for LeGaJ's own
+// faults and outages, which log triage looks for, including a request Gemini
+// refused for no reason it names (R63: most likely a LeGaJ bug); Info for the
+// user's input or a state they can fix.
+func failureLevel(code apperr.Code) slog.Level {
+	switch code {
+	case apperr.CodeInternal, apperr.CodeStorage, apperr.CodeAIUnavailable, apperr.CodeAIRequestRejected:
+		return slog.LevelError
+	}
+	return slog.LevelInfo
 }
 
 // apiTime is the one time format bound methods return: RFC 3339, UTC.

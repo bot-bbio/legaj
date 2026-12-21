@@ -17,7 +17,10 @@ export const SCHEMES = ['light', 'dark'] as const;
 /**
  * Elements whose content is wider than their box, so they scroll or clip
  * sideways (G7). Text cut on purpose with an ellipsis, and form fields
- * holding long values, are not overflow.
+ * holding long values, are not overflow, nor is a link whose long text ends
+ * in an ellipsis. An ellipsis box that hides a whole control (it starts past
+ * the box's right edge) is overflow: that control can't be reached
+ * (gate V3-1 F2, r2).
  */
 export async function horizontalOverflow(page: Page): Promise<string[]> {
   return page.evaluate(() => {
@@ -33,7 +36,13 @@ export async function horizontalOverflow(page: Page): Promise<string[]> {
     for (const el of Array.from(document.querySelectorAll('body *'))) {
       if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) continue;
       const s = getComputedStyle(el);
-      if (s.display === 'none' || s.overflowX === 'visible' || s.textOverflow === 'ellipsis') continue;
+      if (s.display === 'none' || s.overflowX === 'visible') continue;
+      if (s.textOverflow === 'ellipsis') {
+        const right = el.getBoundingClientRect().right;
+        const controls = el.querySelectorAll('button, a[href], input, select, textarea, [role=button], [tabindex]:not([tabindex="-1"])');
+        const hidesControls = Array.from(controls).some((c) => c.getBoundingClientRect().left >= right - 1);
+        if (!hidesControls) continue;
+      }
       if (el.scrollWidth > el.clientWidth + 1) out.push(`${describe(el)} (${el.scrollWidth}px > ${el.clientWidth}px)`);
     }
     return out;
@@ -74,21 +83,57 @@ export async function headerMisalignment(page: Page, tableLabel: string): Promis
 }
 
 /**
- * Side panels: complementary regions laid out as a column beside other
- * content instead of across the page (R50). The Files tab's details pane is
- * the one allowed split and is marked `data-allowed-split`.
+ * Side panels (R50): a panel beside the view or laid over it, instead of
+ * across the page.
+ * - A panel (complementary, aside) is a side column when some element
+ *   outside it, at any level up the tree, shares its rows but not its
+ *   columns, so one inside wrappers is found and a full-width one in a
+ *   centred column isn't (gate V3-1 CR5, F2).
+ * - A section or region is held to the same test only when it's narrow
+ *   (under 40% of the area): equal cards side by side are a grid, not a
+ *   panel (gate V3-1 r2).
+ * - Any of them positioned fixed or absolute and narrower than the view is
+ *   a panel laid over it, like a drawer (R50: "not an overlay on another
+ *   view"; gate V3-1 r2 C2-1). Overlays that aren't regions (a toast, a
+ *   dialog) aren't columns, so they never count as content beside a region.
+ * For a region inside `main` the search stops at `main`: the app's own
+ * navigation beside it is R44's concern. The Files tab's details pane is
+ * the one allowed split, marked `data-allowed-split`; an archtest keeps that
+ * attribute in Files.svelte.
  */
 export async function sideColumns(page: Page): Promise<string[]> {
-  return page.evaluate(() =>
-    Array.from(document.querySelectorAll('[role=complementary], aside')).flatMap((el) => {
+  return page.evaluate(() => {
+    const visible = (r: DOMRect): boolean => r.width > 0 && r.height > 0;
+    const overlay = (el: Element): boolean => ['fixed', 'absolute'].includes(getComputedStyle(el).position);
+    const viewWidth = document.documentElement.clientWidth;
+    const regions = document.querySelectorAll('[role=complementary], [role=region], aside, section');
+    return Array.from(regions).flatMap((el) => {
       if (el.closest('[data-allowed-split]')) return [];
       const r = el.getBoundingClientRect();
-      const parent = el.parentElement?.getBoundingClientRect();
-      if (!parent || r.width === 0) return [];
+      if (!visible(r)) return [];
       const name = el.getAttribute('aria-label') ?? el.tagName.toLowerCase();
-      return r.width < parent.width * 0.9 ? [`"${name}" is a ${Math.round(r.width)}px column in a ${Math.round(parent.width)}px area`] : [];
-    }),
-  );
+      if (overlay(el)) {
+        return r.width < viewWidth * 0.9 ? [`"${name}" is a ${Math.round(r.width)}px panel laid over the view`] : [];
+      }
+      const panel = el.matches('[role=complementary], aside');
+      const stop = el.closest('main')?.parentElement ?? document.documentElement;
+      for (let branch: Element = el, area = el.parentElement; area && area !== stop; branch = area, area = area.parentElement) {
+        const width = area.getBoundingClientRect().width;
+        if (!panel && r.width >= width * 0.4) continue;
+        const beside = Array.from(area.children).some((sib) => {
+          if (sib === branch || overlay(sib)) return false;
+          const s = sib.getBoundingClientRect();
+          const sameRows = s.top < r.bottom - 1 && s.bottom > r.top + 1;
+          const otherColumns = s.right <= r.left + 1 || s.left >= r.right - 1;
+          return visible(s) && sameRows && otherColumns;
+        });
+        if (beside) {
+          return [`"${name}" is a ${Math.round(r.width)}px column beside other content in a ${Math.round(width)}px area`];
+        }
+      }
+      return [];
+    });
+  });
 }
 
 /** Saves a screenshot for the gate's visual review (R70). */

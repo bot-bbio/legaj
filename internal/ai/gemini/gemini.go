@@ -37,8 +37,13 @@ const (
 	// (D21). It is the built-in seed (SeedModels): the only model ID in
 	// LeGaJ's code, used when the live listing can't be had (R67).
 	DefaultModel = "gemini-3.1-flash-lite"
-	// MaxAttempts bounds retries of 429 and 5xx responses.
+	// MaxAttempts bounds the tries of one generation call; 429, 5xx, 408 and
+	// network errors are retried.
 	MaxAttempts = 4
+	// ListAttempts bounds the tries of one models.list page. It's lower, and
+	// a 429 isn't retried at all: the caller has a list to fall back on, and
+	// a refresh shouldn't spin for minutes.
+	ListAttempts = 2
 
 	baseURL          = "https://generativelanguage.googleapis.com/v1beta/models/"
 	baseBackoff      = 2 * time.Second
@@ -107,7 +112,8 @@ func ValidModel(name string) bool {
 	return modelName.MatchString(name)
 }
 
-// Generate sends req, retrying 429 and 5xx with exponential backoff.
+// Generate sends req, retrying 429, 5xx, 408 and network errors with
+// exponential backoff, up to MaxAttempts tries.
 func (c *Client) Generate(ctx context.Context, req ai.Request) (ai.Response, error) {
 	model := req.Model
 	if model == "" {
@@ -125,26 +131,34 @@ func (c *Client) Generate(ctx context.Context, req ai.Request) (ai.Response, err
 		return ai.Response{}, apperr.Public(err)
 	}
 
+	res, err := c.retrying(ctx, model, MaxAttempts, func() (result, error) { return c.attempt(ctx, model, key, body) })
+	if err != nil {
+		return ai.Response{}, err
+	}
+	return c.finish(res.body, model, req.Schema)
+}
+
+// retrying runs call until it succeeds, fails for good, or attempts tries
+// are used, waiting between them (backoff). Each try is logged under label:
+// the model, or "(model list)". It returns the last try's result.
+func (c *Client) retrying(ctx context.Context, label string, attempts int, call func() (result, error)) (result, error) {
 	for attempt := 1; ; attempt++ {
 		start := time.Now()
-		res, err := c.attempt(ctx, model, key, body)
+		res, err := call()
 		outcome := "ok"
 		switch {
 		case err == nil:
-		case res.retryable && attempt < MaxAttempts:
+		case res.retryable && attempt < attempts:
 			outcome = "retry"
 		default:
 			outcome = "error"
 		}
-		logx.LogAICall(c.log, logx.AICall{Provider: "gemini", Model: model, Status: res.status, Attempt: attempt, Duration: time.Since(start), Outcome: outcome})
-		if err == nil {
-			return c.finish(res.body, model, req.Schema)
-		}
+		logx.LogAICall(c.log, logx.AICall{Provider: "gemini", Model: label, Status: res.status, Attempt: attempt, Duration: time.Since(start), Outcome: outcome})
 		if outcome != "retry" {
-			return ai.Response{}, err
+			return res, err
 		}
 		if err := c.sleep(ctx, backoff(attempt, res.retryAfter)); err != nil {
-			return ai.Response{}, cancelled(err)
+			return res, cancelled(err)
 		}
 	}
 }
@@ -219,7 +233,7 @@ func (c *Client) send(ctx context.Context, hreq *http.Request, key string) (resu
 	case resp.StatusCode == http.StatusTooManyRequests:
 		res.retryable = true
 		return res, apperr.Wrap(cause, apperr.CodeAIRateLimited, "Gemini's rate limit was reached. Wait a minute and try again.")
-	case resp.StatusCode >= 500:
+	case resp.StatusCode >= 500, resp.StatusCode == http.StatusRequestTimeout:
 		res.retryable = true
 		return res, apperr.Wrap(cause, apperr.CodeAIUnavailable, "Gemini is busy or unavailable right now. Try again shortly.")
 	case resp.StatusCode == http.StatusNotFound:
@@ -228,29 +242,44 @@ func (c *Client) send(ctx context.Context, hreq *http.Request, key string) (resu
 		// Gemini's documented meaning: the free tier isn't offered in the
 		// user's country until billing is enabled.
 		return res, apperr.Wrap(cause, apperr.CodeAIBilling, "Gemini's free tier isn't available in your region. Enable billing in Google AI Studio.")
-	default:
-		// Gemini named no reason the user could act on, so the likeliest
-		// cause is LeGaJ's own request (as with V2's resume schema). Callers
-		// that checked the input themselves may say more (resume: an
-		// encrypted PDF).
+	case resp.StatusCode == http.StatusBadRequest, resp.StatusCode == http.StatusRequestEntityTooLarge:
+		// Gemini named no reason the user could act on (or LeGaJ sent too
+		// much), so the likeliest cause is LeGaJ's own request (as with V2's
+		// resume schema). Callers that checked the input themselves may say
+		// more (resume: an encrypted PDF).
 		return res, apperr.Wrap(cause, apperr.CodeAIRequestRejected, "Gemini couldn't accept LeGaJ's request. If it keeps happening, please report it: it's most likely a LeGaJ bug.")
+	case resp.StatusCode == http.StatusProxyAuthRequired:
+		// A proxy between the user and Google wants credentials: their
+		// network, not Gemini and not LeGaJ (G9).
+		return res, apperr.Wrap(cause, apperr.CodeAIUnavailable, "A proxy on your network asked LeGaJ to sign in before it could reach Gemini. Check your network's proxy settings, or try another network.")
+	default:
+		// No status R63 lists. Name it, so a report says what happened;
+		// never V2's bare "couldn't process this request" (D51).
+		return res, apperr.Wrap(cause, apperr.CodeInternal, fmt.Sprintf("Gemini sent an unexpected answer (HTTP %d). Try again; if it keeps happening, please report it.", resp.StatusCode))
 	}
 }
 
 // APIError is a Gemini HTTP error reduced to what LeGaJ may log: the HTTP
 // status, Google's status enum and the reason enums from the error details
-// (R34, R63). Every rendering of it (Error, %#v, JSON) holds only those.
-// Gemini's own message can echo request content, such as resume text or a
-// job description, so it is kept apart and read only through UnsafeMessage.
+// (R34, R63). Every rendering of it (Error, %#v, JSON, a copy of the struct)
+// holds only those. Gemini's own message can echo request content, such as
+// resume text or a job description, so it is kept apart and read only
+// through UnsafeMessage.
+//
+// The message sits behind a pointer: fmt prints a nested pointer field as
+// an address, never its contents, so even a copy formatted with %v or %+v
+// can't leak it. Only *APIError is an error (pointer receivers), so
+// errors.As with a value target is a vet error, not a silent mismatch.
 type APIError struct {
 	HTTPStatus int
 	Status     string   // e.g. INVALID_ARGUMENT
 	Reasons    []string // e.g. API_KEY_INVALID
-	message    string
+	message    *string
 }
 
 func newAPIError(httpStatus int, g googleError) *APIError {
-	e := &APIError{HTTPStatus: httpStatus, Status: g.Status, message: g.Message}
+	msg := g.Message
+	e := &APIError{HTTPStatus: httpStatus, Status: g.Status, message: &msg}
 	for _, d := range g.Details {
 		if enumValue.MatchString(d.Reason) {
 			e.Reasons = append(e.Reasons, d.Reason)
@@ -273,7 +302,12 @@ func (e *APIError) GoString() string { return e.Error() }
 // UnsafeMessage returns Gemini's error message, which can contain request
 // content: never log, show or store it. Only the live suite (R69) reads it,
 // with synthetic data; a static test keeps it there.
-func (e *APIError) UnsafeMessage() string { return e.message }
+func (e *APIError) UnsafeMessage() string {
+	if e.message == nil {
+		return ""
+	}
+	return *e.message
+}
 
 // googleError is the error envelope of Google APIs.
 type googleError struct {

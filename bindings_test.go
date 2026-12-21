@@ -122,7 +122,7 @@ func TestR11_ReopenBinding(t *testing.T) {
 func TestR10_ProfileReplacesResumeWithoutParsing(t *testing.T) {
 	app, _, opened := newTestAppWithLaunches(t)
 	pdf := filepath.Join(t.TempDir(), "cv-2026.pdf")
-	if err := os.WriteFile(pdf, []byte("%PDF-1.7 new"), 0o600); err != nil {
+	if err := os.WriteFile(pdf, []byte("%PDF-1.7 new\n%%EOF\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	app.pickFile = func(context.Context) (string, error) { return pdf, nil }
@@ -165,7 +165,7 @@ func TestR10_OpenResumeOpensAppliedVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	v1, err := svc.Resume.Store(ctx, "cv-2025.pdf", []byte("%PDF-1.7 version one"))
+	v1, err := svc.Resume.Store(ctx, "cv-2025.pdf", []byte("%PDF-1.7 version one\n%%EOF\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +176,7 @@ func TestR10_OpenResumeOpensAppliedVersion(t *testing.T) {
 	if _, err := svc.Pipeline.SetStage(ctx, []int64{res.ID}, "applied"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Resume.Store(ctx, "cv-2026.pdf", []byte("%PDF-1.7 version two")); err != nil {
+	if _, err := svc.Resume.Store(ctx, "cv-2026.pdf", []byte("%PDF-1.7 version two\n%%EOF\n")); err != nil {
 		t.Fatal(err)
 	}
 

@@ -22,6 +22,7 @@ import (
 
 	"github.com/bot-bbio/legaj/internal/ai"
 	"github.com/bot-bbio/legaj/internal/ai/gemini"
+	"github.com/bot-bbio/legaj/internal/secrets"
 	"github.com/bot-bbio/legaj/internal/testenv"
 )
 
@@ -39,9 +40,17 @@ func liveCtx(t *testing.T) context.Context {
 
 func liveClient(t *testing.T) *gemini.Client {
 	t.Helper()
-	key := os.Getenv("LEGAJ_LIVE_GEMINI_KEY")
-	if key == "" {
+	raw := os.Getenv("LEGAJ_LIVE_GEMINI_KEY")
+	if raw == "" {
 		t.Fatal("LEGAJ_LIVE_GEMINI_KEY is not set: nothing was sent to Gemini (run scripts\\live.ps1)")
+	}
+	// The same check Settings applies to a pasted key. Without it, a key
+	// holding a control character (Ctrl+V in a hidden PowerShell prompt
+	// types ^V) fails inside net/http before anything is sent, which the
+	// client reports as "couldn't reach Gemini" (2026-12-21's first run).
+	key, err := secrets.Normalize(raw)
+	if err != nil {
+		t.Fatalf("LEGAJ_LIVE_GEMINI_KEY isn't shaped like an API key (%v): nothing was sent to Gemini", err)
 	}
 	return gemini.New(gemini.Config{Key: func() (string, error) {
 		if key == "" {

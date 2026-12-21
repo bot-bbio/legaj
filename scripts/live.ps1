@@ -23,8 +23,28 @@ try {
 } finally {
     [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
 }
+if ($env:LEGAJ_LIVE_GEMINI_KEY) { $env:LEGAJ_LIVE_GEMINI_KEY = $env:LEGAJ_LIVE_GEMINI_KEY.Trim() }
 if (-not $env:LEGAJ_LIVE_GEMINI_KEY) {
     Write-Host 'No key entered; nothing was sent.' -ForegroundColor Yellow
+    exit 1
+}
+# Ctrl+V in this hidden prompt types the ^V character instead of pasting,
+# and some terminals wrap a paste in control codes. Such a key fails before
+# anything is sent, and the suite would report it as "couldn't reach Gemini"
+# (2026-12-21's first run). Check its characters first, without showing them:
+# only characters a key can't hold are named, by their code.
+$bad = @($env:LEGAJ_LIVE_GEMINI_KEY.ToCharArray() | Where-Object { [int]$_ -lt 0x21 -or [int]$_ -gt 0x7E })
+if ($bad.Count -gt 0) {
+    Remove-Item Env:LEGAJ_LIVE_GEMINI_KEY -ErrorAction SilentlyContinue
+    $codes = ($bad | ForEach-Object { 'U+{0:X4}' -f [int]$_ } | Select-Object -Unique) -join ', '
+    Write-Host "That key holds $($bad.Count) character(s) an API key can't have ($codes). Nothing was sent." -ForegroundColor Yellow
+    if ($bad -contains [char]0x16) {
+        Write-Host 'Ctrl+V typed ^V instead of pasting. Paste with a right-click, then press Enter.' -ForegroundColor Yellow
+    } elseif ($bad -contains [char]0x1B) {
+        Write-Host 'The terminal wrapped the paste in control codes. Paste with a right-click, or run this from a plain Windows PowerShell window.' -ForegroundColor Yellow
+    } else {
+        Write-Host 'Copy the key again from Google AI Studio and paste it with a right-click.' -ForegroundColor Yellow
+    }
     exit 1
 }
 

@@ -31,6 +31,11 @@ const maxDisplayName = 80
 // no list of exclusions has to keep up with new model families.
 var stableFlash = regexp.MustCompile(`^gemini-(\d{1,3}(?:\.\d{1,3})?)-flash(-lite)?$`)
 
+// Eligible reports whether id is named like a model LeGaJ works with: the
+// listing's name rule (R67). A listing also needs generateContent, which a
+// bare ID can't show; the model cache uses this to check IDs read from disk.
+func Eligible(id string) bool { return stableFlash.MatchString(id) }
+
 // SeedModels is the built-in fallback when the listing can't be had: the one
 // model ID LeGaJ ships with (R67).
 func SeedModels() []string { return []string{DefaultModel} }

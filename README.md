@@ -86,6 +86,7 @@ internal/
   followups/         templates, due rules (local calendar days), compose links
   interviews/        rounds, .ics export, questions to ask
   ai/gemini/         the Gemini client (structured JSON output, schema-checked)
+  ai/catalog/        the models the key can use, listed daily and cached, and which to try first
   secrets/ logx/     Credential Manager storage; logs with secrets redacted
   opener/ proc/      the only ways to open links/files or start processes
 ```

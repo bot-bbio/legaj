@@ -1,0 +1,229 @@
+// Package catalog keeps the models LeGaJ may use and decides which to try
+// first (R67). It caches the provider's model list in app_meta for 24 hours;
+// the last good list is also the offline fallback, and the built-in seed is
+// used only when nothing was ever listed. It never names a model itself: the
+// seed, the shipped default and the eligibility rule come from the caller.
+package catalog
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/bot-bbio/legaj/internal/ai"
+)
+
+const (
+	// MetaKey is the app_meta key holding the cached list.
+	MetaKey = "ai_models"
+	// TTL is how long a listed model set is trusted before it's listed again.
+	TTL = 24 * time.Hour
+	// MaxModels bounds the cached list; the listing is untrusted input.
+	MaxModels = 50
+	// MaxDisplayName caps a display name, in runes (the listing's own cap).
+	MaxDisplayName = 80
+)
+
+// Meta reads and writes small app state (store.DB implements it).
+type Meta interface {
+	GetMeta(ctx context.Context, key string) (string, bool, error)
+	SetMeta(ctx context.Context, key, value string) error
+}
+
+// Config wires a Catalog.
+type Config struct {
+	// Meta stores the cached list.
+	Meta Meta
+	// Lister lists the models the key can use, already filtered and in
+	// Automatic order. Nil when the provider can't list: the cache or the
+	// seed is all there is.
+	Lister ai.ModelLister
+	// Seed is the built-in list, used only when nothing was ever listed.
+	// It must not be empty.
+	Seed []string
+	// Default is the model LeGaJ ships with. A Settings model equal to it
+	// counts as no choice, so Automatic order applies (D65).
+	Default string
+	// Valid is the eligibility rule; listed and cached IDs must pass it.
+	Valid func(id string) bool
+	// Pinned returns V2's single Settings model (D64): a model ID the
+	// caller has already checked is safe to send, or "".
+	Pinned func(ctx context.Context) string
+	// Now is the clock.
+	Now func() time.Time
+	// Log receives cache problems; nil discards them.
+	Log *slog.Logger
+}
+
+// Catalog is safe for concurrent use: Order runs on every AI call while a
+// refresh may be writing.
+type Catalog struct {
+	cfg Config
+
+	mu     sync.Mutex
+	loaded bool
+	list   cached // valid entries only
+}
+
+// cached is the app_meta value.
+type cached struct {
+	ListedAt time.Time      `json:"listedAt"`
+	Models   []ai.ModelInfo `json:"models"`
+}
+
+var errEmptyListing = errors.New("catalog: the listing returned no model LeGaJ can use")
+
+// New returns a Catalog. It reads nothing until first used.
+func New(cfg Config) *Catalog {
+	if len(cfg.Seed) == 0 {
+		panic("catalog: Config.Seed is empty")
+	}
+	if cfg.Log == nil {
+		cfg.Log = slog.New(slog.DiscardHandler)
+	}
+	return &Catalog{cfg: cfg}
+}
+
+// Models returns the last good list in Automatic order, or the seed when
+// nothing was ever listed. It never calls the network.
+func (c *Catalog) Models(ctx context.Context) []ai.ModelInfo {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.load(ctx)
+	if len(c.list.Models) == 0 {
+		out := make([]ai.ModelInfo, len(c.cfg.Seed))
+		for i, id := range c.cfg.Seed {
+			out[i] = ai.ModelInfo{ID: id, DisplayName: id}
+		}
+		return out
+	}
+	return slices.Clone(c.list.Models)
+}
+
+// Order returns the model IDs to try, best first; it's never empty. It's
+// the Automatic order, with the Settings model in front when the user chose
+// one (D64). V2's Settings field is free text, so the choice goes first
+// even when it isn't listed: it's what the user asked for. The shipped
+// default counts as no choice (D65): V2 saved it for everyone.
+func (c *Catalog) Order(ctx context.Context) []string {
+	models := c.Models(ctx)
+	order := make([]string, 0, len(models)+1)
+	for _, m := range models {
+		order = append(order, m.ID)
+	}
+	pinned := c.cfg.Pinned(ctx)
+	if pinned == "" || pinned == c.cfg.Default {
+		return order
+	}
+	order = slices.DeleteFunc(order, func(id string) bool { return id == pinned })
+	return append([]string{pinned}, order...)
+}
+
+// RefreshIfStale lists the models when the cached list is missing, older
+// than TTL or stamped in the future. A failed or empty listing keeps the
+// last good list and returns the error; the list stays stale, so the next
+// call tries again.
+func (c *Catalog) RefreshIfStale(ctx context.Context) error {
+	if c.cfg.Lister == nil {
+		return nil
+	}
+	if !c.stale(ctx) {
+		return nil
+	}
+	listed, err := c.cfg.Lister.ListModels(ctx)
+	if err != nil {
+		return err
+	}
+	fresh := cached{ListedAt: c.cfg.Now().UTC(), Models: c.clean(listed)}
+	if len(fresh.Models) == 0 {
+		return errEmptyListing
+	}
+	raw, err := json.Marshal(fresh)
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.cfg.Meta.SetMeta(ctx, MetaKey, string(raw)); err != nil {
+		return err
+	}
+	c.list, c.loaded = fresh, true
+	return nil
+}
+
+func (c *Catalog) stale(ctx context.Context) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.load(ctx)
+	now := c.cfg.Now()
+	at := c.list.ListedAt // a missing stamp is year 1: always older than TTL
+	return len(c.list.Models) == 0 || at.After(now) || now.Sub(at) >= TTL
+}
+
+// load reads the cache once. Every entry is checked again on the way back
+// in: app_meta is a file on disk, and a bad entry must never reach a request.
+// Callers hold c.mu.
+func (c *Catalog) load(ctx context.Context) {
+	if c.loaded {
+		return
+	}
+	raw, ok, err := c.cfg.Meta.GetMeta(ctx, MetaKey)
+	if err != nil {
+		c.cfg.Log.Warn("model list cache unreadable", "err", err)
+		return // try again next time
+	}
+	c.loaded = true
+	if !ok {
+		return
+	}
+	var stored cached
+	if err := json.Unmarshal([]byte(raw), &stored); err != nil {
+		c.cfg.Log.Warn("model list cache is not valid JSON; ignoring it", "err", err)
+		return
+	}
+	stored.Models = c.clean(stored.Models)
+	c.list = stored
+}
+
+// clean keeps eligible, distinct IDs, at most MaxModels, in their order.
+func (c *Catalog) clean(models []ai.ModelInfo) []ai.ModelInfo {
+	out := make([]ai.ModelInfo, 0, min(len(models), MaxModels))
+	seen := map[string]bool{}
+	for _, m := range models {
+		if len(out) == MaxModels {
+			break
+		}
+		if seen[m.ID] || !c.cfg.Valid(m.ID) {
+			continue
+		}
+		seen[m.ID] = true
+		m.DisplayName = displayName(m.DisplayName, m.ID)
+		out = append(out, m)
+	}
+	return out
+}
+
+// displayName keeps a name short and printable, falling back to the ID. The
+// listing already does this; it's done again for names read back from disk.
+func displayName(name, id string) string {
+	name = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) {
+			return -1
+		}
+		return r
+	}, name))
+	if name == "" {
+		return id
+	}
+	if utf8.RuneCountInString(name) > MaxDisplayName {
+		name = string([]rune(name)[:MaxDisplayName])
+	}
+	return name
+}

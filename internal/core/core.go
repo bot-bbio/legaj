@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/bot-bbio/legaj/internal/ai"
+	"github.com/bot-bbio/legaj/internal/ai/catalog"
 	"github.com/bot-bbio/legaj/internal/ai/gemini"
 	"github.com/bot-bbio/legaj/internal/answers"
 	"github.com/bot-bbio/legaj/internal/apperr"
@@ -90,8 +91,11 @@ type Core struct {
 // Services are the parts of the backend that need the database. They
 // become available together, once the startup state is ready.
 type Services struct {
-	DB         *store.DB
-	Settings   *settings.Service
+	DB       *store.DB
+	Settings *settings.Service
+	// Models keeps the models the key can use and the order to try them
+	// in (R67); every AI call takes its model from here.
+	Models     *catalog.Catalog
 	Profile    *profile.Service
 	Resume     *resume.Service
 	Onboarding *onboarding.Service
@@ -138,11 +142,17 @@ func geminiKeyTester(log *slog.Logger, model func(context.Context) string) func(
 	}
 }
 
-// model is the Gemini model chosen in Settings, or the default.
+// model is the model to use: the first of the catalog's order (R67).
 func (s *Services) model(ctx context.Context) string {
+	return s.Models.Order(ctx)[0]
+}
+
+// settingsModel is V2's single Settings model (D64), or "" when it can't
+// be read or isn't safe to send.
+func (s *Services) settingsModel(ctx context.Context) string {
 	st, err := s.Settings.Get(ctx)
-	if err != nil {
-		return gemini.DefaultModel
+	if err != nil || !gemini.ValidModel(st.Model) {
+		return ""
 	}
 	return st.Model
 }
@@ -262,6 +272,11 @@ func (c *Core) open(ctx context.Context) (store.Startup, error) {
 		Settings: settings.New(db, c.Bus, c.opts.Autostart, c.opts.Exe),
 		Profile:  profile.NewService(db, c.Bus, c.Now),
 	}
+	lister, _ := c.AI.(ai.ModelLister) // nil when the provider can't list
+	svc.Models = catalog.New(catalog.Config{
+		Meta: db, Lister: lister, Seed: gemini.SeedModels(), Default: gemini.DefaultModel,
+		Valid: gemini.Eligible, Pinned: svc.settingsModel, Now: c.Now, Log: c.Log,
+	})
 	svc.Resume = resume.NewService(resume.Config{
 		DB: db, Bus: c.Bus, Dir: c.Dir, AI: c.AI, Now: c.Now,
 		Model: svc.model,
@@ -331,15 +346,16 @@ func (c *Core) open(ctx context.Context) (store.Startup, error) {
 	if err := svc.Settings.Reconcile(ctx); err != nil {
 		c.Log.Warn("start-with-Windows reconcile failed", "err", err)
 	}
-	// Publish the services and register the backup loop in one critical
-	// section, so a concurrent Close always sees and stops the loop.
+	// Publish the services and register the background loops in one
+	// critical section, so a concurrent Close always sees and stops them.
 	stop := make(chan struct{})
 	c.mu.Lock()
 	c.svc = svc
 	c.stopLoop = stop
-	c.loopDone.Add(1)
+	c.loopDone.Add(2)
 	c.mu.Unlock()
 	c.startBackupLoop(db, stop)
+	c.startModelRefresh(svc.Models, stop)
 	c.Log.Info("database ready")
 	return st, nil
 }
@@ -413,6 +429,43 @@ func (c *Core) startBackupLoop(db *store.DB, stop <-chan struct{}) {
 	}()
 }
 
+// modelRefreshEvery is how often a running app asks whether the model list
+// is due. The catalog lists at most once per catalog.TTL; a failed listing
+// is tried again on the next tick.
+const modelRefreshEvery = time.Hour
+
+// startModelRefresh keeps the model list fresh (R67) without delaying
+// startup: the listing runs in the background, and Close cancels one that
+// is in flight.
+func (c *Core) startModelRefresh(models *catalog.Catalog, stop <-chan struct{}) {
+	go func() {
+		defer c.loopDone.Done() // Add(2) happened under c.mu in open
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		go func() {
+			select {
+			case <-stop:
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
+		t := time.NewTicker(modelRefreshEvery)
+		defer t.Stop()
+		for {
+			err := models.RefreshIfStale(ctx)
+			// No key yet, or LeGaJ is closing: nothing to report.
+			if err != nil && ctx.Err() == nil && apperr.CodeOf(err) != apperr.CodeAIKeyMissing {
+				c.Log.Warn("model list not refreshed; using the last good list", "err", err)
+			}
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+			}
+		}
+	}()
+}
+
 // Restore replaces the database with a backup the user chose from the
 // startup restore offer, then opens it. It's refused while a database is
 // open, and concurrent calls are serialized so only one can restore.
@@ -443,7 +496,7 @@ func (c *Core) Close() error {
 		c.stopLoop = nil
 	}
 	c.mu.Unlock()
-	c.loopDone.Wait() // no backup may run against a closing database
+	c.loopDone.Wait() // no backup or model refresh may run against a closing database
 	var errs []error
 	if svc != nil {
 		if svc.ClipServer != nil {

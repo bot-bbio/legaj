@@ -224,6 +224,49 @@ func TestR67_ListedDisplayNamesCleaned(t *testing.T) {
 	}
 }
 
+// TestR67_RealListingOrder: the eligible models a real key listed in the
+// live run of 2026-12-21 (item 2; only the eligible part was recorded),
+// sent in random order, come back in Automatic order.
+func TestR67_RealListingOrder(t *testing.T) {
+	recorded := []string{
+		"gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite",
+		"gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-2.5-flash",
+	}
+	page := map[string][]string{}
+	for _, id := range recorded {
+		page[id] = nil // listing() walks a map, so the order sent is random
+	}
+	h := newHarness(t, reply{status: 200, body: listing(t, "", page)})
+	models, err := h.client.ListModels(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(models); !slices.Equal(got, recorded) {
+		t.Fatalf("models = %q\nwant      %q", got, recorded)
+	}
+}
+
+// TestR67_Eligible: the name rule the model cache checks IDs read back from
+// disk with, the same one the listing filters by.
+func TestR67_Eligible(t *testing.T) {
+	for id, want := range map[string]bool{
+		"gemini-3.5-flash-lite":            true,
+		"gemini-2.5-flash":                 true,
+		"gemini-10-flash":                  true,
+		"gemini-3.1-flash-preview-09-2026": false,
+		"gemini-flash-latest":              false,
+		"gemini-2.5-pro":                   false,
+		"gemini-2.0-flash-001":             false,
+		"models/gemini-2.5-flash":          false,
+		"gemini-2.5-flash ":                false,
+		"":                                 false,
+	} {
+		if got := gemini.Eligible(id); got != want {
+			t.Errorf("Eligible(%q) = %v, want %v", id, got, want)
+		}
+	}
+}
+
 // TestR67_SeedIsTheDefault: the built-in fallback, used when listing fails,
 // is the one model ID LeGaJ ships with.
 func TestR67_SeedIsTheDefault(t *testing.T) {

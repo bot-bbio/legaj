@@ -20,7 +20,7 @@ Download the installer from the [Releases page](https://github.com/bot-bbio/lega
 On first launch a short setup asks for:
 
 1. A **Gemini API key**, free from [Google AI Studio](https://aistudio.google.com/apikey). LeGaJ tests it and stores it in Windows Credential Manager.
-2. Your **resume** (PDF or Word). Gemini turns it into a profile draft.
+2. Your **resume** (PDF, Word, plain text or Markdown). Gemini turns it into a profile draft.
 3. A quick **review of that profile**. Everything LeGaJ writes for you is based on it, so it's worth getting right.
 
 Any step can be skipped and finished later from the checklist at the top of the app.
@@ -80,6 +80,7 @@ internal/
   core/              boots everything and wires the services
   store/             SQLite (pure Go), migrations, daily backups, integrity checks
   pipeline/          applications, the stage state machine, undoable deletes
+  profile/ resume/   the profile; resumes kept unchanged and read field by field, a bad field left blank and listed
   letters/ answers/  grounded drafting with validation and one retry
   jobs/              background generation: 2 at a time, rate-limit backoff
   pdf/ documents/    one-page cover-letter PDFs, versioned per application

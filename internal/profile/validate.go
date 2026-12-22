@@ -11,21 +11,23 @@ import (
 )
 
 // Limits keep the profile (and every prompt built from it) a sane size.
+// The exported ones are also applied field by field by the resume reader
+// (R62).
 const (
-	maxShort       = 200  // names, titles, places, single skills
-	maxBullet      = 1000 // one bullet, one details paragraph, one URL
-	maxSummary     = 4000
+	MaxShort       = 200  // names, titles, places, single skills
+	MaxBullet      = 1000 // one bullet, one details paragraph, one URL
+	MaxSummary     = 4000
 	maxExperiences = 50 // R8 caps an import at 20; manual editing allows more
-	maxEducation   = 20
-	maxBullets     = 30 // per experience
-	maxSkillGroups = 30
-	maxSkillItems  = 100 // per group
-	maxLinks       = 10  // other links, besides the three named ones
-	maxProjects    = 20
-	maxTechs       = 30 // per project
-	maxGPA         = 20
-	maxSections    = 10
-	maxSectionRows = 30   // items per section
+	MaxEducation   = 20
+	MaxBullets     = 30 // per experience
+	MaxSkillGroups = 30
+	MaxSkillItems  = 100 // per group
+	MaxLinks       = 10  // other links, besides the three named ones
+	MaxProjects    = 20
+	MaxTechs       = 30 // per project
+	MaxGPA         = 20
+	MaxSections    = 10
+	MaxSectionRows = 30   // items per section
 	minYear        = 1800 // early enough for A5's 1842 test dates
 	maxYear        = 2100
 	maxIDLen       = 32
@@ -110,38 +112,42 @@ func invalid(format string, args ...any) error {
 	return apperr.New(apperr.CodeInvalid, fmt.Sprintf(format, args...))
 }
 
-func tooLong(s string, limit int) bool { return utf8.RuneCountInString(s) > limit }
+// TooLong reports whether s has more than limit characters.
+func TooLong(s string, limit int) bool { return utf8.RuneCountInString(s) > limit }
 
-// isWebURL accepts an absolute http(s) address of at most maxBullet
+// IsEmail reports whether s looks like an email address.
+func IsEmail(s string) bool { return emailRE.MatchString(s) }
+
+// IsWebURL accepts an absolute http(s) address of at most MaxBullet
 // characters: the rule for every link in the profile.
-func isWebURL(s string) bool {
+func IsWebURL(s string) bool {
 	u, err := url.Parse(s)
-	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" && !tooLong(s, maxBullet)
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" && !TooLong(s, MaxBullet)
 }
 
 // Validate checks a normalized profile. Messages name the item to fix.
 func Validate(p Profile) error {
 	for name, v := range map[string]string{"Name": p.FullName, "Phone": p.Phone, "Location": p.Location, "Headline": p.Headline, "Target role": p.TargetRole, "Email": p.Email} {
-		if tooLong(v, maxShort) {
-			return invalid("%s is too long (at most %d characters).", name, maxShort)
+		if TooLong(v, MaxShort) {
+			return invalid("%s is too long (at most %d characters).", name, MaxShort)
 		}
 	}
-	if tooLong(p.Summary, maxSummary) {
-		return invalid("Summary is too long (at most %d characters).", maxSummary)
+	if TooLong(p.Summary, MaxSummary) {
+		return invalid("Summary is too long (at most %d characters).", MaxSummary)
 	}
-	if p.Email != "" && !emailRE.MatchString(p.Email) {
+	if p.Email != "" && !IsEmail(p.Email) {
 		return invalid("That email address doesn't look right.")
 	}
-	if len(p.Links) > maxLinks {
-		return invalid("Keep it to %d links.", maxLinks)
+	if len(p.Links) > MaxLinks {
+		return invalid("Keep it to %d links.", MaxLinks)
 	}
 	for _, named := range []struct{ name, url string }{{"LinkedIn", p.LinkedIn}, {"GitHub", p.GitHub}, {"Website", p.Website}} {
-		if named.url != "" && !isWebURL(named.url) {
+		if named.url != "" && !IsWebURL(named.url) {
 			return invalid("%s must be a web address starting with https://.", named.name)
 		}
 	}
 	for i, l := range p.Links {
-		if !isWebURL(l.URL) || tooLong(l.Label, maxShort) {
+		if !IsWebURL(l.URL) || TooLong(l.Label, MaxShort) {
 			return invalid("Link %d must be a web address starting with https://.", i+1)
 		}
 	}
@@ -153,7 +159,7 @@ func Validate(p Profile) error {
 		if e.Company == "" && e.Title == "" {
 			return invalid("Experience %d needs a company or a title.", n)
 		}
-		if tooLong(e.Company, maxShort) || tooLong(e.Title, maxShort) || tooLong(e.Location, maxShort) || tooLong(e.ID, maxIDLen) {
+		if TooLong(e.Company, MaxShort) || TooLong(e.Title, MaxShort) || TooLong(e.Location, MaxShort) || TooLong(e.ID, maxIDLen) {
 			return invalid("Experience %d has a field that's too long.", n)
 		}
 		if err := checkRange(e.Start, e.End); err != nil {
@@ -162,28 +168,28 @@ func Validate(p Profile) error {
 		if e.Current && !e.End.IsZero() {
 			return invalid("Experience %d is marked current, so it can't have an end date.", n)
 		}
-		if len(e.Bullets) > maxBullets {
-			return invalid("Experience %d has more than %d bullets.", n, maxBullets)
+		if len(e.Bullets) > MaxBullets {
+			return invalid("Experience %d has more than %d bullets.", n, MaxBullets)
 		}
 		for _, b := range e.Bullets {
-			if tooLong(b, maxBullet) {
-				return invalid("Experience %d has a bullet over %d characters.", n, maxBullet)
+			if TooLong(b, MaxBullet) {
+				return invalid("Experience %d has a bullet over %d characters.", n, MaxBullet)
 			}
 		}
 	}
-	if len(p.Education) > maxEducation {
-		return invalid("Keep it to %d education entries.", maxEducation)
+	if len(p.Education) > MaxEducation {
+		return invalid("Keep it to %d education entries.", MaxEducation)
 	}
 	for i, e := range p.Education {
 		n := i + 1
 		if e.School == "" && e.Degree == "" {
 			return invalid("Education %d needs a school or a degree.", n)
 		}
-		if tooLong(e.School, maxShort) || tooLong(e.Degree, maxShort) || tooLong(e.Field, maxShort) || tooLong(e.Location, maxShort) || tooLong(e.Details, maxBullet) || tooLong(e.ID, maxIDLen) {
+		if TooLong(e.School, MaxShort) || TooLong(e.Degree, MaxShort) || TooLong(e.Field, MaxShort) || TooLong(e.Location, MaxShort) || TooLong(e.Details, MaxBullet) || TooLong(e.ID, maxIDLen) {
 			return invalid("Education %d has a field that's too long.", n)
 		}
-		if tooLong(e.GPA, maxGPA) {
-			return invalid("Education %d: the GPA is too long (at most %d characters).", n, maxGPA)
+		if TooLong(e.GPA, MaxGPA) {
+			return invalid("Education %d: the GPA is too long (at most %d characters).", n, MaxGPA)
 		}
 		if err := checkRange(e.Start, e.End); err != nil {
 			return invalid("Education %d: %s", n, err.Error())
@@ -192,16 +198,16 @@ func Validate(p Profile) error {
 	if err := validateProjects(p.Projects); err != nil {
 		return err
 	}
-	if len(p.Skills) > maxSkillGroups {
-		return invalid("Keep it to %d skill groups.", maxSkillGroups)
+	if len(p.Skills) > MaxSkillGroups {
+		return invalid("Keep it to %d skill groups.", MaxSkillGroups)
 	}
 	for i, g := range p.Skills {
-		if tooLong(g.Category, maxShort) || len(g.Items) > maxSkillItems {
+		if TooLong(g.Category, MaxShort) || len(g.Items) > MaxSkillItems {
 			return invalid("Skill group %d is too large.", i+1)
 		}
 		for _, s := range g.Items {
-			if tooLong(s, maxShort) {
-				return invalid("Skill group %d has a skill over %d characters.", i+1, maxShort)
+			if TooLong(s, MaxShort) {
+				return invalid("Skill group %d has a skill over %d characters.", i+1, MaxShort)
 			}
 		}
 	}
@@ -209,34 +215,34 @@ func Validate(p Profile) error {
 }
 
 func validateProjects(projects []Project) error {
-	if len(projects) > maxProjects {
-		return invalid("Keep it to %d projects.", maxProjects)
+	if len(projects) > MaxProjects {
+		return invalid("Keep it to %d projects.", MaxProjects)
 	}
 	for i, pr := range projects {
 		n := i + 1
 		if pr.Name == "" {
 			return invalid("Project %d needs a name.", n)
 		}
-		if tooLong(pr.Name, maxShort) || tooLong(pr.Description, maxBullet) || tooLong(pr.ID, maxIDLen) {
+		if TooLong(pr.Name, MaxShort) || TooLong(pr.Description, MaxBullet) || TooLong(pr.ID, maxIDLen) {
 			return invalid("Project %d has a field that's too long.", n)
 		}
-		if pr.Link != "" && !isWebURL(pr.Link) {
+		if pr.Link != "" && !IsWebURL(pr.Link) {
 			return invalid("Project %d: the link must be a web address starting with https://.", n)
 		}
-		if len(pr.Technologies) > maxTechs {
-			return invalid("Project %d lists more than %d technologies.", n, maxTechs)
+		if len(pr.Technologies) > MaxTechs {
+			return invalid("Project %d lists more than %d technologies.", n, MaxTechs)
 		}
 		for _, tech := range pr.Technologies {
-			if tooLong(tech, maxShort) {
-				return invalid("Project %d has a technology over %d characters.", n, maxShort)
+			if TooLong(tech, MaxShort) {
+				return invalid("Project %d has a technology over %d characters.", n, MaxShort)
 			}
 		}
-		if len(pr.Details) > maxBullets {
-			return invalid("Project %d has more than %d details.", n, maxBullets)
+		if len(pr.Details) > MaxBullets {
+			return invalid("Project %d has more than %d details.", n, MaxBullets)
 		}
 		for _, d := range pr.Details {
-			if tooLong(d, maxBullet) {
-				return invalid("Project %d has a detail over %d characters.", n, maxBullet)
+			if TooLong(d, MaxBullet) {
+				return invalid("Project %d has a detail over %d characters.", n, MaxBullet)
 			}
 		}
 	}
@@ -244,23 +250,23 @@ func validateProjects(projects []Project) error {
 }
 
 func validateSections(sections []Section) error {
-	if len(sections) > maxSections {
-		return invalid("Keep it to %d extra sections.", maxSections)
+	if len(sections) > MaxSections {
+		return invalid("Keep it to %d extra sections.", MaxSections)
 	}
 	for i, s := range sections {
 		n := i + 1
 		if s.Title == "" {
 			return invalid("Section %d needs a title.", n)
 		}
-		if tooLong(s.Title, maxShort) || tooLong(s.ID, maxIDLen) {
+		if TooLong(s.Title, MaxShort) || TooLong(s.ID, maxIDLen) {
 			return invalid("Section %d has a title that's too long.", n)
 		}
-		if len(s.Items) > maxSectionRows {
-			return invalid("Section %d has more than %d items.", n, maxSectionRows)
+		if len(s.Items) > MaxSectionRows {
+			return invalid("Section %d has more than %d items.", n, MaxSectionRows)
 		}
 		for _, item := range s.Items {
-			if tooLong(item, maxBullet) {
-				return invalid("Section %d has an item over %d characters.", n, maxBullet)
+			if TooLong(item, MaxBullet) {
+				return invalid("Section %d has an item over %d characters.", n, MaxBullet)
 			}
 		}
 	}
@@ -290,7 +296,7 @@ func checkRange(start, end YearMonth) error {
 	if err := end.validate(); err != nil {
 		return fmt.Errorf("end date: %w", err)
 	}
-	if !start.IsZero() && !end.IsZero() && end.before(start) {
+	if !start.IsZero() && !end.IsZero() && end.Before(start) {
 		return fmt.Errorf("the end date is before the start date")
 	}
 	return nil

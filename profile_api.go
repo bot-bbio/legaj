@@ -64,9 +64,9 @@ func (p *ProfileAPI) UploadNewResume() (ResumeImport, error) {
 	}
 	info, cancelled, err := p.app.pickAndStoreResume(svc.Resume)
 	if err != nil || cancelled {
-		return ResumeImport{Cancelled: cancelled}, p.app.public("ProfileAPI.UploadNewResume", err)
+		return ResumeImport{Cancelled: cancelled, Issues: []resume.Issue{}}, p.app.public("ProfileAPI.UploadNewResume", err)
 	}
-	return ResumeImport{File: toFileView(info)}, nil
+	return ResumeImport{File: toFileView(info), Issues: []resume.Issue{}}, nil
 }
 
 // OpenCurrentResume opens the current resume in the default viewer (R33).

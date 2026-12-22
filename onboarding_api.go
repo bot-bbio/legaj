@@ -31,6 +31,9 @@ type ResumeImport struct {
 	File      ResumeFileView `json:"file"`
 	// Draft is the parsed profile for review; nil when parsing failed.
 	Draft *profile.Profile `json:"draft"`
+	// Issues lists the fields the read left blank and the entries it left
+	// out (R62); empty when the read failed or nothing was left out.
+	Issues []resume.Issue `json:"issues"`
 	// ParseError is a user-safe reason the parse failed (retry or fill in by hand).
 	ParseError string `json:"parseError"`
 }
@@ -44,7 +47,7 @@ func toFileView(f resume.FileInfo) ResumeFileView {
 func pickResumeFile(ctx context.Context) (string, error) {
 	return runtime.OpenFileDialog(ctx, runtime.OpenDialogOptions{
 		Title:   "Choose your resume",
-		Filters: []runtime.FileFilter{{DisplayName: "Resume (PDF or Word)", Pattern: "*.pdf;*.docx"}},
+		Filters: []runtime.FileFilter{{DisplayName: "Resume (PDF, Word, text or Markdown)", Pattern: "*.pdf;*.docx;*.txt;*.md;*.markdown"}},
 	})
 }
 
@@ -77,7 +80,7 @@ func (o *OnboardingAPI) UploadResume() (ResumeImport, error) {
 	}
 	info, cancelled, err := o.app.pickAndStoreResume(svc.Resume)
 	if err != nil || cancelled {
-		return ResumeImport{Cancelled: cancelled}, o.app.public("OnboardingAPI.UploadResume", err)
+		return ResumeImport{Cancelled: cancelled, Issues: []resume.Issue{}}, o.app.public("OnboardingAPI.UploadResume", err)
 	}
 	return o.parse(svc.Resume, info)
 }
@@ -96,14 +99,14 @@ func (o *OnboardingAPI) ParseResume(fileID int64) (ResumeImport, error) {
 }
 
 func (o *OnboardingAPI) parse(r *resume.Service, info resume.FileInfo) (ResumeImport, error) {
-	out := ResumeImport{File: toFileView(info)}
+	out := ResumeImport{File: toFileView(info), Issues: []resume.Issue{}}
 	draft, err := r.Parse(o.app.ctx, info.ID)
 	if err != nil {
 		o.app.log().Warn("resume parse failed", "err", err)
 		out.ParseError = apperr.UserMessage(err)
 		return out, nil
 	}
-	out.Draft = &draft
+	out.Draft, out.Issues = &draft.Profile, draft.Issues
 	return out, nil
 }
 

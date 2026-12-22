@@ -115,6 +115,7 @@ describe('R7 onboarding', () => {
     Object.defineProperty(window, 'location', { value: { ...window.location, reload }, configurable: true });
     api.uploadResume.mockResolvedValue({
       cancelled: false,
+      issues: [],
       file: { id: 1, fileName: 'cv.pdf', sizeBytes: 10, uploadedAt: '2026-11-01T09:00:00Z' },
       draft: parsed(),
       parseError: '',
@@ -142,11 +143,13 @@ describe('R7 onboarding', () => {
   it('a failed parse offers retry and manual entry', async () => {
     api.uploadResume.mockResolvedValue({
       cancelled: false,
+      issues: [],
       file: { id: 7, fileName: 'cv.pdf', sizeBytes: 10, uploadedAt: '2026-11-01T09:00:00Z' },
       parseError: 'Gemini’s reading of your resume didn’t pass LeGaJ’s checks.',
     });
     api.parseResume.mockResolvedValue({
       cancelled: false,
+      issues: [],
       file: { id: 7, fileName: 'cv.pdf', sizeBytes: 10, uploadedAt: '2026-11-01T09:00:00Z' },
       draft: parsed(),
       parseError: '',
@@ -173,6 +176,7 @@ describe('R7 onboarding', () => {
     api.onboardingState.mockResolvedValue({ ...fresh(), finished: true, steps: [{ id: 'key', done: true }, { id: 'resume', done: false }, { id: 'profile', done: true }, { id: 'clipper', done: true }] });
     api.uploadResume.mockResolvedValue({
       cancelled: false,
+      issues: [],
       file: { id: 1, fileName: 'cv.pdf', sizeBytes: 10, uploadedAt: '2026-11-01T09:00:00Z' },
       draft: parsed(),
       parseError: '',
@@ -198,6 +202,7 @@ describe('R7 onboarding', () => {
     api.getProfile.mockRejectedValueOnce('LeGaJ couldn’t read your profile.');
     api.uploadResume.mockResolvedValue({
       cancelled: false,
+      issues: [],
       file: { id: 1, fileName: 'cv.pdf', sizeBytes: 10, uploadedAt: '2026-11-01T09:00:00Z' },
       draft: parsed(),
       parseError: '',

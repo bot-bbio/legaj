@@ -118,6 +118,7 @@ describe('R9 profile view', () => {
   it('shows the current resume and lets the user upload a new version (R10, gate C5)', async () => {
     api.uploadNewResume.mockResolvedValue({
       cancelled: false,
+      issues: [],
       file: { id: 2, fileName: 'cv-2026.pdf', sizeBytes: 4096, uploadedAt: '2026-11-02T09:00:00Z' },
       parseError: '',
     });

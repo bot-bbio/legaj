@@ -36,7 +36,7 @@
 
 <h2>Add your resume</h2>
 <p>
-  Choose your resume as a PDF or Word (.docx) file. LeGaJ keeps the file exactly as it is and uses it when you apply;
+  Choose your resume as a PDF, Word (.docx), text (.txt) or Markdown (.md) file. LeGaJ keeps the file exactly as it is and uses it when you apply;
   it never rewrites your resume. Gemini reads it once to fill in your profile, which you check next.
 </p>
 

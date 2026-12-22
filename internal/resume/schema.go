@@ -2,99 +2,124 @@ package resume
 
 import (
 	"bytes"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"net/url"
-	"strings"
 
 	"github.com/bot-bbio/legaj/internal/ai"
-	"github.com/bot-bbio/legaj/internal/profile"
 )
 
-// outputSchema is what LeGaJ accepts from a resume read (R8, A15), limits
-// included. It isn't sent as it is: with its nested count and length limits
-// Gemini refuses every request ("too many states for serving", D57,
-// confirmed by the live run of 2026-12-21). Gemini gets sentSchema, and
-// Parse checks the reply against this one with ai.ValidateJSON. Date
-// formats and ranges are checked in Go.
-const outputSchema = `{
+// readSchema is the shape of a resume read (R8, R60). It has no size
+// limits: with nested count and length limits Gemini refuses every request
+// ("too many states for serving", D57, confirmed by the live run of
+// 2026-12-21). The reply is checked against this shape as a whole; the
+// limits are then applied field by field (R62), so one over-long bullet
+// or a 21st job costs only that bullet or that job, never the whole read.
+// Date formats and ranges are checked in Go.
+const readSchema = `{
   "type": "object",
   "properties": {
-    "fullName": {"type": "string", "maxLength": 200},
-    "email":    {"type": "string", "maxLength": 200},
-    "phone":    {"type": "string", "maxLength": 200},
-    "location": {"type": "string", "maxLength": 200},
-    "headline": {"type": "string", "maxLength": 200},
-    "summary":  {"type": "string", "maxLength": 4000},
+    "fullName": {"type": "string"},
+    "email":    {"type": "string"},
+    "phone":    {"type": "string"},
+    "location": {"type": "string"},
+    "headline": {"type": "string"},
+    "summary":  {"type": "string"},
     "links": {
-      "type": "array", "maxItems": 10,
+      "type": "array",
       "items": {
         "type": "object",
         "properties": {
-          "label": {"type": "string", "maxLength": 200},
-          "url":   {"type": "string", "maxLength": 1000}
+          "label": {"type": "string"},
+          "url":   {"type": "string"}
         },
         "required": ["label", "url"],
         "additionalProperties": false
       }
     },
     "experiences": {
-      "type": "array", "maxItems": 20,
+      "type": "array",
       "items": {
         "type": "object",
         "properties": {
-          "company":  {"type": "string", "maxLength": 200},
-          "title":    {"type": "string", "maxLength": 200},
-          "location": {"type": "string", "maxLength": 200},
-          "start":    {"type": "string", "maxLength": 7, "description": "YYYY-MM, YYYY, or empty"},
-          "end":      {"type": "string", "maxLength": 7, "description": "YYYY-MM, YYYY, or empty when current or unknown"},
+          "company":  {"type": "string"},
+          "title":    {"type": "string"},
+          "location": {"type": "string"},
+          "start":    {"type": "string", "description": "YYYY-MM, YYYY, or empty"},
+          "end":      {"type": "string", "description": "YYYY-MM, YYYY, or empty when current or unknown"},
           "current":  {"type": "boolean"},
-          "bullets":  {"type": "array", "maxItems": 30, "items": {"type": "string", "maxLength": 1000}}
+          "bullets":  {"type": "array", "items": {"type": "string"}}
         },
         "required": ["company", "title", "location", "start", "end", "current", "bullets"],
         "additionalProperties": false
       }
     },
     "education": {
-      "type": "array", "maxItems": 20,
+      "type": "array",
       "items": {
         "type": "object",
         "properties": {
-          "school":   {"type": "string", "maxLength": 200},
-          "degree":   {"type": "string", "maxLength": 200},
-          "field":    {"type": "string", "maxLength": 200},
-          "location": {"type": "string", "maxLength": 200},
-          "start":    {"type": "string", "maxLength": 7},
-          "end":      {"type": "string", "maxLength": 7},
-          "details":  {"type": "string", "maxLength": 1000}
+          "school":   {"type": "string"},
+          "degree":   {"type": "string"},
+          "field":    {"type": "string"},
+          "location": {"type": "string"},
+          "start":    {"type": "string"},
+          "end":      {"type": "string"},
+          "gpa":      {"type": "string", "description": "as written, or empty"},
+          "details":  {"type": "string"}
         },
-        "required": ["school", "degree", "field", "location", "start", "end", "details"],
+        "required": ["school", "degree", "field", "location", "start", "end", "gpa", "details"],
+        "additionalProperties": false
+      }
+    },
+    "projects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name":         {"type": "string"},
+          "description":  {"type": "string"},
+          "technologies": {"type": "array", "items": {"type": "string"}},
+          "link":         {"type": "string"},
+          "details":      {"type": "array", "items": {"type": "string"}}
+        },
+        "required": ["name", "description", "technologies", "link", "details"],
         "additionalProperties": false
       }
     },
     "skills": {
-      "type": "array", "maxItems": 30,
+      "type": "array",
       "items": {
         "type": "object",
         "properties": {
-          "category": {"type": "string", "maxLength": 200},
-          "items":    {"type": "array", "maxItems": 100, "items": {"type": "string", "maxLength": 200}}
+          "category": {"type": "string"},
+          "items":    {"type": "array", "items": {"type": "string"}}
         },
         "required": ["category", "items"],
         "additionalProperties": false
       }
+    },
+    "sections": {
+      "type": "array",
+      "description": "other titled lists: certifications, awards, languages, publications",
+      "items": {
+        "type": "object",
+        "properties": {
+          "title": {"type": "string"},
+          "items": {"type": "array", "items": {"type": "string"}}
+        },
+        "required": ["title", "items"],
+        "additionalProperties": false
+      }
     }
   },
-  "required": ["fullName", "email", "phone", "location", "headline", "summary", "links", "experiences", "education", "skills"],
+  "required": ["fullName", "email", "phone", "location", "headline", "summary", "links", "experiences", "education", "projects", "skills", "sections"],
   "additionalProperties": false
 }`
 
-// sentSchema is outputSchema without its size limits, built once.
+// sentSchema is readSchema as sent, built once. StripLimits keeps it free
+// of size limits even if one is added to readSchema by mistake (D57).
 var sentSchema = func() []byte {
-	b, err := ai.StripLimits([]byte(outputSchema))
+	b, err := ai.StripLimits([]byte(readSchema))
 	if err != nil {
-		panic("resume: outputSchema: " + err.Error()) // a constant: caught by any test
+		panic("resume: readSchema: " + err.Error()) // a constant: caught by any test
 	}
 	return b
 }()
@@ -126,11 +151,23 @@ type (
 		Location string `json:"location"`
 		Start    string `json:"start"`
 		End      string `json:"end"`
+		GPA      string `json:"gpa"`
 		Details  string `json:"details"`
+	}
+	modelProject struct {
+		Name         string   `json:"name"`
+		Description  string   `json:"description"`
+		Technologies []string `json:"technologies"`
+		Link         string   `json:"link"`
+		Details      []string `json:"details"`
 	}
 	modelSkillGroup struct {
 		Category string   `json:"category"`
 		Items    []string `json:"items"`
+	}
+	modelSection struct {
+		Title string   `json:"title"`
+		Items []string `json:"items"`
 	}
 	modelProfile struct {
 		FullName    string            `json:"fullName"`
@@ -142,79 +179,8 @@ type (
 		Links       []modelLink       `json:"links"`
 		Experiences []modelExperience `json:"experiences"`
 		Education   []modelEducation  `json:"education"`
+		Projects    []modelProject    `json:"projects"`
 		Skills      []modelSkillGroup `json:"skills"`
+		Sections    []modelSection    `json:"sections"`
 	}
 )
-
-// toProfile turns schema-valid model JSON into a clean, saveable draft. Any
-// failure means the output can't be trusted, and the caller rejects it.
-func toProfile(text string) (profile.Profile, error) {
-	dec := json.NewDecoder(bytes.NewReader([]byte(text)))
-	dec.DisallowUnknownFields()
-	var m modelProfile
-	if err := dec.Decode(&m); err != nil {
-		return profile.Profile{}, errors.New("model output does not decode")
-	}
-	p := profile.Profile{
-		FullName: m.FullName, Email: m.Email, Phone: m.Phone,
-		Location: m.Location, Headline: m.Headline, Summary: m.Summary,
-	}
-	for _, l := range m.Links {
-		p.Links = append(p.Links, profile.Link{Label: l.Label, URL: withScheme(l.URL)})
-	}
-	for i, e := range m.Experiences {
-		start, end, err := dates(e.Start, e.End)
-		if err != nil {
-			return profile.Profile{}, fmt.Errorf("experience %d: %w", i+1, err)
-		}
-		if e.Company == "" && e.Title == "" {
-			continue // the model emitted an empty row; drop it
-		}
-		p.Experiences = append(p.Experiences, profile.Experience{
-			Company: e.Company, Title: e.Title, Location: e.Location,
-			Start: start, End: end, Current: e.Current && end.IsZero(), Bullets: e.Bullets,
-		})
-	}
-	for i, e := range m.Education {
-		start, end, err := dates(e.Start, e.End)
-		if err != nil {
-			return profile.Profile{}, fmt.Errorf("education %d: %w", i+1, err)
-		}
-		if e.School == "" && e.Degree == "" {
-			continue
-		}
-		p.Education = append(p.Education, profile.Education{
-			School: e.School, Degree: e.Degree, Field: e.Field, Location: e.Location,
-			Start: start, End: end, Details: e.Details,
-		})
-	}
-	for _, g := range m.Skills {
-		p.Skills = append(p.Skills, profile.SkillGroup{Category: g.Category, Items: g.Items})
-	}
-	return profile.Clean(p)
-}
-
-func dates(start, end string) (profile.YearMonth, profile.YearMonth, error) {
-	s, err := profile.ParseYearMonth(strings.TrimSpace(start))
-	if err != nil {
-		return s, s, errors.New("start date is not YYYY-MM or YYYY")
-	}
-	e, err := profile.ParseYearMonth(strings.TrimSpace(end))
-	if err != nil {
-		return s, e, errors.New("end date is not YYYY-MM or YYYY")
-	}
-	return s, e, nil
-}
-
-// withScheme adds https:// to a bare domain ("github.com/x"). Anything with
-// another scheme is left for validation to reject.
-func withScheme(raw string) string {
-	raw = strings.TrimSpace(raw)
-	if raw == "" || strings.Contains(raw, "://") || strings.Contains(raw, ":") {
-		return raw
-	}
-	if u, err := url.Parse("https://" + raw); err == nil && strings.Contains(u.Host, ".") {
-		return u.String()
-	}
-	return raw
-}

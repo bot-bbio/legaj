@@ -51,6 +51,23 @@ func resumeText() string {
 	return resumeName + "\n" + resumeContact + "\n\n" + strings.Join(resumeParagraphs, "\n")
 }
 
+// resumeMarkdown is the same resume as Markdown: headings and list items.
+func resumeMarkdown() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# %s\n\n%s\n", resumeName, resumeContact)
+	for _, p := range resumeParagraphs {
+		switch {
+		case strings.HasPrefix(p, "• "):
+			fmt.Fprintf(&b, "- %s\n", strings.TrimPrefix(p, "• "))
+		case p == strings.ToUpper(p):
+			fmt.Fprintf(&b, "\n## %s\n\n", p)
+		default:
+			fmt.Fprintf(&b, "%s\n", p)
+		}
+	}
+	return b.String()
+}
+
 // resumePDF renders the resume with LeGaJ's own PDF engine: a real PDF with
 // a text layer, like one exported from Word.
 func resumePDF(t *testing.T) []byte {
@@ -109,10 +126,10 @@ func newResumeService(t *testing.T, provider ai.Provider) *resume.Service {
 }
 
 // TestLive_Fixtures needs no key: the synthetic files are what LeGaJ accepts
-// as a PDF and a Word resume.
+// as PDF, Word, text and Markdown resumes.
 func TestLive_Fixtures(t *testing.T) {
 	svc := newResumeService(t, nil)
-	for name, data := range map[string][]byte{"cv.pdf": resumePDF(t), "cv.docx": resumeDOCX(t)} {
+	for name, data := range map[string][]byte{"cv.pdf": resumePDF(t), "cv.docx": resumeDOCX(t), "cv.txt": []byte(resumeText()), "cv.md": []byte(resumeMarkdown())} {
 		if _, err := svc.Store(context.Background(), name, data); err != nil {
 			t.Fatalf("%s refused: %v", name, err)
 		}
@@ -152,10 +169,12 @@ func TestLive_Diagnose_PDFWithoutSchema(t *testing.T) {
 	}
 }
 
-// TestLive_ResumeRead_* run the production read end to end (R8, R62): store
-// the file, send it as LeGaJ does, validate the answer into a profile draft.
+// TestLive_ResumeRead_* run the production read end to end (R8, R61, R62):
+// store the file, send it as LeGaJ does, read the answer into a draft.
 func TestLive_ResumeRead_PDF(t *testing.T)  { liveResumeRead(t, "cv.pdf", resumePDF(t)) }
 func TestLive_ResumeRead_DOCX(t *testing.T) { liveResumeRead(t, "cv.docx", resumeDOCX(t)) }
+func TestLive_ResumeRead_TXT(t *testing.T)  { liveResumeRead(t, "cv.txt", []byte(resumeText())) }
+func TestLive_ResumeRead_MD(t *testing.T)   { liveResumeRead(t, "cv.md", []byte(resumeMarkdown())) }
 
 func liveResumeRead(t *testing.T, name string, data []byte) {
 	t.Helper()
@@ -165,10 +184,14 @@ func liveResumeRead(t *testing.T, name string, data []byte) {
 	if err != nil {
 		t.Fatalf("store: %v", err)
 	}
-	draft, err := svc.Parse(ctx, info.ID)
+	read, err := svc.Parse(ctx, info.ID)
 	if err != nil {
 		explain(t, "reading "+name, err)
 	}
+	for _, is := range read.Issues {
+		t.Logf("issue: %s / %s: %s", is.Section, is.Item, is.What)
+	}
+	draft := read.Profile
 	if draft.FullName != resumeName {
 		t.Errorf("name = %q, want %q", draft.FullName, resumeName)
 	}
@@ -176,6 +199,25 @@ func liveResumeRead(t *testing.T, name string, data []byte) {
 		t.Errorf("experiences = %d, want 3", len(draft.Experiences))
 	}
 	if len(draft.Education) < 1 || len(draft.Skills) < 1 {
-		t.Errorf("education %d, skill groups %d: want at least one of each", len(draft.Education), len(draft.Skills))
+		t.Fatalf("education %d, skill groups %d: want at least one of each", len(draft.Education), len(draft.Skills))
+	}
+	// The V3 fields (R59, R60).
+	if !strings.Contains(draft.LinkedIn, "linkedin.com/in/alex-rivera-example") || !strings.Contains(draft.GitHub, "github.com/alexrivera-example") {
+		t.Errorf("LinkedIn %q, GitHub %q", draft.LinkedIn, draft.GitHub)
+	}
+	if !strings.Contains(draft.Education[0].GPA, "3.6") {
+		t.Errorf("GPA = %q, want 3.6", draft.Education[0].GPA)
+	}
+	if len(draft.Projects) < 1 || !strings.Contains(draft.Projects[0].Name, "Transit Delay Explorer") {
+		t.Errorf("projects = %+v", draft.Projects)
+	}
+	certified := false
+	for _, s := range draft.Sections {
+		for _, item := range s.Items {
+			certified = certified || strings.Contains(item, "Google Data Analytics")
+		}
+	}
+	if !certified {
+		t.Errorf("the certification is in no extra section: %+v", draft.Sections)
 	}
 }

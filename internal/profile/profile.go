@@ -122,12 +122,12 @@ func (d YearMonth) String() string {
 	}
 }
 
-func (d YearMonth) before(o YearMonth) bool {
+// Before reports whether d is earlier than o. A year-only date covers the
+// whole year, so it is never before a month of the same year.
+func (d YearMonth) Before(o YearMonth) bool {
 	if d.Year != o.Year {
 		return d.Year < o.Year
 	}
-	// A year-only date sorts as the whole year, so it's never "before" a
-	// month in the same year.
 	return d.Month != 0 && o.Month != 0 && d.Month < o.Month
 }
 

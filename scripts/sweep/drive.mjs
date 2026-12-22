@@ -198,6 +198,10 @@ function db(sql, ...params) {
 }
 const apps = () => db('SELECT id, company, role, location, url, stage, source FROM applications WHERE deleted_at IS NULL ORDER BY id');
 const clipPort = () => Number(db("SELECT value FROM app_meta WHERE key = 'clip_port'")[0]?.value ?? 0);
+/** The save folder chosen in the wizard or Settings (R54), or '' before one is. */
+const saveFolder = () => db("SELECT json_extract(value, '$.path') AS p FROM settings WHERE key = 'save_folder'")[0]?.p ?? '';
+/** A letter's PDF: in the save folder, or in LeGaJ's data folder before one was chosen (R55). */
+const letterFile = (doc) => join(doc.file_root === 'save' ? saveFolder() : DATA, doc.file_path);
 
 // ------------------------------------------------------------------ Edge
 
@@ -505,12 +509,22 @@ async function consoleChildren() {
 }
 const consoleNote = (list) => `console process: ${list.map((x) => x.name).join(', ')}`;
 
-/** Clicks a row's control in Pipeline and returns the Edge process it opened. */
-async function openFromRow(row, name, needle) {
+/**
+ * Clicks a row's action in Pipeline, the row's own button ("<label> for
+ * <company>") or the item in its ⋯ panel, whichever the row shows (R48), and
+ * returns the Edge process it opened.
+ */
+async function openFromRow(row, company, label, needle) {
   await closeDefaultEdge();
   await consoleChildren();
   const before = await edgeProcs();
-  await ui(name, 'invoke', { row, type: 'Button' });
+  const own = `${label} for ${company}`;
+  if (await ui(own, 'find', { row, type: 'Button', timeout: 1500 }).catch(() => null)) {
+    await ui(own, 'invoke', { row, type: 'Button' });
+  } else {
+    await ui(`Actions for ${company}`, 'invoke', { row, type: 'Button' });
+    await ui(label, 'invoke', { row, type: 'Button' });
+  }
   return edgeOpened(needle, before);
 }
 
@@ -597,11 +611,14 @@ async function mainPhase() {
   });
 
   // ---- Onboarding with sentinel values
-  await check('item45', 'First start on a clean machine shows the setup wizard', async () => {
+  await check('item45', 'First start on a clean machine shows the setup wizard, at Welcome with the AI disclaimer', async () => {
     await startApp();
     await waitText(/Set up LeGaJ/, 30000);
+    await waitText(/Welcome to LeGaJ/);
+    await waitText(/own risk/);
     await shot('wizard');
-    return pass('the wizard opened');
+    await press('Get started');
+    return pass('the wizard opened at Welcome');
   });
 
   await check('R4', 'Saving a key in the wizard stores LeGaJ:gemini-api-key in Credential Manager', async () => {
@@ -612,16 +629,48 @@ async function mainPhase() {
     return /LeGaJ:gemini-api-key/.test(r.output) ? pass('key tested against the stand-in Gemini, then saved') : fail(r.output.slice(0, 300));
   });
 
-  await check('item45', 'Resume upload through the Windows file dialog, then the profile review', async () => {
+  await check('R54', 'The wizard\'s save folder step makes Cover Letters, Resumes and Old Docs in the chosen folder', async () => {
     await press('Next');
+    await waitText(/Choose where LeGaJ saves your documents/);
+    await press('Use this folder');
+    await waitText(/LeGaJ saves your documents in/, 15000);
+    const folder = saveFolder();
+    const problems = [];
+    if (!folder) problems.push('no save_folder setting');
+    for (const sub of ['Cover Letters', 'Resumes', 'Old Docs']) {
+      if (folder && !existsSync(join(folder, sub))) problems.push(`no ${sub} in ${folder}`);
+    }
+    await press('Next');
+    return problems.length ? fail(problems.join('; ')) : pass(folder);
+  });
+
+  await check('item45', 'Resume upload through the Windows file dialog, read through the comparison, then the profile review', async () => {
     await press('Choose resume file*');
     await win.call('filedialog', { window: '*Choose your resume*', path: cfg.resume1 });
+    // An empty profile goes straight to the result (R64).
+    await waitText(/Check the result/, 30000);
+    await press('Save to profile');
     await waitText(/Check your profile/, 30000);
     const email = await ui('Email', 'find', { type: 'Edit' });
     if (email.value !== s.email) return fail(`the Email field holds "${email.value}"`);
     await press('Save profile');
-    await waitText(/Clip jobs from your browser/);
+    await waitText(/Your letter style/);
     return pass('resume read; the review showed the parsed email; profile saved');
+  });
+
+  await check('R71', 'The wizard\'s letter style step saves the built-in template without an AI call', async () => {
+    const calls = () => {
+      const file = join(cfg.out, 'gemini-requests.jsonl');
+      return existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).length : 0;
+    };
+    const before = calls();
+    await press('Use the built-in template');
+    await press('Save template');
+    const row = await until('the saved template', () => db("SELECT value FROM settings WHERE key = 'letter_template'")[0], 10000, 300);
+    await press('Next');
+    await waitText(/Clip jobs from your browser/);
+    const after = calls();
+    return after === before ? pass(`saved (${row.value.length} characters of JSON)`) : fail(`${after - before} Gemini calls`);
   });
 
   // ---- The clipper install page: drag and copy (R18)
@@ -738,38 +787,39 @@ async function mainPhase() {
   });
 
   await check('item45', 'Generate a letter from the row, then approve it: a PDF is written', async () => {
+    // The row's Generate letter queues it and opens the job page on its Letter (R52).
     await press('Generate letter for Northwind Analytics');
     const appId = apps().find((x) => x.company === 'Northwind Analytics').id;
     await until('the draft', () => db("SELECT 1 FROM documents WHERE application_id = ? AND status = 'draft'", appId).length > 0, 60000, 500);
-    await waitText(/Approve/, 15000);
+    await waitText(/Approve letter/, 15000);
     await shot('review');
-    await press('Approve');
-    const doc = await until('the approved letter', () => db("SELECT file_path FROM documents WHERE application_id = ? AND status = 'approved'", appId)[0], 30000, 500);
-    const pdf = join(DATA, doc.file_path);
-    return existsSync(pdf) ? pass(doc.file_path) : fail(`no file at ${doc.file_path}`);
+    await press('Approve letter');
+    const doc = await until('the approved letter', () => db("SELECT file_root, file_path FROM documents WHERE application_id = ? AND status = 'approved' AND file_path IS NOT NULL", appId)[0], 30000, 500);
+    const pdf = letterFile(doc);
+    return existsSync(pdf) ? pass(`${doc.file_root}: ${doc.file_path}`) : fail(`no file at ${pdf}`);
   });
 
   await check('item45', 'Draft form answers and approve one', async () => {
-    await nav('Pipeline');
-    await press('Answers for Northwind Analytics');
+    // Still on the job page: its Answers section (R50).
+    await ui('Answers', 'invoke', { type: 'TabItem' });
     await press('Generate answers');
     await press('Approve option 1', { timeout: 60000 });
     const a = await until('the approved answer', () => db("SELECT status, length(answer) AS n FROM answers WHERE status = 'approved'")[0], 15000, 500);
-    await press('Close').catch(() => {});
     return pass(`approved an answer of ${a.n} characters`);
   });
 
   // ---- Opening links and files (R33, R10)
   await check('R33', 'Posting opens the job page in the default browser (Edge), with no console window', async () => {
     await nav('Pipeline');
-    const p = await openFromRow(NW, 'Posting', 'jobs.example.org/sweep/analyst');
+    const p = await openFromRow(NW, 'Northwind Analytics', 'Open posting', 'jobs.example.org/sweep/analyst');
     const consoles = await consoleChildren();
     return consoles.length ? fail(consoleNote(consoles)) : pass(p.cmd.slice(0, 200));
   });
   await check('R33', 'The row\'s Letter opens the approved PDF in the default viewer', async () => {
-    const p = await openFromRow(NW, 'Open letter for Northwind Analytics', '.pdf');
+    await nav('Pipeline');
+    const p = await openFromRow(NW, 'Northwind Analytics', 'Open letter', '.pdf');
     const consoles = await consoleChildren();
-    return consoles.length ? fail(consoleNote(consoles)) : pass(p.cmd.replace(DATA, '%LOCALAPPDATA%\\LeGaJ').slice(0, 220));
+    return consoles.length ? fail(consoleNote(consoles)) : pass(p.cmd.replace(saveFolder() || DATA, '<save folder>').slice(0, 220));
   });
   await check('R10', 'After Applied, a second resume upload leaves the row\'s Resume on the first file', async () => {
     await press('Paste job');
@@ -791,7 +841,7 @@ async function mainPhase() {
     await win.call('filedialog', { window: '*Choose your resume*', path: cfg.resume2 });
     await until('the second resume', () => db('SELECT count(*) AS n FROM resume_files')[0].n >= 2, 20000, 500);
     await nav('Pipeline');
-    const p = await openFromRow(FAB, 'Resume', '.pdf');
+    const p = await openFromRow(FAB, 'Fabrikam Research', 'Open resume sent', '.pdf');
     const path = (p.cmd.split('--single-argument')[1] ?? '').trim().replace(/^"|"$/g, '');
     const consoles = await consoleChildren();
     if (consoles.length) return fail(consoleNote(consoles));
@@ -1038,18 +1088,28 @@ async function mainPhase() {
     return problems.length ? fail(problems.join('; ')) : pass(`data kept; all ${back} applications back after reinstall`);
   });
   saveAppLogs();
-  await check('R38', 'Uninstall, answer No: the data folder, WebView2 data, the saved key and the Run value are gone', async () => {
+  await check('R82', 'Uninstall, answer No: LeGaJ\'s own files, WebView2 data, the saved key and the Run value go; a file LeGaJ didn\'t make and the save folder stay', async () => {
     await startWithWindows();
+    const folder = saveFolder();
+    const letters = folder ? readdirSync(join(folder, 'Cover Letters')).length : 0;
     await quitApp();
+    // A file of the user's own in the data folder.
+    const mine = join(DATA, 'my-notes.txt');
+    writeFileSync(mine, 'not LeGaJ\'s');
     const seen = await uninstall(false);
     const problems = [];
     if (!seen.some((t) => /Keep your applications/i.test(t))) problems.push('no keep question');
-    if (existsSync(DATA)) problems.push('%LOCALAPPDATA%\\LeGaJ is still there');
+    if (!seen.some((t) => /save folder and the documents in it are kept/i.test(t))) problems.push('the question doesn\'t say the save folder is kept');
+    if (!existsSync(mine)) problems.push('my-notes.txt was deleted');
+    const left = existsSync(DATA) ? readdirSync(DATA) : [];
+    if (left.join() !== 'my-notes.txt') problems.push(`%LOCALAPPDATA%\\LeGaJ holds ${JSON.stringify(left)}, not just my-notes.txt`);
+    if (!folder) problems.push('no save folder was chosen');
+    else if (!existsSync(join(folder, 'Cover Letters')) || readdirSync(join(folder, 'Cover Letters')).length !== letters) problems.push(`the save folder's letters changed (${letters} before)`);
     if (existsSync(WEBVIEW_DATA)) problems.push('%APPDATA%\\legaj.exe is still there');
     const keys = await win.call('run', { file: 'cmdkey.exe', args: ['/list'] });
     if (/LeGaJ:gemini-api-key/.test(keys.output)) problems.push('the key is still in Credential Manager');
     if (await win.call('regvalue', { key: RUN_KEY, name: 'LeGaJ' })) problems.push('the Run value is still there');
-    return problems.length ? fail(problems.join('; ')) : pass('all removed');
+    return problems.length ? fail(problems.join('; ')) : pass(`LeGaJ's files removed; my-notes.txt and ${letters} letters in the save folder kept`);
   });
 }
 

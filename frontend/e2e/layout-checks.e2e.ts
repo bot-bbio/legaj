@@ -6,7 +6,7 @@
  */
 import { expect, test } from '@playwright/test';
 
-import { headerMisalignment, horizontalOverflow, sideColumns } from './layout';
+import { cellOverflow, headerMisalignment, horizontalOverflow, sideColumns } from './layout';
 
 const grid = 'display:grid;grid-template-columns:200px 300px 200px';
 
@@ -48,6 +48,20 @@ test('R46: an ellipsis box that hides whole controls is overflow', async ({ page
       <button>Generate</button><button>Review</button><button>Open posting</button>
     </div>`);
   expect(await horizontalOverflow(page)).not.toEqual([]);
+});
+
+test('R48: a control wider than its cell sticks out of it; one that fits does not', async ({ page }) => {
+  await page.setContent(`
+    <div role="table" aria-label="T" style="width:800px">
+      <div role="row" style="display:grid;grid-template-columns:200px 60px 200px">
+        <span role="cell"><button>Fits</button></span>
+        <span role="cell"><button style="white-space:nowrap">Generate letter</button></span>
+        <span role="cell"><select aria-label="Stage"><option>Interviewing</option></select></span>
+      </div>
+    </div>`);
+  const problems = await cellOverflow(page, 'T');
+  expect(problems).toHaveLength(1);
+  expect(problems[0]).toContain('"Generate letter"');
 });
 
 test('R50: a complementary region beside content is a side column; one across the page is not', async ({ page }) => {

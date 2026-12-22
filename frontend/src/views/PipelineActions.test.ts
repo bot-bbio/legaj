@@ -169,7 +169,10 @@ describe('R12 bulk stage change', () => {
 describe('R33/R10 row links', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    api.listApplications.mockResolvedValue([{ ...row(1, 'Acme', 'applied'), url: 'https://jobs.lever.co/acme/1' }, row(2, 'Globex', 'lead')]);
+    api.listApplications.mockResolvedValue([
+      { ...row(1, 'Acme', 'applied'), url: 'https://jobs.lever.co/acme/1', appliedAt: '2026-11-02T09:00:00Z' },
+      row(2, 'Globex', 'lead'),
+    ]);
   });
 
   it('opens the posting through the backend, and only for rows that have one', async () => {
@@ -194,7 +197,7 @@ describe('R33/R10 row links', () => {
     const acme = (await screen.findByRole('checkbox', { name: /select acme/i })).closest('[role="row"]');
     if (!(acme instanceof HTMLElement)) throw new Error('row missing');
     await user.click(within(acme).getByRole('button', { name: 'Actions for Acme' }));
-    await user.click(within(screen.getByRole('group', { name: 'Actions for Acme' })).getByRole('button', { name: 'Open resume' }));
+    await user.click(within(screen.getByRole('group', { name: 'Actions for Acme' })).getByRole('button', { name: 'Open resume sent' }));
     expect(api.openResume).toHaveBeenCalledWith(1);
     expect(await screen.findByRole('alert')).toHaveTextContent('No resume has been uploaded yet.');
   });

@@ -50,6 +50,34 @@ export async function horizontalOverflow(page: Page): Promise<string[]> {
 }
 
 /**
+ * Controls that stick out of their table cell, over the next column or past
+ * the row's end (R46, R48). A cell's overflow is visible, so the overflow
+ * check above can't see this: each button, select and checkbox must sit
+ * inside its cell's box. Only the first ten problems are listed.
+ */
+export async function cellOverflow(page: Page, tableLabel: string): Promise<string[]> {
+  return page.evaluate((label) => {
+    const table = document.querySelector(`[role=table][aria-label="${label}"]`);
+    if (!table) return [`no table labelled "${label}"`];
+    const out: string[] = [];
+    for (const cell of Array.from(table.querySelectorAll('[role=cell], [role=columnheader]'))) {
+      const c = cell.getBoundingClientRect();
+      if (c.width === 0) continue;
+      for (const el of Array.from(cell.querySelectorAll('button, select, input'))) {
+        const r = el.getBoundingClientRect();
+        if (r.width === 0) continue;
+        if (r.left >= c.left - 1 && r.right <= c.right + 1) continue;
+        const name = el.getAttribute('aria-label') ?? el.textContent?.trim() ?? el.tagName;
+        out.push(
+          `"${name}" (${Math.round(r.left)}–${Math.round(r.right)}px) sticks out of its cell (${Math.round(c.left)}–${Math.round(c.right)}px)`,
+        );
+      }
+    }
+    return out.slice(0, 10);
+  }, tableLabel);
+}
+
+/**
  * Columns whose header doesn't sit over its cells. Every part of the table a
  * user can scroll sideways is first scrolled fully right, as a user would;
  * V2's body scrolled while its header row stayed put (C52).

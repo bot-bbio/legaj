@@ -51,8 +51,7 @@ const { default: Pipeline } = await import('./Pipeline.svelte');
 
 async function openAnswers(user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> {
   render(Pipeline);
-  await user.click(await screen.findByRole('button', { name: 'Actions for Acme' }));
-  await user.click(within(screen.getByRole('group', { name: 'Actions for Acme' })).getByRole('button', { name: 'Answers' }));
+  await user.click(await screen.findByRole('button', { name: 'Write answers for Acme' }));
   return screen.findByRole('complementary', { name: /answers for acme/i });
 }
 

@@ -206,7 +206,8 @@ describe('R46 and R47 the Applications table', () => {
     const acme = screen.getByRole('checkbox', { name: /select acme/i }).closest('[role="row"]');
     if (!(acme instanceof HTMLElement)) throw new Error('row missing');
     const cells = within(acme).getAllByRole('cell').map((c) => c.textContent.trim());
-    expect(cells.slice(1, 5)).toEqual(['Acme', 'Role 1', 'Remote', 'Lead']);
+    expect(cells.slice(1, 4)).toEqual(['Acme', 'Role 1', 'Remote']);
+    expect(within(acme).getByRole('combobox', { name: 'Stage for Acme' })).toHaveValue('lead');
     expect(cells[6]).toBe('Called Mia about the second round');
   });
 

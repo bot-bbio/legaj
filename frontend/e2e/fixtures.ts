@@ -46,10 +46,10 @@ export function applications(n: number): ApplicationRow[] {
       url: `https://jobs.example.com/posting/${i + 1}`,
       stage,
       source: i % 2 === 0 ? 'clip' : 'paste',
-      materials: 'letter',
+      materials: i % 32 === 24 ? 'answers' : 'letter',
       letterVersion: i % 3 === 0 ? 1 : 0,
       notes: i % 4 === 1 ? notes[i % notes.length] ?? '' : '',
-      draftWaiting: stage === 'lead' && i % 2 === 0,
+      draftWaiting: stage === 'lead' && i % 16 === 0,
       createdAt: created,
       appliedAt: stage === 'lead' || stage === 'ready' ? '' : created,
     };

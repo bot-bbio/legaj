@@ -15,7 +15,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { expectAllHandled, installFakeBackend } from './fake-backend';
 import { baseData } from './fixtures';
-import { SCHEMES, VIEWPORTS, headerMisalignment, horizontalOverflow, sideColumns, snapshot } from './layout';
+import { SCHEMES, VIEWPORTS, cellOverflow, headerMisalignment, horizontalOverflow, sideColumns, snapshot } from './layout';
 
 async function openSection(page: Page, section: 'Pipeline' | 'Profile', rows = 60): Promise<void> {
   await installFakeBackend(page, baseData(rows));
@@ -48,6 +48,7 @@ for (const viewport of VIEWPORTS) {
         expect(await headers(page)).toEqual(COLUMNS);
         expect(await horizontalOverflow(page)).toEqual([]);
         expect(await headerMisalignment(page, 'Applications')).toEqual([]);
+        expect(await cellOverflow(page, 'Applications')).toEqual([]);
         await expectAllHandled(page);
       });
     });
@@ -66,6 +67,7 @@ for (const [width, hidden] of [
       expect(await headers(page)).toEqual(COLUMNS.filter((c) => !(hidden as readonly string[]).includes(c)));
       expect(await horizontalOverflow(page)).toEqual([]);
       expect(await headerMisalignment(page, 'Applications')).toEqual([]);
+      expect(await cellOverflow(page, 'Applications')).toEqual([]);
       await expectAllHandled(page);
     });
   });
@@ -102,6 +104,33 @@ test.describe('R46 the row actions', () => {
     expect(await horizontalOverflow(page)).toEqual([]);
     await page.keyboard.press('Escape');
     await expect(panel).toBeHidden();
+    await expectAllHandled(page);
+  });
+});
+
+test.describe('R76 the stage control', () => {
+  test.use({ viewport: VIEWPORTS[2] });
+
+  test("R76: each row's stage control wears its stage's brand fill", async ({ page }) => {
+    await openPipeline(page, 60);
+    const found = await page.evaluate(() => {
+      const probe = document.createElement('span');
+      document.body.append(probe);
+      const stages = new Set<string>();
+      const wrong: string[] = [];
+      for (const sel of Array.from(document.querySelectorAll('select[aria-label^="Stage for "]'))) {
+        if (!(sel instanceof HTMLSelectElement) || !sel.parentElement) continue;
+        stages.add(sel.value);
+        probe.style.background = `var(--stage-${sel.value})`;
+        const want = getComputedStyle(probe).backgroundColor;
+        const got = getComputedStyle(sel.parentElement, '::before').backgroundColor;
+        if (want === 'rgba(0, 0, 0, 0)' || got !== want) wrong.push(`${sel.value}: ${got}, want ${want}`);
+      }
+      probe.remove();
+      return { stages: [...stages].sort(), wrong };
+    });
+    expect(found.stages).toEqual(['applied', 'ghosted', 'interviewing', 'lead', 'offer', 'ready', 'rejected', 'withdrawn']);
+    expect(found.wrong).toEqual([]);
     await expectAllHandled(page);
   });
 });

@@ -6,16 +6,26 @@
   import ReviewPanel from '../components/ReviewPanel.svelte';
   import RowActions from '../components/RowActions.svelte';
   import StageChips from '../components/StageChips.svelte';
+  import StageControl from '../components/StageControl.svelte';
   import UndoToast from '../components/UndoToast.svelte';
   import VirtualTable from '../components/VirtualTable.svelte';
-  import type { RowAction } from '../lib/actions';
+  import {
+    MENU_LABELS,
+    PRIMARY_LABELS,
+    menuItems,
+    primaryAction,
+    type MenuKind,
+    type PrimaryKind,
+    type RowAction,
+  } from '../lib/actions';
   import type { ApplicationRow, DeleteResult } from '../lib/api';
   import { filterRows, prune, toggle, type RowFilter } from '../lib/selection';
   import { api } from '../lib/api';
   import { errorMessage } from '../lib/errors';
-  import { stageLabel } from '../lib/stages';
   import { applicationsStore } from '../lib/stores/applications';
+  import { dueStore } from '../lib/stores/due';
   import { takePipelineIntent } from '../lib/stores/pipelineIntent';
+  import { navigate } from '../lib/stores/route';
 
   // Home's stage bars and its Review button open Pipeline this way (R45).
   const intent = takePipelineIntent();
@@ -68,10 +78,6 @@
     }
   }
 
-  // Letters are drafted for rows that still need them and whose choice includes one.
-  const canGenerate = (r: ApplicationRow): boolean =>
-    (r.stage === 'lead' || r.stage === 'ready') && r.materials !== 'answers';
-
   /** Links and files open only through the backend's safe opener (R33). */
   async function open(action: () => Promise<void>): Promise<void> {
     openError = '';
@@ -99,15 +105,73 @@
   );
   const waitingCount = $derived(rows.filter((r) => r.draftWaiting).length);
 
-  /** What a row's ⋯ button offers, each only when it applies (R48). */
-  function actionsFor(r: ApplicationRow): RowAction[] {
-    const out: RowAction[] = [];
-    if (r.url) out.push({ label: 'Open posting', run: () => void open(() => api.openPosting(r.id)) });
-    if (r.letterVersion > 0) out.push({ label: 'Open letter', run: () => void open(() => api.openLetter(r.id)) });
-    out.push({ label: 'Open resume', run: () => void open(() => api.openResume(r.id)) });
-    out.push({ label: 'Answers', run: () => (side = { kind: 'answers', id: r.id }) });
-    return out;
+  // Applications with a follow-up due now (R28): Follow up is their primary action.
+  const followUpDue = $derived(
+    new Set(
+      ($dueStore.status === 'ready' ? $dueStore.data : [])
+        .filter((d) => d.kind === 'applied_nudge')
+        .map((d) => d.appId),
+    ),
+  );
+
+  const primaryFor = (r: ApplicationRow): PrimaryKind | null =>
+    primaryAction(r, { followUpDue: followUpDue.has(r.id) });
+
+  /**
+   * A row's one primary action (R48). Until the job page (item 28), Follow
+   * up and Prepare open Interviews, where follow-ups and rounds live.
+   */
+  function runPrimary(kind: PrimaryKind, r: ApplicationRow): void {
+    switch (kind) {
+      case 'review':
+        side = { kind: 'review' };
+        return;
+      case 'generate':
+        void generate([r.id]);
+        return;
+      case 'answers':
+        side = { kind: 'answers', id: r.id };
+        return;
+      case 'posting':
+        void open(() => api.openPosting(r.id));
+        return;
+      case 'followup':
+      case 'prepare':
+        navigate('interviews');
+        return;
+    }
   }
+
+  /** One row's Delete, with the same undo toast as the bulk bar's (R13). */
+  async function remove(id: number): Promise<void> {
+    openError = '';
+    try {
+      const result = await api.deleteApplications([id]);
+      deletes = [...deletes, result];
+    } catch (err) {
+      openError = errorMessage(err);
+    }
+  }
+
+  function menuAction(kind: MenuKind, r: ApplicationRow): RowAction {
+    const label = MENU_LABELS[kind];
+    switch (kind) {
+      case 'posting':
+        return { label, run: () => void open(() => api.openPosting(r.id)) };
+      case 'letter':
+        return { label, run: () => void open(() => api.openLetter(r.id)) };
+      case 'resume':
+        return { label, run: () => void open(() => api.openResume(r.id)) };
+      case 'answers':
+        return { label, run: () => (side = { kind: 'answers', id: r.id }) };
+      case 'delete':
+        return { label, run: () => void remove(r.id) };
+    }
+  }
+
+  /** What a row's ⋯ button offers, each only when it applies (R48). */
+  const actionsFor = (r: ApplicationRow, primary: PrimaryKind | null): RowAction[] =>
+    menuItems(r, primary).map((k) => menuAction(k, r));
 
   // A bulk action must never act on a row the user can't see: whenever the
   // filter or the data changes, hidden or deleted rows leave the selection.
@@ -126,6 +190,7 @@
 
   const added = (iso: string): string => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
   const rowLabel = (r: ApplicationRow): string => `Select ${r.company || 'row'}, ${r.role || 'no role'}`;
+  const rowName = (r: ApplicationRow): string => r.company || r.role || 'row';
 </script>
 
 <div class="title">
@@ -234,6 +299,7 @@
         <span role="columnheader" class="actions">Actions</span>
       {/snippet}
       {#snippet row(r: ApplicationRow)}
+        {@const primary = primaryFor(r)}
         <span role="cell">
           <input
             type="checkbox"
@@ -248,19 +314,19 @@
         </span>
         <span role="cell" class="clip">{r.role}</span>
         <span role="cell" class="clip muted col-location">{r.location}</span>
-        <span role="cell"><span class="stage stage-{r.stage}">{stageLabel(r.stage)}</span></span>
+        <span role="cell"><StageControl row={r} onerror={(m) => (openError = m)} /></span>
         <span role="cell" class="muted">{added(r.createdAt)}</span>
         <span role="cell" class="clip muted col-notes" title={r.notes || undefined}>{r.notes}</span>
         <span role="cell" class="actions">
-          {#if canGenerate(r)}
+          {#if primary}
             <button
               type="button"
-              class="link"
-              aria-label="Generate letter for {r.company || r.role || 'row'}"
-              onclick={() => generate([r.id])}>Generate</button
+              class="secondary primary-action"
+              aria-label="{PRIMARY_LABELS[primary]} for {rowName(r)}"
+              onclick={() => runPrimary(primary, r)}>{PRIMARY_LABELS[primary]}</button
             >
           {/if}
-          <RowActions row={r} actions={actionsFor(r)} onerror={(m) => (openError = m)} />
+          <RowActions row={r} actions={actionsFor(r, primary)} onerror={(m) => (openError = m)} />
         </span>
       {/snippet}
     </VirtualTable>
@@ -349,7 +415,7 @@
      Location too. */
   .apps :global(.grid-row) {
     display: grid;
-    grid-template-columns: 2.25rem minmax(0, 1.2fr) minmax(0, 1.6fr) minmax(0, 1fr) 8.5rem 6.5rem minmax(0, 1.3fr) 8.5rem;
+    grid-template-columns: 2.25rem minmax(0, 1.2fr) minmax(0, 1.6fr) minmax(0, 1fr) 9rem 6.5rem minmax(0, 1.3fr) 10.5rem;
     align-items: center;
     gap: 0.75rem;
     padding: 0 0.75rem;
@@ -357,7 +423,7 @@
   }
   @media (max-width: 1279.98px) {
     .apps :global(.grid-row) {
-      grid-template-columns: 2.25rem minmax(0, 1.2fr) minmax(0, 1.6fr) minmax(0, 1fr) 8.5rem 6.5rem 8.5rem;
+      grid-template-columns: 2.25rem minmax(0, 1.2fr) minmax(0, 1.6fr) minmax(0, 1fr) 9rem 6.5rem 10.5rem;
     }
     .col-notes {
       display: none;
@@ -365,7 +431,7 @@
   }
   @media (max-width: 1023.98px) {
     .apps :global(.grid-row) {
-      grid-template-columns: 2.25rem minmax(0, 1.2fr) minmax(0, 1.6fr) 8.5rem 6.5rem 8.5rem;
+      grid-template-columns: 2.25rem minmax(0, 1.2fr) minmax(0, 1.6fr) 9rem 6.5rem 10.5rem;
     }
     .col-location {
       display: none;
@@ -377,13 +443,10 @@
     justify-content: flex-end;
     gap: 0.5rem;
   }
-  .link {
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--accent);
-    text-decoration: underline;
-    cursor: pointer;
+  .primary-action {
+    padding: 0.15rem 0.6rem;
+    font-size: 0.85em;
+    white-space: nowrap;
   }
   .clip {
     overflow: hidden;
@@ -396,49 +459,5 @@
     background: var(--accent-soft);
     color: var(--danger);
     font-size: 0.85em;
-  }
-  .stage {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    padding: 0.1rem 0.5rem;
-    border-radius: 999px;
-    background: var(--hover);
-    font-size: 0.85em;
-  }
-  /* The stage's brand fill (R76), as a dot beside its name. */
-  .stage::before {
-    content: '';
-    flex: none;
-    width: 0.55rem;
-    height: 0.55rem;
-    border-radius: 50%;
-    background: var(--stage-lead);
-  }
-  .stage-ready::before {
-    background: var(--stage-ready);
-  }
-  .stage-applied::before {
-    background: var(--stage-applied);
-  }
-  .stage-interviewing::before {
-    background: var(--stage-interviewing);
-  }
-  .stage-offer::before {
-    background: var(--stage-offer);
-  }
-  .stage-rejected::before {
-    background: var(--stage-rejected);
-  }
-  .stage-withdrawn::before {
-    background: var(--stage-withdrawn);
-  }
-  .stage-ghosted::before {
-    background: var(--stage-ghosted);
-  }
-  .stage-rejected,
-  .stage-withdrawn,
-  .stage-ghosted {
-    color: var(--muted);
   }
 </style>

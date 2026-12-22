@@ -85,7 +85,7 @@ func TestR11_StageMustBeKnown(t *testing.T) {
 	if _, err := exec(t, db, `UPDATE applications SET stage = 'hired' WHERE id = ?`, id); err == nil {
 		t.Fatal("unknown stage accepted")
 	}
-	want := []store.Stage{store.StageLead, store.StageReady, store.StageApplied, store.StageInterviewing, store.StageOffer, store.StageRejected, store.StageWithdrawn}
+	want := []store.Stage{store.StageLead, store.StageReady, store.StageApplied, store.StageInterviewing, store.StageOffer, store.StageRejected, store.StageWithdrawn, store.StageGhosted}
 	if len(store.Stages) != len(want) {
 		t.Fatalf("Stages = %v", store.Stages)
 	}

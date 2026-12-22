@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Stage is an application's position in the pipeline (R11). The DB's CHECK
+// Stage is an application's position in the pipeline (R11, R49). The DB's CHECK
 // constraint lists the same values; internal/pipeline owns the transitions.
 type Stage string
 
@@ -19,10 +19,12 @@ const (
 	StageOffer        Stage = "offer"
 	StageRejected     Stage = "rejected"
 	StageWithdrawn    Stage = "withdrawn"
+	// StageGhosted: the employer stopped answering (R49).
+	StageGhosted Stage = "ghosted"
 )
 
 // Stages lists every stage in display order.
-var Stages = []Stage{StageLead, StageReady, StageApplied, StageInterviewing, StageOffer, StageRejected, StageWithdrawn}
+var Stages = []Stage{StageLead, StageReady, StageApplied, StageInterviewing, StageOffer, StageRejected, StageWithdrawn, StageGhosted}
 
 // Valid reports whether s is a known stage.
 func (s Stage) Valid() bool {

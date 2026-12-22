@@ -6,7 +6,7 @@ A free Windows desktop app that keeps a job hunt in one place: every posting you
 
 Applying for jobs is repetitive work spread across browser tabs, documents and calendars. LeGaJ takes the busywork out of it without taking you out of it:
 
-- **One pipeline.** Each job moves from Lead to Ready, Applied, Interviewing and Offer (or Rejected or Withdrawn), and the app knows what each one still needs.
+- **One pipeline.** Each job moves from Lead to Ready, Applied, Interviewing and Offer (or Rejected, Withdrawn or Ghosted), and the app knows what each one still needs. You can move a job to any stage at any time.
 - **Grounded writing.** Cover letters and form answers are drafted only from your own profile and that job's description: no invented experience, no placeholders. You review and approve every word.
 - **You stay in charge.** LeGaJ never applies, sends email or installs anything on its own. It drafts and reminds; you decide and send.
 - **Private by default.** No LeGaJ server, no account, no tracking. See [PRIVACY.md](PRIVACY.md).

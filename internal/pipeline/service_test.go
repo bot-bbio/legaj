@@ -310,8 +310,13 @@ func TestR12_BulkStageStableOrder(t *testing.T) {
 	a := sf.add(t, "A", "r", "")
 	b := sf.add(t, "B", "r", "")
 	c := sf.add(t, "C", "r", "")
-	// c can't go back to Lead later; put it in Offer first.
-	if _, err := sf.svc.SetStage(ctx, []int64{c}, store.StageOffer); err != nil {
+	// c is already in Applied, so the move leaves it alone: neither moved
+	// nor skipped. (Before R49, c sat in Offer and was refused.)
+	if _, err := sf.svc.SetStage(ctx, []int64{c}, store.StageApplied); err != nil {
+		t.Fatal(err)
+	}
+	var lastEvent int64
+	if err := sf.db.Reader().QueryRowContext(ctx, `SELECT max(id) FROM stage_events`).Scan(&lastEvent); err != nil {
 		t.Fatal(err)
 	}
 
@@ -322,12 +327,12 @@ func TestR12_BulkStageStableOrder(t *testing.T) {
 	if !eq(res.Changed, []int64{a, b}) {
 		t.Fatalf("changed = %v, want [a b] in id order", res.Changed)
 	}
-	if len(res.Skipped) != 2 || res.Skipped[0].ID != c || res.Skipped[1].ID != 9999 || res.Skipped[0].Reason == "" {
-		t.Fatalf("skipped = %+v", res.Skipped)
+	if len(res.Skipped) != 1 || res.Skipped[0].ID != 9999 || res.Skipped[0].Reason == "" {
+		t.Fatalf("skipped = %+v, want only the missing row, with a reason", res.Skipped)
 	}
 
 	// Events were written in id order, regardless of the input order.
-	rows, err := sf.db.Reader().QueryContext(ctx, `SELECT application_id FROM stage_events WHERE to_stage = 'applied' ORDER BY id`)
+	rows, err := sf.db.Reader().QueryContext(ctx, `SELECT application_id FROM stage_events WHERE to_stage = 'applied' AND id > ? ORDER BY id`, lastEvent)
 	if err != nil {
 		t.Fatal(err)
 	}

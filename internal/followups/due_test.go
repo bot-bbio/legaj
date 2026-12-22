@@ -113,7 +113,7 @@ func TestR28_LaterStageClearsDue(t *testing.T) {
 	loc := zone(t, "Europe/Warsaw")
 	f := newDue(t, loc)
 	applied := time.Date(2026, 11, 2, 9, 0, 0, 0, loc)
-	for _, s := range []store.Stage{store.StageInterviewing, store.StageOffer, store.StageRejected, store.StageWithdrawn, store.StageLead, store.StageReady} {
+	for _, s := range []store.Stage{store.StageInterviewing, store.StageOffer, store.StageRejected, store.StageWithdrawn, store.StageGhosted, store.StageLead, store.StageReady} {
 		f.applied(t, string(s), s, applied)
 	}
 	f.now = applied.AddDate(0, 0, 30)
@@ -201,6 +201,30 @@ func TestR28_ThankYouDueAtRoundEndAcrossZones(t *testing.T) {
 		VALUES (?, ?, 'thank_you', 'skipped', '', '')`, id, round)
 	if got := f.due(t); len(got) != 0 {
 		t.Fatalf("still due after it was skipped: %+v", got)
+	}
+}
+
+// TestR73_GhostedHasNothingDue (P-F11): an Interviewing row with a
+// thank-you due, moved to Ghosted, has nothing due; moved back, it's due
+// again, since nothing was logged.
+func TestR73_GhostedHasNothingDue(t *testing.T) {
+	loc := zone(t, "Europe/Warsaw")
+	f := newDue(t, loc)
+	id := f.applied(t, "Acme", store.StageInterviewing, time.Date(2026, 10, 20, 9, 0, 0, 0, loc))
+	start := time.Date(2026, 11, 3, 10, 0, 0, 0, loc)
+	f.exec(t, `INSERT INTO rounds (application_id, starts_at, zone, duration_min, interviewers, created_at, updated_at)
+		VALUES (?, ?, 'Europe/Warsaw', 45, '[{"name":"Grace Hopper"}]', '', '')`, id, store.FormatTime(start))
+	f.now = start.Add(2 * time.Hour)
+	if got := f.due(t); len(got) != 1 {
+		t.Fatalf("before Ghosted: %+v, want the thank-you", got)
+	}
+	f.exec(t, `UPDATE applications SET stage = 'ghosted' WHERE id = ?`, id)
+	if got := f.due(t); len(got) != 0 {
+		t.Fatalf("thank-you due for a ghosted application: %+v", got)
+	}
+	f.exec(t, `UPDATE applications SET stage = 'interviewing' WHERE id = ?`, id)
+	if got := f.due(t); len(got) != 1 {
+		t.Fatalf("back to Interviewing: %+v, want the thank-you again", got)
 	}
 }
 

@@ -12,7 +12,7 @@ const row = (id: number, company: string, stage: string): ApplicationRow => ({
 });
 
 const stats: StatsView = {
-  counts: { lead: 2, ready: 0, applied: 1, interviewing: 0, offer: 0, rejected: 0, withdrawn: 0 },
+  counts: { lead: 2, ready: 0, applied: 1, interviewing: 0, offer: 0, rejected: 0, withdrawn: 0, ghosted: 0 },
   total: 3,
   recent: [
     { id: 3, company: 'Initech', role: 'QA', stage: 'lead', createdAt: '2026-11-01T09:00:00Z' },
@@ -26,7 +26,6 @@ const api = {
   setStage: vi.fn<(ids: number[], stage: string) => Promise<StageResult>>(),
   deleteApplications: vi.fn<(ids: number[]) => Promise<DeleteResult>>(),
   undoDelete: vi.fn<(id: string) => Promise<UndoResult>>(),
-  reopen: vi.fn<(ids: number[], stage: string) => Promise<StageResult>>(),
   pipelineStats: vi.fn<() => Promise<StatsView>>(),
   openPosting: vi.fn<(id: number) => Promise<void>>(() => Promise.resolve()),
   openResume: vi.fn<(id: number) => Promise<void>>(() => Promise.reject('No resume has been uploaded yet.')),
@@ -136,40 +135,25 @@ describe('R13 delete and undo', () => {
   });
 });
 
-describe('R11 Reopen from the bulk bar (gate C4)', () => {
+describe('R49 bulk moves to any stage, with no Reopen', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    api.listApplications.mockResolvedValue([row(1, 'Acme', 'rejected'), row(2, 'Globex', 'lead')]);
+    api.listApplications.mockResolvedValue([row(1, 'Acme', 'rejected'), row(2, 'Globex', 'offer')]);
     api.pipelineStats.mockResolvedValue(stats);
-    api.setStage.mockResolvedValue({ changed: [], skipped: [{ id: 1, reason: 'Can’t move from Rejected to Applied. Use Reopen to move a row back.' }] });
-    api.reopen.mockResolvedValue({ changed: [1], skipped: [] });
+    api.setStage.mockResolvedValue({ changed: [1, 2], skipped: [] });
   });
 
-  it('drops the Reopen offer when the selection changes, and never offers it for a terminal target', async () => {
+  it('offers every stage, Ghosted included, and moves a Rejected row straight back', async () => {
     const user = userEvent.setup();
     render(Pipeline);
-    await selectRows(user, 1);
-    await user.selectOptions(screen.getByLabelText(/move selected to/i), 'applied');
+    await selectRows(user, 1, 2);
+    const options = within(screen.getByLabelText(/move selected to/i)).getAllByRole('option').map((o) => o.textContent);
+    expect(options).toEqual(['Lead', 'Ready', 'Applied', 'Interviewing', 'Offer', 'Rejected', 'Withdrawn', 'Ghosted']);
+    await user.selectOptions(screen.getByLabelText(/move selected to/i), 'lead');
     await user.click(screen.getByRole('button', { name: /^move$/i }));
-    expect(await screen.findByRole('button', { name: /reopen 1 to applied/i })).toBeInTheDocument();
-    await selectRows(user, 2); // the selection is now {1, 2}
+    expect(await screen.findByText(/2 moved/i)).toBeInTheDocument();
+    expect(api.setStage).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: /reopen/i })).not.toBeInTheDocument();
-
-    api.setStage.mockResolvedValue({ changed: [], skipped: [{ id: 1, reason: 'Can’t move from Rejected to Withdrawn.' }] });
-    await user.selectOptions(screen.getByLabelText(/move selected to/i), 'withdrawn');
-    await user.click(screen.getByRole('button', { name: /^move$/i }));
-    await screen.findByText(/rejected to withdrawn/i);
-    expect(screen.queryByRole('button', { name: /reopen/i })).not.toBeInTheDocument();
-  });
-
-  it('offers Reopen for rows the move refused, with the same target', async () => {
-    const user = userEvent.setup();
-    render(Pipeline);
-    await selectRows(user, 1);
-    await user.selectOptions(screen.getByLabelText(/move selected to/i), 'applied');
-    await user.click(screen.getByRole('button', { name: /^move$/i }));
-    await user.click(await screen.findByRole('button', { name: /reopen 1 to applied/i }));
-    expect(api.reopen).toHaveBeenCalledWith([1], 'applied');
   });
 });
 
@@ -178,7 +162,7 @@ describe('R12 bulk stage change', () => {
     vi.clearAllMocks();
     api.listApplications.mockResolvedValue([row(1, 'Acme', 'offer'), row(2, 'Globex', 'lead'), row(3, 'Initech', 'lead')]);
     api.pipelineStats.mockResolvedValue(stats);
-    api.setStage.mockResolvedValue({ changed: [2], skipped: [{ id: 1, reason: 'Can’t move from Offer to Lead. Use Reopen to move a row back.' }] });
+    api.setStage.mockResolvedValue({ changed: [2], skipped: [{ id: 1, reason: 'That application no longer exists.' }] });
   });
 
   it('moves exactly the selected IDs and reports refused rows', async () => {
@@ -192,7 +176,7 @@ describe('R12 bulk stage change', () => {
     expect([...ids].sort()).toEqual([1, 2]);
     expect(stage).toBe('lead');
     expect(await screen.findByText(/1 moved/i)).toBeInTheDocument();
-    expect(screen.getByText(/use reopen/i)).toBeInTheDocument();
+    expect(screen.getByText(/no longer exists/i)).toBeInTheDocument();
   });
 });
 

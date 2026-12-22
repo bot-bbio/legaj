@@ -76,8 +76,8 @@ func readErr(err error) error {
 //     number of local calendar days since its latest stage change, until a
 //     nudge is logged as sent or skipped;
 //   - an interview thank-you, from the round's end (its UTC start plus its
-//     duration) until one is logged, unless the application was rejected
-//     or withdrawn.
+//     duration) until one is logged, unless the application was rejected,
+//     withdrawn or ghosted (R73).
 func (s *Service) Due(ctx context.Context) ([]DueItem, error) {
 	now, loc := s.cfg.Now(), s.cfg.Loc()
 	days := s.cfg.Days(ctx)
@@ -121,7 +121,7 @@ func (s *Service) Due(ctx context.Context) ([]DueItem, error) {
 	rounds, err := s.cfg.DB.Reader().QueryContext(ctx, `SELECT r.id, r.application_id, a.company, a.role,
 			r.starts_at, r.duration_min, r.interviewers
 		FROM rounds r JOIN applications a ON a.id = r.application_id
-		WHERE a.deleted_at IS NULL AND a.stage NOT IN ('rejected', 'withdrawn')
+		WHERE a.deleted_at IS NULL AND a.stage NOT IN ('rejected', 'withdrawn', 'ghosted')
 		  AND NOT EXISTS (SELECT 1 FROM followups f WHERE f.round_id = r.id
 		                  AND f.kind = 'thank_you' AND f.status IN ('sent', 'skipped'))`)
 	if err != nil {

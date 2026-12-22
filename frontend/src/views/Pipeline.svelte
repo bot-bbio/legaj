@@ -390,7 +390,8 @@
     color: var(--accent);
   }
   .stage-rejected,
-  .stage-withdrawn {
+  .stage-withdrawn,
+  .stage-ghosted {
     color: var(--muted);
   }
 </style>

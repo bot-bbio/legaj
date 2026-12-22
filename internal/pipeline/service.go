@@ -226,8 +226,8 @@ type StageResult struct {
 }
 
 // SetStage moves exactly the given rows to a stage, in one transaction and
-// in ascending ID order. Rows the state machine doesn't allow are skipped
-// with the reason; rows already there are left alone (R11, R12).
+// in ascending ID order: from any stage (R49). Rows that no longer exist are
+// skipped with the reason; rows already there are left alone (R11, R12).
 func (s *Service) SetStage(ctx context.Context, ids []int64, to store.Stage) (StageResult, error) {
 	if !to.Valid() {
 		return StageResult{}, apperr.New(apperr.CodeInvalid, "Unknown stage.")
@@ -241,37 +241,6 @@ func (s *Service) SetStage(ctx context.Context, ids []int64, to store.Stage) (St
 				if ch.Changed {
 					res.Changed = append(res.Changed, id)
 				}
-			case code == apperr.CodeConflict || code == apperr.CodeNotFound:
-				res.Skipped = append(res.Skipped, Skip{ID: id, Reason: apperr.UserMessage(err)})
-			default:
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return StageResult{}, apperr.Public(err)
-	}
-	if len(res.Changed) > 0 {
-		s.cfg.Bus.Emit(s.changed(res.Changed...))
-	}
-	return res, nil
-}
-
-// Reopen moves exactly the given rows back to an earlier stage, or out of
-// Rejected or Withdrawn (R11, D23). Rows Reopen doesn't apply to are skipped
-// with the reason.
-func (s *Service) Reopen(ctx context.Context, ids []int64, to store.Stage) (StageResult, error) {
-	if !to.Valid() {
-		return StageResult{}, apperr.New(apperr.CodeInvalid, "Unknown stage.")
-	}
-	res := StageResult{Changed: []int64{}, Skipped: []Skip{}}
-	err := s.cfg.DB.Tx(ctx, func(tx *sql.Tx) error {
-		for _, id := range uniqueSorted(ids) {
-			_, err := s.cfg.Machine.Reopen(ctx, tx, id, to)
-			switch code := apperr.CodeOf(err); {
-			case err == nil:
-				res.Changed = append(res.Changed, id)
 			case code == apperr.CodeConflict || code == apperr.CodeNotFound:
 				res.Skipped = append(res.Skipped, Skip{ID: id, Reason: apperr.UserMessage(err)})
 			default:

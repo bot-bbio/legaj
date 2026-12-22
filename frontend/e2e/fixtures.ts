@@ -25,7 +25,7 @@ const roles = [
   'Reporting Specialist',
 ];
 const locations = ['Springfield, IL', 'Remote', 'Toronto, ON, Canada', 'New York, NY (Hybrid, 3 days in office)'];
-const stages = ['lead', 'ready', 'applied', 'interviewing', 'offer', 'rejected', 'withdrawn'] as const;
+const stages = ['lead', 'ready', 'applied', 'interviewing', 'offer', 'rejected', 'withdrawn', 'ghosted'] as const;
 
 /** n made-up applications, newest first. */
 export function applications(n: number): ApplicationRow[] {

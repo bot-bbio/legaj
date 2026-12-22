@@ -110,17 +110,6 @@ func (p *PipelineAPI) SetStage(ids []int64, stage string) (pipeline.StageResult,
 	return res, p.app.public("PipelineAPI.SetStage", err)
 }
 
-// Reopen moves exactly the given applications back to an earlier stage, or
-// out of Rejected or Withdrawn (R11, D23).
-func (p *PipelineAPI) Reopen(ids []int64, stage string) (pipeline.StageResult, error) {
-	_, svc, err := p.app.services()
-	if err != nil {
-		return pipeline.StageResult{}, err
-	}
-	res, err := svc.Pipeline.Reopen(p.app.ctx, ids, store.Stage(stage))
-	return res, p.app.public("PipelineAPI.Reopen", err)
-}
-
 // DeleteApplications soft-deletes exactly the given applications; the
 // result's UndoID undoes it for 10 seconds (R13).
 func (p *PipelineAPI) DeleteApplications(ids []int64) (pipeline.DeleteResult, error) {

@@ -77,7 +77,7 @@ export type UpdateResult = Plain<update.Result>;
 export type PasteInput = Plain<pipeline.PasteInput>;
 export type PasteResult = Plain<pipeline.PasteResult>;
 export type ClipStatus = Plain<main.ClipStatusView>;
-export type Stage = 'lead' | 'ready' | 'applied' | 'interviewing' | 'offer' | 'rejected' | 'withdrawn';
+export type Stage = 'lead' | 'ready' | 'applied' | 'interviewing' | 'offer' | 'rejected' | 'withdrawn' | 'ghosted';
 
 export const api = {
   startup: (): Promise<StartupView> => App.Startup(),
@@ -112,7 +112,6 @@ export const api = {
 
   listApplications: (): Promise<ApplicationRow[]> => PipelineAPI.ListApplications(),
   setStage: (ids: number[], stage: string): Promise<StageResult> => PipelineAPI.SetStage(ids, stage),
-  reopen: (ids: number[], stage: string): Promise<StageResult> => PipelineAPI.Reopen(ids, stage),
   deleteApplications: (ids: number[]): Promise<DeleteResult> => PipelineAPI.DeleteApplications(ids),
   undoDelete: (undoId: string): Promise<UndoResult> => PipelineAPI.UndoDelete(undoId),
   pipelineStats: (): Promise<StatsView> => PipelineAPI.PipelineStats(),

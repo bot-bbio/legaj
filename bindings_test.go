@@ -102,7 +102,12 @@ func TestR34_FailedCallsAreLoggedWithoutSecrets(t *testing.T) {
 	}
 }
 
-func TestR11_ReopenBinding(t *testing.T) {
+// TestR49_NoReopenBinding: there is no Reopen action; SetStage takes a
+// Rejected row straight back to Applied.
+func TestR49_NoReopenBinding(t *testing.T) {
+	if _, ok := reflect.TypeFor[*PipelineAPI]().MethodByName("Reopen"); ok {
+		t.Fatal("PipelineAPI still binds Reopen")
+	}
 	app, _, _ := newTestAppWithLaunches(t)
 	_, svc, _ := app.services()
 	res, err := svc.Pipeline.PasteJob(context.Background(), pipeline.PasteInput{Company: "Acme", Role: "Dev"})
@@ -110,12 +115,11 @@ func TestR11_ReopenBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	api := &PipelineAPI{app: app}
-	if _, err := api.SetStage([]int64{res.ID}, "rejected"); err != nil {
-		t.Fatal(err)
-	}
-	out, err := api.Reopen([]int64{res.ID}, "applied")
-	if err != nil || len(out.Changed) != 1 {
-		t.Fatalf("reopen = %+v, %v", out, err)
+	for _, stage := range []string{"rejected", "applied"} {
+		out, err := api.SetStage([]int64{res.ID}, stage)
+		if err != nil || len(out.Changed) != 1 {
+			t.Fatalf("move to %s = %+v, %v", stage, out, err)
+		}
 	}
 }
 

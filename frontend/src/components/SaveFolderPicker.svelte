@@ -6,11 +6,12 @@
    * which is checked before anything is created: a folder LeGaJ can't
    * write is refused with the reason, and one that syncs to the cloud says
    * so before the user confirms. Choosing creates the folder and its
-   * subfolders, and moves LeGaJ's files from the previous one.
+   * subfolders, and moves LeGaJ's files from the previous one. Letters
+   * that couldn't move out of the data folder are listed, with why (R56).
    */
   import { onMount } from 'svelte';
 
-  import { api, type SaveFolder, type SaveFolderCheck } from '../lib/api';
+  import { api, type LetterMove, type SaveFolder, type SaveFolderCheck } from '../lib/api';
   import { errorMessage } from '../lib/errors';
 
   let { confirmLabel = 'Use this folder', onchosen }: { confirmLabel?: string; onchosen?: (f: SaveFolder) => void } =
@@ -21,8 +22,19 @@
   let busy = $state(false);
   let failure = $state('');
   let note = $state('');
+  let unmoved = $state<LetterMove['failed']>([]);
+
+  // The latest move of the data folder's letters: at start, and after a choose.
+  async function loadMove(): Promise<void> {
+    try {
+      unmoved = (await api.letterMove()).failed;
+    } catch (err) {
+      failure = errorMessage(err);
+    }
+  }
 
   onMount(() => {
+    void loadMove();
     api
       .saveFolder()
       .then((f) => {
@@ -64,6 +76,7 @@
       current = f;
       picked = null;
       note = `LeGaJ saves your documents in ${f.path}.`;
+      await loadMove();
       onchosen?.(f);
     } catch (err) {
       failure = errorMessage(err);
@@ -91,6 +104,16 @@
     </div>
   {:else if !failure}
     <p class="muted">Loading…</p>
+  {/if}
+  {#if unmoved.length > 0}
+    <div class="notice" role="note">
+      <p>These letters stayed in LeGaJ’s data folder:</p>
+      <ul aria-label="Letters still in LeGaJ’s data folder">
+        {#each unmoved as u (`${u.appId}-${u.version}`)}
+          <li>{u.company}, {u.role}, version {u.version}: {u.reason}</li>
+        {/each}
+      </ul>
+    </div>
   {/if}
   {#if failure}<p class="error" role="alert">{failure}</p>{/if}
   {#if note}<p class="muted" role="status">{note}</p>{/if}

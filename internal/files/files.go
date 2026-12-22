@@ -1,7 +1,7 @@
 // Package files is how LeGaJ touches the files the user can see (R57).
 // Every rename, delete and copy goes through Ops, and each accepts only a
-// path that resolves, after "..", links and junctions, inside the save
-// folder or LeGaJ's data folder. Nothing here ever replaces a file (R55):
+// path that resolves, after "..", links and junctions, inside the roots
+// it's given: the save folder. Nothing here ever replaces a file (R55):
 // creates are exclusive and a taken name gets a counter.
 package files
 
@@ -95,8 +95,8 @@ func Same(a, b string) bool {
 	return errA == nil && errB == nil && strings.EqualFold(ra, rb)
 }
 
-// Roots returns the folders Ops may touch: LeGaJ's data folder, and the
-// save folder once the user has chosen one.
+// Roots returns the folders a caller may reach: for Ops, the save folder
+// once the user has chosen one; for the opener, LeGaJ's data folder too.
 type Roots func(ctx context.Context) ([]string, error)
 
 // Ops renames, deletes and copies files inside the roots.
@@ -111,7 +111,7 @@ type Ops struct {
 func New(roots Roots) *Ops { return &Ops{roots: roots, hasBin: HasRecycleBin} }
 
 func outside() error {
-	return apperr.New(apperr.CodeInvalid, "LeGaJ only works with files in your save folder or its own data folder.")
+	return apperr.New(apperr.CodeInvalid, "LeGaJ only changes files in your save folder.")
 }
 
 // file resolves path to a file, not a folder or a link, inside a root.
@@ -174,12 +174,15 @@ func (o *Ops) Delete(ctx context.Context, path string) error {
 	return nil
 }
 
-// DeletePermanently deletes a file for good: only after the user said yes
-// to a drive without a Recycle Bin.
+// DeletePermanently deletes a file for good: only on a drive without a
+// Recycle Bin, after the user said yes. Elsewhere it deletes nothing.
 func (o *Ops) DeletePermanently(ctx context.Context, path string) error {
 	p, err := o.file(ctx, path)
 	if err != nil {
 		return err
+	}
+	if o.hasBin(p) {
+		return apperr.New(apperr.CodeInvalid, "That file's drive has a Recycle Bin. Delete it to move it there.")
 	}
 	if err := os.Remove(p); err != nil {
 		return apperr.Wrap(err, apperr.CodeStorage, "Windows couldn't delete that file. If it's open in another program, close it and try again.")

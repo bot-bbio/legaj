@@ -153,8 +153,10 @@ func TestR33_OpenFolderOnlyInsideTheDataDir(t *testing.T) {
 	if err := o.OpenFolder(inside); err != nil {
 		t.Fatalf("a folder inside the data dir: %v", err)
 	}
+	if err := o.OpenFolder(dir); err != nil {
+		t.Fatalf("the data folder itself: %v", err)
+	}
 	for _, bad := range []string{
-		dir,                           // the data folder itself
 		filepath.Dir(dir),             // outside
 		file,                          // a file, not a folder
 		filepath.Join(inside, "nope"), // missing
@@ -166,15 +168,15 @@ func TestR33_OpenFolderOnlyInsideTheDataDir(t *testing.T) {
 			t.Errorf("OpenFolder(%q) accepted", bad)
 		}
 	}
-	if len(rec.launched) != 1 || rec.launched[0] != final(t, inside) {
+	if len(rec.launched) != 2 || rec.launched[0] != final(t, inside) || rec.launched[1] != final(t, dir) {
 		t.Fatalf("launched %v", rec.launched)
 	}
 }
 
 // TestR57_OpenerReachesTheSaveFolderOnly: files and folders in the save
 // folder open too, as resolved paths; a junction in it that leads
-// elsewhere doesn't, and neither do the roots themselves. A roots error
-// opens nothing.
+// elsewhere doesn't. The save folder itself opens as a folder, never as a
+// file. A roots error opens nothing.
 func TestR57_OpenerReachesTheSaveFolderOnly(t *testing.T) {
 	data, save, elsewhere := testenv.Isolate(t), t.TempDir(), t.TempDir()
 	rec := &recorder{}
@@ -200,7 +202,10 @@ func TestR57_OpenerReachesTheSaveFolderOnly(t *testing.T) {
 	if err := o.OpenFolder(filepath.Dir(notes) + `\..\Resumes`); err != nil {
 		t.Fatalf("a folder in the save folder: %v", err)
 	}
-	for _, bad := range []string{filepath.Join(link, "theirs.pdf"), save, link} {
+	if err := o.OpenFile(save); err == nil {
+		t.Error("OpenFile opened the save folder")
+	}
+	for _, bad := range []string{filepath.Join(link, "theirs.pdf"), link} {
 		if err := o.OpenFile(bad); err == nil {
 			t.Errorf("OpenFile(%q) allowed", bad)
 		}
@@ -208,7 +213,10 @@ func TestR57_OpenerReachesTheSaveFolderOnly(t *testing.T) {
 			t.Errorf("OpenFolder(%q) allowed", bad)
 		}
 	}
-	if len(rec.launched) != 2 || rec.launched[0] != final(t, notes) || rec.launched[1] != final(t, filepath.Dir(notes)) {
+	if err := o.OpenFolder(save); err != nil {
+		t.Fatalf("the save folder itself: %v", err)
+	}
+	if len(rec.launched) != 3 || rec.launched[0] != final(t, notes) || rec.launched[1] != final(t, filepath.Dir(notes)) || rec.launched[2] != final(t, save) {
 		t.Fatalf("launched %q", rec.launched)
 	}
 	broken := opener.New(func(context.Context) ([]string, error) { return nil, errors.New("no roots") }, rec)

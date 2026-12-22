@@ -34,6 +34,8 @@ You have 3+ years in logistics or supply-chain analytics, strong SQL, and you ca
 // database, with the synthetic writer's full profile saved.
 type writing struct {
 	db      *store.DB
+	bus     *events.Bus
+	profile *profile.Service
 	letters *letters.Service
 	answers *answers.Service
 	machine *pipeline.Machine
@@ -69,7 +71,7 @@ func newWriting(t *testing.T, provider ai.Provider) *writing {
 	machine := pipeline.NewMachine(time.Now)
 	model := func(context.Context) string { return liveModel() }
 	return &writing{
-		db: db, machine: machine,
+		db: db, bus: bus, profile: prof, machine: machine,
 		letters: letters.NewService(letters.Config{
 			DB: db, Bus: bus, AI: provider, Profile: prof, Now: time.Now,
 			Documents: documents.NewService(db, bus, dir, time.Now), Model: model,

@@ -22,6 +22,7 @@
   import { errorMessage } from '../lib/errors';
   import { applicationsStore } from '../lib/stores/applications';
   import { dueStore } from '../lib/stores/due';
+  import { openFiles } from '../lib/stores/filesIntent';
   import { takePipelineIntent } from '../lib/stores/pipelineIntent';
   import { reviewStore } from '../lib/stores/review';
   import { closeJob, isDetailsField, jobRoute, openJob } from '../lib/stores/route';
@@ -188,6 +189,15 @@
     }
   }
 
+  const MISSING_LETTER = 'The letter’s file isn’t in your save folder any more. Its job page can locate it.';
+
+  /** Show in Files (R48): the Files tab, with the newest letter selected. */
+  async function showInFiles(id: number): Promise<void> {
+    const f = await api.letterFile(id);
+    if (f.missing) throw new Error(MISSING_LETTER);
+    openFiles({ select: f.path });
+  }
+
   function menuAction(kind: MenuKind, r: ApplicationRow): RowAction {
     const label = MENU_LABELS[kind];
     switch (kind) {
@@ -199,6 +209,8 @@
         return { label, run: () => void open(() => api.openResume(r.id)) };
       case 'answers':
         return { label, run: () => openJob(r.id, 'answers') };
+      case 'files':
+        return { label, run: () => void open(() => showInFiles(r.id)) };
       case 'delete':
         return { label, run: () => void remove(r.id) };
     }

@@ -64,6 +64,25 @@ func (o *Opener) under(path string) (string, bool) {
 	return files.Under(path, roots)
 }
 
+// inside is under, but a root itself counts too: Show in Explorer opens
+// the save folder, and the folder of a file at its top level (R80, R58).
+func (o *Opener) inside(path string) (string, bool) {
+	roots, err := o.roots(context.Background())
+	if err != nil {
+		return "", false
+	}
+	final, err := files.Resolve(path)
+	if err != nil {
+		return "", false
+	}
+	for _, root := range roots {
+		if r, err := files.Resolve(root); err == nil && files.Contains(r, final) {
+			return final, true
+		}
+	}
+	return "", false
+}
+
 // OpenURL opens an http, https or mailto link in the user's default app.
 func (o *Opener) OpenURL(raw string) error {
 	if raw == "" || len(raw) > MaxURL || strings.IndexFunc(raw, unicode.IsControl) >= 0 {
@@ -102,10 +121,11 @@ func (o *Opener) OpenFile(path string) error {
 	return o.run(path)
 }
 
-// OpenFolder opens a folder inside the data or save folder in File
-// Explorer, so the user can attach a letter on an employer's site (R22).
+// OpenFolder opens the data or save folder, or a folder inside one, in
+// File Explorer, so the user can attach a letter on an employer's site
+// (R22).
 func (o *Opener) OpenFolder(path string) error {
-	path, ok := o.under(path)
+	path, ok := o.inside(path)
 	if !ok {
 		return badFile()
 	}

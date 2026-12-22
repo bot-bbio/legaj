@@ -214,10 +214,10 @@ func (c *Core) Ready() (*Services, error) {
 	return c.svc, nil
 }
 
-// fileRoots are the folders LeGaJ opens, renames, deletes and copies files
-// in (R33, R57): its data folder and, once the user has chosen it, the save
-// folder. Until the database is ready, or if the setting can't be read,
-// only the data folder.
+// fileRoots are the folders LeGaJ opens files in (R33, R57): its data
+// folder and, once the user has chosen it, the save folder. Until the
+// database is ready, or if the setting can't be read, only the data
+// folder.
 func (c *Core) fileRoots(ctx context.Context) ([]string, error) {
 	svc, err := c.Ready()
 	if err != nil {
@@ -234,6 +234,17 @@ func (c *Core) roots(ctx context.Context, sf *savefolder.Service) ([]string, err
 		roots = append(roots, f.Path)
 	}
 	return roots, nil
+}
+
+// saveRoot is the chosen save folder: the only folder whose files LeGaJ
+// renames, deletes and copies (R57). Its own data folder (the database,
+// backups, logs, stored resumes) never goes through the Files tab. None
+// until a folder is chosen, or if the setting can't be read.
+func saveRoot(ctx context.Context, sf *savefolder.Service) []string {
+	if f, err := sf.Current(ctx); err == nil && f.Chosen {
+		return []string{f.Path}
+	}
+	return nil
 }
 
 // DB returns the open database, or nil while the startup state isn't ready.
@@ -327,9 +338,9 @@ func (c *Core) open(ctx context.Context) (store.Startup, error) {
 		DB: db, Bus: c.Bus, Dir: c.Dir, AI: svc.AI, Now: c.Now,
 		Model: svc.model,
 	})
-	// The services' own roots: the startup purge bins letters (R81) before
-	// the services are published, when fileRoots sees only the data folder.
-	svc.Files = files.New(func(ctx context.Context) ([]string, error) { return c.roots(ctx, svc.SaveFolder) })
+	// The save folder alone, through the services' own SaveFolder: the
+	// startup purge bins letters (R81) before the services are published.
+	svc.Files = files.New(func(ctx context.Context) ([]string, error) { return saveRoot(ctx, svc.SaveFolder), nil })
 	svc.SaveFolder = savefolder.New(savefolder.Config{DB: db, Bus: c.Bus, DataDir: c.Dir, Resume: svc.Resume.CurrentFile, Now: c.Now})
 	// A new resume files the old copy in Old Docs (R55); a failure there
 	// doesn't undo the upload, it's logged.
@@ -537,10 +548,15 @@ func (c *Core) startModelRefresh(models *catalog.Catalog, stop <-chan struct{}, 
 		t := time.NewTicker(modelRefreshEvery)
 		defer t.Stop()
 		for {
+			gone := len(models.Gone(ctx))
 			err := models.RefreshIfStale(ctx)
 			// No key yet, or LeGaJ is closing: nothing to report.
 			if err != nil && ctx.Err() == nil && apperr.CodeOf(err) != apperr.CodeAIKeyMissing {
 				c.Log.Warn("model list not refreshed; using the last good list", "err", err)
+			}
+			// A chosen model the new list dropped: the notice shows it (D65).
+			if len(models.Gone(ctx)) != gone {
+				c.Bus.Emit(events.Change(events.EntitySettings))
 			}
 			select {
 			case <-stop:

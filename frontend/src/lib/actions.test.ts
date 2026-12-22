@@ -59,11 +59,11 @@ describe('R48 the ⋯ list, each item only when it applies', () => {
     ['a new Lead', { stage: 'lead' }, ['answers', 'delete']],
     ['a Lead with a link', { stage: 'lead', url: 'https://jobs.example.com/1' }, ['posting', 'answers', 'delete']],
     ['answers only: Write answers is the button', { stage: 'lead', materials: 'answers' }, ['delete']],
-    ['Ready: the link is the button', { stage: 'ready', url: 'https://x.example/1', letterVersion: 1 }, ['letter', 'answers', 'delete']],
+    ['Ready: the link is the button', { stage: 'ready', url: 'https://x.example/1', letterVersion: 1 }, ['letter', 'answers', 'files', 'delete']],
     [
       'Applied with everything',
       { stage: 'applied', url: 'https://x.example/1', letterVersion: 2, appliedAt: APPLIED },
-      ['posting', 'letter', 'resume', 'answers', 'delete'],
+      ['posting', 'letter', 'resume', 'answers', 'files', 'delete'],
     ],
     ['Ghosted, applied, no link', { stage: 'ghosted', appliedAt: APPLIED }, ['resume', 'answers', 'delete']],
   ];

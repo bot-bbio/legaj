@@ -73,6 +73,7 @@ export async function installFakeBackend(page: Page, data: FakeData): Promise<vo
           order: ['gemini-3.5-flash-lite', 'gemini-3.5-flash'],
         }),
         SaveFolder: () => ({ path: d.files.folder, chosen: d.files.chosen, synced: '' }),
+        LetterMove: () => ({ moved: 0, failed: [] }),
       },
       ProfileAPI: { GetProfile: () => d.profile, CurrentResume: () => d.resume },
       OnboardingAPI: { OnboardingState: () => d.onboarding },

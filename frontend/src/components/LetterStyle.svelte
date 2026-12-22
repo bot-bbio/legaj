@@ -20,8 +20,9 @@
   const CHECK_DELAY_MS = 300;
 
   let current = $state<LetterTemplate | null>(null);
-  // The template being edited, from the user's letter or the built-in one.
-  let editing = $state<{ source: TemplateSource; text: string } | null>(null);
+  // The template being edited, from the user's letter or the built-in one;
+  // start is its text when editing began.
+  let editing = $state<{ source: TemplateSource; text: string; start: string } | null>(null);
   let flags = $state<TemplateFlag[]>([]);
   let pasting = $state(false);
   let pasted = $state('');
@@ -56,7 +57,7 @@
   }
 
   function edit(source: TemplateSource, text: string, found: TemplateFlag[]): void {
-    editing = { source, text };
+    editing = { source, text, start: text };
     flags = found;
     // The user's letter has done its job: nothing of it stays here.
     pasted = '';
@@ -103,10 +104,14 @@
 
   onDestroy(() => clearTimeout(checkTimer));
 
+  // The built-in template, once changed, is the user's own: saved as
+  // built-in, the edits would be lost.
+  const changedBuiltIn = $derived(editing?.source === 'builtin' && editing.text !== editing.start);
+
   const save = (): Promise<void> =>
     run(async () => {
       if (!editing) return;
-      const saved = await api.saveLetterTemplate({ source: editing.source, text: editing.text });
+      const saved = await api.saveLetterTemplate({ source: changedBuiltIn ? 'own' : editing.source, text: editing.text });
       current = saved;
       editing = null;
       flags = [];
@@ -172,6 +177,7 @@
     <p id="template-count" class={over ? 'error' : 'muted'}>
       {length.toLocaleString()} of {MAX.toLocaleString()} characters
     </p>
+    {#if changedBuiltIn}<p class="muted">With your changes, it’s saved as your own template.</p>{/if}
     {#if flags.length > 0}
       <div class="flags" id="template-flags">
         <p>Fix these lines before saving:</p>

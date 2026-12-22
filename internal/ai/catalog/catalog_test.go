@@ -589,3 +589,41 @@ func TestR68_ForgetChecksTheID(t *testing.T) {
 		t.Fatalf("Gone from a tampered cache = %v", got)
 	}
 }
+
+// TestR67_DroppedChoiceIsNoticedOnce: a model turned on in the user's own
+// order that a new listing no longer has goes on the gone notice, once
+// (D65: the order falls back and says so once); one turned off, or one the
+// order doesn't name, doesn't (gate 44, G44-C12).
+func TestR67_DroppedChoiceIsNoticedOnce(t *testing.T) {
+	h := newHarness()
+	h.lister.set(infos(newLite, newFlash, oldLite, oldFlash), nil)
+	h.choices = append(on(newFlash, newLite), catalog.Choice{ID: oldLite})
+	c := h.catalog()
+	if err := c.RefreshIfStale(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Gone(ctx); len(got) != 0 {
+		t.Fatalf("Gone = %v before anything went", got)
+	}
+	h.now = t0.Add(25 * time.Hour)
+	h.lister.set(infos(newLite), nil)
+	if err := c.RefreshIfStale(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.catalog().Gone(ctx); !slices.Equal(got, []string{newFlash}) {
+		t.Fatalf("Gone = %v, want only the turned-on model that went", got)
+	}
+	if got := c.Order(ctx); !slices.Equal(got, []string{newLite}) {
+		t.Fatalf("Order = %v", got)
+	}
+	if err := c.DismissGone(ctx); err != nil {
+		t.Fatal(err)
+	}
+	h.now = t0.Add(50 * time.Hour)
+	if err := c.RefreshIfStale(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Gone(ctx); len(got) != 0 {
+		t.Fatalf("Gone = %v after it was dismissed: told twice", got)
+	}
+}

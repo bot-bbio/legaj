@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ClipStatus, ModelsView, SaveFolder, Settings, SettingsView } from '../lib/api';
+import type { ClipStatus, LetterMove, ModelsView, SaveFolder, SaveFolderPick, Settings, SettingsView } from '../lib/api';
 
 vi.mock('../lib/events', () => ({ onEntityChanged: () => () => {} }));
 
@@ -37,6 +37,9 @@ const api = {
     Promise.resolve({ path: 'C:\\Users\\ada\\Documents\\LeGaJ', chosen: true, synced: '' }),
   ),
   showSaveFolder: vi.fn<() => Promise<void>>(() => Promise.resolve()),
+  pickSaveFolder: vi.fn<() => Promise<SaveFolderPick>>(),
+  chooseSaveFolder: vi.fn<(path: string) => Promise<SaveFolder>>((path) => Promise.resolve({ path, chosen: true, synced: '' })),
+  letterMove: vi.fn<() => Promise<LetterMove>>(() => Promise.resolve({ moved: 0, failed: [] })),
 };
 vi.mock('../lib/api', () => ({ api }));
 
@@ -230,5 +233,44 @@ describe('R80 Settings sections', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /save settings/i }));
     expect(api.saveSettings).toHaveBeenLastCalledWith({ ...base, models: mine, followUpDays: 10 });
+  });
+});
+
+describe('R56 letters that stayed in the data folder', () => {
+  const locked = {
+    appId: 3, company: 'Acme', role: 'Engineer', version: 2,
+    reason: "It's open in another program. Close it, and LeGaJ moves it the next time it starts.",
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.getSettings.mockResolvedValue(view(true));
+    api.letterMove.mockResolvedValue({ moved: 0, failed: [] });
+  });
+
+  it('lists each letter that stayed, and why', async () => {
+    api.letterMove.mockResolvedValue({ moved: 4, failed: [locked] });
+    render(SettingsView_);
+    const list = await screen.findByRole('list', { name: 'Letters still in LeGaJ’s data folder' });
+    expect(list).toHaveTextContent('Acme, Engineer, version 2');
+    expect(list).toHaveTextContent(locked.reason);
+  });
+
+  it('shows nothing when every letter moved, and lists the stayers after a new folder is chosen', async () => {
+    const user = userEvent.setup();
+    render(SettingsView_);
+    await screen.findByText('C:\\Users\\ada\\Documents\\LeGaJ');
+    expect(api.letterMove).toHaveBeenCalled();
+    expect(screen.queryByRole('list', { name: /data folder/ })).not.toBeInTheDocument();
+
+    api.pickSaveFolder.mockResolvedValue({
+      cancelled: false,
+      check: { path: 'D:\\Jobs', ok: true, exists: true, synced: '', reason: '' },
+    });
+    api.letterMove.mockResolvedValue({ moved: 0, failed: [locked] });
+    await user.click(screen.getByRole('button', { name: 'Change…' }));
+    await user.click(await screen.findByRole('button', { name: 'Move LeGaJ’s files here' }));
+    expect(api.chooseSaveFolder).toHaveBeenCalledWith('D:\\Jobs');
+    expect(await screen.findByRole('list', { name: 'Letters still in LeGaJ’s data folder' })).toHaveTextContent('Acme');
   });
 });

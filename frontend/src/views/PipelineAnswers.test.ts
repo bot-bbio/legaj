@@ -2,7 +2,9 @@ import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Answer, ApplicationRow, Suggestion } from '../lib/api';
+import { get } from 'svelte/store';
+
+import type { Answer, ApplicationRow, Suggestion, WritingReadiness } from '../lib/api';
 import { NAV_SECTIONS } from '../lib/nav';
 
 vi.mock('../lib/events', () => ({ onEntityChanged: () => () => {} }));
@@ -44,11 +46,12 @@ const api = {
   suggestAnswers: vi.fn<(q: string) => Promise<Suggestion[]>>(),
   removeFromBank: vi.fn<(id: number) => Promise<void>>(() => Promise.resolve()),
   copyText: vi.fn<(text: string) => Promise<void>>(() => Promise.resolve()),
+  writingReady: vi.fn<() => Promise<WritingReadiness>>(() => Promise.resolve({ ready: true, reason: '' })),
 };
 vi.mock('../lib/api', () => ({ api }));
 
 const { default: Pipeline } = await import('./Pipeline.svelte');
-const { closeJob } = await import('../lib/stores/route');
+const { closeJob, route } = await import('../lib/stores/route');
 
 async function openAnswers(user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> {
   render(Pipeline);
@@ -146,6 +149,18 @@ describe('R25/R74 answers on the job page', () => {
     await user.type(within(panel).getByRole('textbox', { name: /^question/i }), '  What is your notice period? ');
     await user.click(within(panel).getByRole('button', { name: /generate answers/i }));
     expect(api.generateAnswers).toHaveBeenLastCalledWith(7, 'What is your notice period?');
+  });
+
+  it('answers refused for a thin profile link to Profile (R66)', async () => {
+    const user = userEvent.setup();
+    const thin = 'Your profile needs your name and at least one job, project or summary before LeGaJ can write from it. Add them on the Profile tab.';
+    api.writingReady.mockResolvedValue({ ready: false, reason: thin });
+    api.generateAnswers.mockRejectedValue(thin);
+    const panel = await openAnswers(user);
+    await user.click(within(panel).getByRole('button', { name: 'Generate answers' }));
+    expect(await within(panel).findByRole('alert')).toHaveTextContent(thin);
+    await user.click(await within(panel).findByRole('button', { name: 'Go to Profile' }));
+    expect(get(route)).toBe('profile');
   });
 
   it('R43 the Answer bank never becomes a tab', () => {

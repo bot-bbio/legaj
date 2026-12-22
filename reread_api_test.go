@@ -166,3 +166,36 @@ func writeOver(path func(resume.FileInfo) (string, error), info resume.FileInfo,
 	}
 	return os.WriteFile(p, data, 0o600)
 }
+
+// TestR64_AReadKeepsTheTargetRole: a read never sets the target role, so
+// reading a resume into a profile that holds only one keeps it, the empty
+// path included, where the review shows the draft as is (gate 44,
+// G44-R3).
+func TestR64_AReadKeepsTheTargetRole(t *testing.T) {
+	app, _ := newRereadApp(t)
+	api := &ProfileAPI{app: app}
+	_, svc, err := app.services()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Resume.Store(app.ctx, "cv.txt", []byte("Ada King\nRoyal Society guest, 1843\n")); err != nil {
+		t.Fatal(err)
+	}
+	const role = "Junior Data Engineer (remote)"
+	if _, err := api.SaveProfile(profile.Profile{TargetRole: role}); err != nil {
+		t.Fatal(err)
+	}
+	rr, err := api.ReReadResume()
+	if err != nil || !rr.Empty || rr.Draft == nil {
+		t.Fatalf("re-read = %+v, %v", rr, err)
+	}
+	if rr.Draft.TargetRole != role {
+		t.Fatalf("the draft's target role = %q, want %q", rr.Draft.TargetRole, role)
+	}
+	if _, err := api.SaveReadProfile(*rr.Draft, *rr.Draft); err != nil {
+		t.Fatal(err)
+	}
+	if now, err := api.GetProfile(); err != nil || now.TargetRole != role || now.FullName != "Ada King" {
+		t.Fatalf("saved = %+v, %v", now, err)
+	}
+}

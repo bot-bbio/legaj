@@ -165,7 +165,8 @@ func (c *Catalog) Order(ctx context.Context) []string {
 // RefreshIfStale lists the models when the cached list is missing, older
 // than TTL or stamped in the future. A failed or empty listing keeps the
 // last good list and returns the error; the list stays stale, so the next
-// call tries again.
+// call tries again. A model turned on in the user's own order that the
+// last list had and the new one doesn't goes on the gone notice (D65).
 func (c *Catalog) RefreshIfStale(ctx context.Context) error {
 	if c.cfg.Lister == nil {
 		return nil
@@ -185,13 +186,26 @@ func (c *Catalog) RefreshIfStale(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	choices := c.cfg.Choices(ctx) // before the lock: it reads Settings
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.load(ctx)
+	before := c.list.Models
 	if err := c.cfg.Meta.SetMeta(ctx, MetaKey, string(raw)); err != nil {
 		return err
 	}
 	c.list, c.loaded = fresh, true
-	return nil
+	var dropped []string
+	for _, ch := range choices {
+		if ch.On && hasModel(before, ch.ID) && !hasModel(fresh.Models, ch.ID) {
+			dropped = append(dropped, ch.ID)
+		}
+	}
+	return c.addGone(ctx, dropped...)
+}
+
+func hasModel(models []ai.ModelInfo, id string) bool {
+	return slices.ContainsFunc(models, func(m ai.ModelInfo) bool { return m.ID == id })
 }
 
 // Forget drops a model the provider no longer offers (a 404, R68). It
@@ -214,11 +228,22 @@ func (c *Catalog) Forget(ctx context.Context, id string) error {
 		return err
 	}
 	c.list, c.loaded = next, true
+	return c.addGone(ctx, id)
+}
+
+// addGone puts ids on the gone notice, each once. Callers hold c.mu.
+func (c *Catalog) addGone(ctx context.Context, ids ...string) error {
 	gone := c.gone(ctx)
-	if slices.Contains(gone, id) {
+	n := len(gone)
+	for _, id := range ids {
+		if !slices.Contains(gone, id) {
+			gone = append(gone, id)
+		}
+	}
+	if len(gone) == n {
 		return nil
 	}
-	raw, err = json.Marshal(append(gone, id))
+	raw, err := json.Marshal(gone)
 	if err != nil {
 		return err
 	}

@@ -270,3 +270,55 @@ func TestR68_GoneModelIsDroppedAndTheUserTold(t *testing.T) {
 		t.Fatal("no settings change was announced")
 	}
 }
+
+// TestR67_ADroppedChoiceIsAnnounced: a model turned on in Settings that a
+// later listing no longer has goes on the notice, and the user is told
+// through a settings change (D65; gate 44, G44-C12).
+func TestR67_ADroppedChoiceIsAnnounced(t *testing.T) {
+	const lite, flash = "gemini-9.9-flash-lite", "gemini-9.9-flash" // test data, not real models
+	dir, t0 := testenv.Isolate(t), time.Now()
+	o := opts(dir, t0)
+	o.AI = &listingAI{models: []ai.ModelInfo{{ID: lite}, {ID: flash}}, started: make(chan struct{})}
+	c, _, err := core.Boot(ctx, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := c.Ready()
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the first listing", func() bool { return slices.Contains(svc.Models.Order(ctx), flash) })
+	st, err := svc.Settings.Get(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Models = []settings.ModelChoice{{ID: flash, On: true}, {ID: lite, On: true}}
+	if _, err := svc.Settings.Save(ctx, st); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// A day later Google no longer lists the model the user put first.
+	rec := &events.Recorder{}
+	o = opts(dir, t0.Add(25*time.Hour))
+	o.AI, o.Emitter = &listingAI{models: []ai.ModelInfo{{ID: lite}}, started: make(chan struct{})}, rec
+	c, _, err = core.Boot(ctx, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if svc, err = c.Ready(); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the notice", func() bool { return slices.Equal(svc.Models.Gone(ctx), []string{flash}) })
+	waitFor(t, "a settings change", func() bool {
+		for _, e := range rec.Events() {
+			if ch, ok := e.Payload.(events.Changed); ok && ch.Entity == events.EntitySettings {
+				return true
+			}
+		}
+		return false
+	})
+}

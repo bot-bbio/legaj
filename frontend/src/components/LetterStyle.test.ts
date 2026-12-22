@@ -86,6 +86,19 @@ describe('R71 Letter style', () => {
     expect(api.templateFromLetterText).not.toHaveBeenCalled();
   });
 
+  it('edits to the built-in template are kept, as your own template', async () => {
+    const user = userEvent.setup();
+    render(LetterStyle);
+    await screen.findByText('LeGaJ’s built-in template');
+    await user.click(screen.getByRole('button', { name: 'Edit the current template' }));
+    const template = await screen.findByRole('textbox', { name: 'Template (built in)' });
+    expect(screen.queryByText(/saved as your own template/)).not.toBeInTheDocument();
+    await user.type(template, ' I build tools.');
+    expect(screen.getByText(/saved as your own template/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save template' }));
+    expect(api.saveLetterTemplate).toHaveBeenCalledWith({ source: 'own', text: `${builtIn.text} I build tools.` });
+  });
+
   it('flagged lines are listed and keep Save off until they are fixed (R72)', async () => {
     const user = userEvent.setup();
     api.templateFromLetterFile.mockResolvedValue({

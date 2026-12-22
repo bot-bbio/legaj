@@ -6,6 +6,7 @@
    * filter, Approve & next opens the next draft in table order.
    */
   import LetterEditor from '../../components/LetterEditor.svelte';
+  import ProfileGap from '../../components/ProfileGap.svelte';
   import { api, type ApplicationRow, type DocumentVersion } from '../../lib/api';
   import { errorMessage } from '../../lib/errors';
   import { openJob } from '../../lib/stores/route';
@@ -95,6 +96,7 @@
     </div>
   {/if}
   {#if failure}<p class="error" role="alert">{failure}</p>{/if}
+  <ProfileGap when={failure || (item?.status === 'failed' ? item.reason : '')} />
 </div>
 
 <style>

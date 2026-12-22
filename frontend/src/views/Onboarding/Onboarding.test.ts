@@ -85,6 +85,7 @@ const api = {
   saveFolder: vi.fn<() => Promise<SaveFolder>>(),
   pickSaveFolder: vi.fn<() => Promise<SaveFolderPick>>(),
   chooseSaveFolder: vi.fn((path: string) => Promise.resolve(folder(true, path))),
+  letterMove: vi.fn(() => Promise.resolve({ moved: 0, failed: [] })),
   letterTemplate: vi.fn((): Promise<LetterTemplate> => Promise.resolve({ source: 'builtin', text: 'Dear {{hiring_manager}},' })),
   // The shell's Theme reads the appearance from the settings (R76).
   getSettings: vi.fn(

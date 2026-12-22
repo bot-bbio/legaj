@@ -8,6 +8,7 @@
    */
   import { onDestroy, untrack } from 'svelte';
 
+  import ProfileGap from '../../components/ProfileGap.svelte';
   import { api, type Answer, type ApplicationRow, type Suggestion } from '../../lib/api';
   import { errorMessage } from '../../lib/errors';
   import { entityStore } from '../../lib/stores/entity';
@@ -123,6 +124,7 @@
 
   {#if message}<p class="notice" role="status">{message}</p>{/if}
   {#if failure}<p class="error" role="alert">{failure}</p>{/if}
+  <ProfileGap when={failure} />
 
   {#if $answers.status === 'loading'}
     <p class="muted">Loading…</p>

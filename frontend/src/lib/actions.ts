@@ -18,7 +18,7 @@ export type PrimaryKind =
   | 'prepare';
 
 /** What the row's ⋯ button lists, in this order. */
-export type MenuKind = 'posting' | 'letter' | 'resume' | 'answers' | 'delete';
+export type MenuKind = 'posting' | 'letter' | 'resume' | 'answers' | 'files' | 'delete';
 
 export const PRIMARY_LABELS: Readonly<Record<PrimaryKind, string>> = {
   drafting: 'Drafting…',
@@ -36,6 +36,7 @@ export const MENU_LABELS: Readonly<Record<MenuKind, string>> = {
   letter: 'Open letter',
   resume: 'Open resume sent',
   answers: 'Answers',
+  files: 'Show in Files',
   delete: 'Delete',
 };
 
@@ -79,8 +80,8 @@ export function primaryAction(row: ApplicationRow, state: RowState): PrimaryKind
 
 /**
  * The ⋯ list (R48), each only when it applies: the posting when there's a
- * link, the letter once one is approved, the resume sent once applied.
- * The primary action isn't listed twice.
+ * link, the letter and Show in Files once one is approved, the resume
+ * sent once applied. The primary action isn't listed twice.
  */
 export function menuItems(row: ApplicationRow, primary: PrimaryKind | null): MenuKind[] {
   const out: MenuKind[] = [];
@@ -88,6 +89,7 @@ export function menuItems(row: ApplicationRow, primary: PrimaryKind | null): Men
   if (row.letterVersion > 0) out.push('letter');
   if (row.appliedAt !== '') out.push('resume');
   if (primary !== 'answers') out.push('answers');
+  if (row.letterVersion > 0) out.push('files');
   out.push('delete');
   return out;
 }

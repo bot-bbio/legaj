@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ApplicationRow, DeleteResult, StageResult, UndoResult } from '../lib/api';
+import type { ApplicationRow, DeleteResult, LetterFile, StageResult, UndoResult } from '../lib/api';
 
 vi.mock('../lib/events', () => ({ onEntityChanged: () => () => {} }));
 
@@ -18,10 +18,12 @@ const api = {
   undoDelete: vi.fn<(id: string) => Promise<UndoResult>>(),
   openPosting: vi.fn<(id: number) => Promise<void>>(() => Promise.resolve()),
   openResume: vi.fn<(id: number) => Promise<void>>(() => Promise.reject('No resume has been uploaded yet.')),
+  letterFile: vi.fn<(id: number) => Promise<LetterFile>>(),
 };
 vi.mock('../lib/api', () => ({ api }));
 
 const { default: Pipeline } = await import('./Pipeline.svelte');
+const { takeFilesIntent } = await import('../lib/stores/filesIntent');
 
 async function selectRows(user: ReturnType<typeof userEvent.setup>, ...ids: number[]): Promise<void> {
   await screen.findByRole('checkbox', { name: /select acme/i });
@@ -170,9 +172,40 @@ describe('R33/R10 row links', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     api.listApplications.mockResolvedValue([
-      { ...row(1, 'Acme', 'applied'), url: 'https://jobs.lever.co/acme/1', appliedAt: '2026-11-02T09:00:00Z' },
+      { ...row(1, 'Acme', 'applied'), url: 'https://jobs.lever.co/acme/1', appliedAt: '2026-11-02T09:00:00Z', letterVersion: 2 },
       row(2, 'Globex', 'lead'),
     ]);
+    takeFilesIntent();
+  });
+
+  it('Show in Files opens the Files tab on the letter, and only for rows that have one (R48)', async () => {
+    const user = userEvent.setup();
+    const path = 'C:\\Users\\me\\Documents\\LeGaJ\\Cover Letters\\Acme - Role 1.pdf';
+    api.letterFile.mockResolvedValue({ documentId: 7, path, missing: false });
+    render(Pipeline);
+    const acme = (await screen.findByRole('checkbox', { name: /select acme/i })).closest('[role="row"]');
+    if (!(acme instanceof HTMLElement)) throw new Error('row missing');
+    await user.click(within(acme).getByRole('button', { name: 'Actions for Acme' }));
+    await user.click(within(screen.getByRole('group', { name: 'Actions for Acme' })).getByRole('button', { name: 'Show in Files' }));
+    expect(api.letterFile).toHaveBeenCalledWith(1);
+    await vi.waitFor(() => expect(takeFilesIntent()).toEqual({ select: path }));
+
+    const globex = screen.getByRole('checkbox', { name: /select globex/i }).closest('[role="row"]');
+    if (!(globex instanceof HTMLElement)) throw new Error('row missing');
+    await user.click(within(globex).getByRole('button', { name: 'Actions for Globex' }));
+    expect(within(screen.getByRole('group', { name: 'Actions for Globex' })).queryByRole('button', { name: 'Show in Files' })).not.toBeInTheDocument();
+  });
+
+  it('Show in Files says so when the letter file is missing, and stays put', async () => {
+    const user = userEvent.setup();
+    api.letterFile.mockResolvedValue({ documentId: 7, path: 'C:\\gone.pdf', missing: true });
+    render(Pipeline);
+    const acme = (await screen.findByRole('checkbox', { name: /select acme/i })).closest('[role="row"]');
+    if (!(acme instanceof HTMLElement)) throw new Error('row missing');
+    await user.click(within(acme).getByRole('button', { name: 'Actions for Acme' }));
+    await user.click(within(screen.getByRole('group', { name: 'Actions for Acme' })).getByRole('button', { name: 'Show in Files' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/isn’t in your save folder any more/);
+    expect(takeFilesIntent()).toBeNull();
   });
 
   it('opens the posting through the backend, and only for rows that have one', async () => {

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { get } from 'svelte/store';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ApplicationRow, DocumentVersion, Draft, GenerateResult, ReviewItem } from '../../lib/api';
+import type { ApplicationRow, DocumentVersion, Draft, GenerateResult, ReviewItem, WritingReadiness } from '../../lib/api';
 
 vi.mock('../../lib/events', () => ({ onEntityChanged: () => () => undefined }));
 
@@ -55,11 +55,14 @@ const api = {
   dismissJob: vi.fn<(id: number) => Promise<void>>(() => Promise.resolve()),
   openLetter: vi.fn<(id: number) => Promise<void>>(() => Promise.resolve()),
   showLetterFolder: vi.fn<(id: number) => Promise<void>>(() => Promise.resolve()),
+  writingReady: vi.fn<() => Promise<WritingReadiness>>(() => Promise.resolve({ ready: true, reason: '' })),
 };
 vi.mock('../../lib/api', () => ({ api }));
 
 const { default: Letter } = await import('./Letter.svelte');
-const { closeJob, jobRoute, openJob } = await import('../../lib/stores/route');
+const { closeJob, jobRoute, openJob, route } = await import('../../lib/stores/route');
+
+const THIN = 'Your profile needs your name and at least one job, project or summary before LeGaJ can write from it. Add them on the Profile tab.';
 
 const version = (appId: number, v: number): DocumentVersion => ({ documentId: 10 + appId, appId, version: v, path: '' });
 
@@ -107,6 +110,19 @@ describe('R52 the Letter section', () => {
     expect(api.generateLetters).toHaveBeenCalledWith([1]);
     await user.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(api.dismissJob).toHaveBeenCalledWith(1);
+    expect(screen.queryByRole('button', { name: 'Go to Profile' })).toBeNull();
+  });
+
+  it('a letter refused for a thin profile links to Profile (R66)', async () => {
+    const user = userEvent.setup();
+    api.reviewQueue.mockResolvedValue([]);
+    api.writingReady.mockResolvedValue({ ready: false, reason: THIN });
+    api.generateLetters.mockResolvedValue({ queued: [], skipped: [{ appId: 1, reason: THIN }] });
+    render(Letter, { row: row(1, 'Acme') });
+    await user.click(await screen.findByRole('button', { name: 'Generate letter' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(THIN);
+    await user.click(await screen.findByRole('button', { name: 'Go to Profile' }));
+    expect(get(route)).toBe('profile');
   });
 
   it('an approved letter opens, or shows in its folder', async () => {

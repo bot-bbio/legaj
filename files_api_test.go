@@ -141,6 +141,16 @@ func TestR58_FilesThroughTheBindings(t *testing.T) {
 	if err := os.WriteFile(mine, []byte("the user's"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// Deleting for good is only for a drive without a Recycle Bin (G44-C9).
+	if files.HasRecycleBin(final) {
+		if err := api.DeleteFilePermanently(mine); err == nil {
+			t.Fatal("deleted for good on a drive with a Recycle Bin")
+		}
+		if _, err := os.Stat(mine); err != nil {
+			t.Fatalf("a refused delete removed the file: %v", err)
+		}
+		return
+	}
 	if err := api.DeleteFilePermanently(mine); err != nil {
 		t.Fatal(err)
 	}

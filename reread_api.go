@@ -50,6 +50,9 @@ func (p *ProfileAPI) ReReadResume() (ReRead, error) {
 	if err != nil {
 		return ReRead{}, p.app.public("ProfileAPI.ReReadResume", err)
 	}
+	// A read never sets the target role: it's the user's own words, kept
+	// as Merge keeps it, the empty path's draft included (U1).
+	draft.Profile.TargetRole = now.TargetRole
 	out.Draft, out.Issues = &draft.Profile, draft.Issues
 	out.Empty = profile.IsEmpty(now)
 	out.Sections = profile.Compare(now, draft.Profile, last)

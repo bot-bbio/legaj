@@ -227,7 +227,7 @@ describe('R48 the Actions column', () => {
     render(Pipeline);
     expect(await menuOf(user, 'Globex')).toEqual(['Answers', 'Delete']);
     expect(await menuOf(user, 'Initech')).toEqual(['Delete']);
-    expect(await menuOf(user, 'Hooli')).toEqual(['Open letter', 'Answers', 'Delete']);
+    expect(await menuOf(user, 'Hooli')).toEqual(['Open letter', 'Answers', 'Show in Files', 'Delete']);
     expect(await menuOf(user, 'Wayne')).toEqual(['Open posting', 'Open resume sent', 'Answers', 'Delete']);
   });
 

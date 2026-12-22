@@ -28,6 +28,7 @@ vi.mock('./lib/api', () => ({
     // Settings' Models and Save folder sections read these (R80).
     models: () => Promise.resolve({ models: [], order: [] }),
     saveFolder: () => Promise.resolve({ path: 'C:\\Users\\ada\\Documents\\LeGaJ', chosen: true, synced: '' }),
+    letterMove: () => Promise.resolve({ moved: 0, failed: [] }),
   },
 }));
 

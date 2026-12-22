@@ -489,3 +489,39 @@ func TestR55_ARecordPointingOutsideIsNeverFollowed(t *testing.T) {
 		t.Fatal("the file outside the save folder was deleted")
 	}
 }
+
+// TestR81_LocateRefusesAnotherLettersFile: Locate… never points a letter
+// at a PDF LeGaJ keeps for another letter, this job's older ones included,
+// or purging that one would bin a located file (gate 44, G44-R2).
+func TestR81_LocateRefusesAnotherLettersFile(t *testing.T) {
+	f := newFixture(t)
+	f.withSaveFolder(t)
+	mine := f.app(t, "Acme", "Dev")
+	older := f.approve(t, mine, "One.")
+	newest := f.approve(t, mine, "Two.")
+	other := f.app(t, "Globex", "Dev")
+	theirs := f.approve(t, other, "Hi.")
+	if err := os.Remove(newest); err != nil {
+		t.Fatal(err)
+	}
+	for _, taken := range []string{theirs, older} {
+		if _, err := f.svc.Locate(ctx, mine, taken); apperr.CodeOf(err) != apperr.CodeInvalid {
+			t.Errorf("Locate(%q) = %v, want refused", taken, err)
+		}
+	}
+	// Renamed in Explorer by case alone, it's still the other job's file:
+	// Windows ignores case, and so does the check.
+	shouted := filepath.Join(filepath.Dir(theirs), strings.ToUpper(filepath.Base(theirs)))
+	if err := os.Rename(theirs, shouted); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Locate(ctx, mine, shouted); apperr.CodeOf(err) != apperr.CodeInvalid {
+		t.Errorf("Locate(%q) = %v, want refused", shouted, err)
+	}
+	if lf, err := f.svc.LatestFile(ctx, mine); err != nil || !lf.Missing {
+		t.Fatalf("a refused Locate changed the letter: %+v, %v", lf, err)
+	}
+	if lf, err := f.svc.LatestFile(ctx, other); err != nil || lf.Missing || !strings.EqualFold(lf.Path, theirs) {
+		t.Fatalf("the other job's letter = %+v, %v", lf, err)
+	}
+}

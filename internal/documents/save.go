@@ -191,7 +191,9 @@ func (s *Service) LatestFile(ctx context.Context, appID int64) (LetterFile, erro
 
 // Locate points an application's newest letter at a file the user found
 // inside the save folder, after renaming or moving it themselves (R55).
-// LeGaJ never deletes a located file: a purge only forgets it (R81).
+// LeGaJ never deletes a located file: a purge only forgets it (R81). A
+// PDF LeGaJ keeps for another letter is refused: purging that one would
+// bin it.
 func (s *Service) Locate(ctx context.Context, appID int64, path string) (LetterFile, error) {
 	dir, err := s.saveDir(ctx)
 	if err != nil {
@@ -221,6 +223,13 @@ func (s *Service) Locate(ctx context.Context, appID int64, path string) (LetterF
 		if err != nil {
 			return err
 		}
+		taken, err := keptElsewhere(ctx, tx, r.id, rel)
+		if err != nil {
+			return storageErr(err)
+		}
+		if taken {
+			return apperr.New(apperr.CodeInvalid, "That PDF is another letter LeGaJ keeps. Choose this job's own letter.")
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE documents SET file_root = ?, file_path = ?, located = 1 WHERE id = ?`,
 			rootSave, rel, r.id); err != nil {
 			return storageErr(err)
@@ -229,6 +238,28 @@ func (s *Service) Locate(ctx context.Context, appID int64, path string) (LetterF
 		return nil
 	})
 	return out, apperr.Public(err)
+}
+
+// keptElsewhere reports whether a document other than id keeps rel in the
+// save folder, a deleted job's included: its purge is still to come.
+// Windows compares paths without case.
+func keptElsewhere(ctx context.Context, tx *sql.Tx, id int64, rel string) (bool, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT file_path FROM documents
+		WHERE file_root = 'save' AND file_path IS NOT NULL AND id != ?`, id)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return false, err
+		}
+		if strings.EqualFold(filepath.Clean(filepath.FromSlash(p)), rel) {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
 }
 
 // Remake writes an application's newest approved letter again, from the

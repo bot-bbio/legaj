@@ -398,3 +398,16 @@ func TestR55_SafeNames(t *testing.T) {
 		}
 	}
 }
+
+// TestR57_DeleteForGoodOnlyWithoutARecycleBin: on a drive with a Recycle
+// Bin, DeletePermanently deletes nothing: Delete is the way there (gate
+// 44, G44-C9).
+func TestR57_DeleteForGoodOnlyWithoutARecycleBin(t *testing.T) {
+	ops, save, _ := setup(t)
+	ops.SetHasBin(func(string) bool { return true })
+	path := filepath.Join(save, "Old Docs", "cv.pdf")
+	write(t, path, "cv")
+	if err := ops.DeletePermanently(ctx, path); apperr.CodeOf(err) != apperr.CodeInvalid || !exists(path) {
+		t.Fatalf("delete for good with a Recycle Bin: %v (file there: %v)", err, exists(path))
+	}
+}

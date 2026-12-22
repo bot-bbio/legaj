@@ -87,6 +87,7 @@ internal/
   interviews/        rounds, .ics export, questions to ask
   ai/gemini/         the Gemini client (structured JSON output, schema-checked)
   ai/catalog/        the models the key can use, listed daily and cached, and which to try first
+  ai/ (chain)        the next model when one runs out of quota or is retired
   secrets/ logx/     Credential Manager storage; logs with secrets redacted
   opener/ proc/      the only ways to open links/files or start processes
 ```

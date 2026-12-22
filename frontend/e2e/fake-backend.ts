@@ -33,6 +33,8 @@ export interface FakeData {
   update: UpdateResult;
   clip: ClipStatus;
   settings: SettingsView;
+  /** Models Gemini stopped offering, not yet dismissed (R68). */
+  modelNotice: string[];
   profile: Profile;
   resume: ResumeFileView;
   onboarding: OnboardingState;
@@ -56,7 +58,7 @@ export async function installFakeBackend(page: Page, data: FakeData): Promise<vo
         CheckForUpdate: () => d.update,
         ClipStatus: () => d.clip,
       },
-      SettingsAPI: { GetSettings: () => d.settings },
+      SettingsAPI: { GetSettings: () => d.settings, ModelNotice: () => d.modelNotice },
       ProfileAPI: { GetProfile: () => d.profile, CurrentResume: () => d.resume },
       OnboardingAPI: { OnboardingState: () => d.onboarding },
       PipelineAPI: { ListApplications: () => d.applications, PipelineStats: () => d.stats },

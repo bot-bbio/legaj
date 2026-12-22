@@ -33,6 +33,9 @@ const (
 	// reason it doesn't name: most likely LeGaJ's bug, never assumed to be
 	// the user's file (R63).
 	CodeAIRequestRejected Code = "ai.request_rejected"
+	// CodeAIModelGone: the provider doesn't offer the model asked for (a
+	// 404); the fallback chain drops it and moves on (R68).
+	CodeAIModelGone Code = "ai.model_gone"
 )
 
 // GenericMessage is shown for any error that isn't an *Error.

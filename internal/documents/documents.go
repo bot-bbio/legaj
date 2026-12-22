@@ -109,17 +109,19 @@ func (s *Service) write(ctx context.Context, appID, draftID, draftRev int64, l p
 		if err != nil {
 			return storageErr(err)
 		}
+		// The approved letter keeps the model that wrote its draft (R68); a
+		// letter written by hand has none.
+		model := ""
 		if draftID > 0 {
-			res, err := tx.ExecContext(ctx, `DELETE FROM documents
+			err := tx.QueryRowContext(ctx, `DELETE FROM documents
 				WHERE id = ? AND application_id = ? AND kind = 'letter' AND status = 'draft'
-				  AND coalesce(nullif(json_extract(body, '$.rev'), 0), id) = ?`, draftID, appID, draftRev)
+				  AND coalesce(nullif(json_extract(body, '$.rev'), 0), id) = ?
+				RETURNING model`, draftID, appID, draftRev).Scan(&model)
+			if errors.Is(err, sql.ErrNoRows) {
+				return errDraftGone
+			}
 			if err != nil {
 				return storageErr(err)
-			}
-			if n, err := res.RowsAffected(); err != nil {
-				return storageErr(err)
-			} else if n == 0 {
-				return errDraftGone
 			}
 		}
 		var maxV int
@@ -141,8 +143,8 @@ func (s *Service) write(ctx context.Context, appID, draftID, draftRev int64, l p
 		}
 		now := store.FormatTime(s.now())
 		res, err := tx.ExecContext(ctx, `INSERT INTO documents
-			(application_id, kind, status, version, body, file_path, created_at, updated_at, approved_at)
-			VALUES (?, 'letter', 'approved', ?, ?, ?, ?, ?, ?)`, appID, v, string(body), rel, now, now, now)
+			(application_id, kind, status, version, body, file_path, created_at, updated_at, approved_at, model)
+			VALUES (?, 'letter', 'approved', ?, ?, ?, ?, ?, ?, ?)`, appID, v, string(body), rel, now, now, now, model)
 		if err != nil {
 			_ = os.Remove(s.abs(rel)) // the row didn't land; don't leave an orphan
 			return storageErr(err)

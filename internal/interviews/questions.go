@@ -97,7 +97,7 @@ func (s *Service) SuggestQuestions(ctx context.Context, roundID int64) (Round, e
 			reason = why
 			continue
 		}
-		return s.saveQuestions(ctx, r, qs)
+		return s.saveQuestions(ctx, r, qs, resp.Model)
 	}
 	return Round{}, apperr.Wrap(errors.New("questions rejected twice: "+reason), apperr.CodeAIInvalidOutput,
 		"Gemini's questions didn't pass LeGaJ's checks twice. Try again.")
@@ -135,14 +135,16 @@ func checkQuestions(text string) ([]string, string) {
 	return qs, ""
 }
 
-func (s *Service) saveQuestions(ctx context.Context, r Round, qs []string) (Round, error) {
+// saveQuestions stores the round's questions with the model that wrote
+// them (R68).
+func (s *Service) saveQuestions(ctx context.Context, r Round, qs []string, model string) (Round, error) {
 	b, err := json.Marshal(qs)
 	if err != nil {
 		return Round{}, apperr.Wrap(err, apperr.CodeInternal, apperr.GenericMessage)
 	}
 	err = events.Mutate(ctx, s.cfg.DB, s.cfg.Bus, events.Change(events.EntityRound, r.AppID), func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE rounds SET questions = ?, updated_at = ? WHERE id = ?`,
-			string(b), store.FormatTime(s.cfg.Now()), r.ID)
+		res, err := tx.ExecContext(ctx, `UPDATE rounds SET questions = ?, questions_model = ?, updated_at = ? WHERE id = ?`,
+			string(b), model, store.FormatTime(s.cfg.Now()), r.ID)
 		if err != nil {
 			return writeErr(err)
 		}

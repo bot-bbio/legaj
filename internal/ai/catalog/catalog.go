@@ -23,6 +23,9 @@ import (
 const (
 	// MetaKey is the app_meta key holding the cached list.
 	MetaKey = "ai_models"
+	// GoneKey holds the models the provider stopped offering that the user
+	// hasn't been told about yet (R68).
+	GoneKey = "ai_models_gone"
 	// TTL is how long a listed model set is trusted before it's listed again.
 	TTL = 24 * time.Hour
 	// MaxModels bounds the cached list; the listing is untrusted input.
@@ -53,6 +56,10 @@ type Config struct {
 	Default string
 	// Valid is the eligibility rule; listed and cached IDs must pass it.
 	Valid func(id string) bool
+	// SafeID accepts any well-formed model ID, for the notice of a model
+	// that went away: the Settings model may be outside Valid (D64). Nil
+	// means Valid.
+	SafeID func(id string) bool
 	// Pinned returns V2's single Settings model (D64): a model ID the
 	// caller has already checked is safe to send, or "".
 	Pinned func(ctx context.Context) string
@@ -87,6 +94,9 @@ func New(cfg Config) *Catalog {
 	}
 	if cfg.Log == nil {
 		cfg.Log = slog.New(slog.DiscardHandler)
+	}
+	if cfg.SafeID == nil {
+		cfg.SafeID = cfg.Valid
 	}
 	return &Catalog{cfg: cfg}
 }
@@ -156,6 +166,78 @@ func (c *Catalog) RefreshIfStale(ctx context.Context) error {
 	}
 	c.list, c.loaded = fresh, true
 	return nil
+}
+
+// Forget drops a model the provider no longer offers (a 404, R68). It
+// leaves the list, on disk too; the list is due for a new listing at once;
+// and the model is kept for the user's notice until DismissGone.
+func (c *Catalog) Forget(ctx context.Context, id string) error {
+	if !c.cfg.SafeID(id) {
+		return errors.New("catalog: not a model ID")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.load(ctx)
+	// A zero ListedAt makes the list stale, so the next refresh lists again.
+	next := cached{Models: slices.DeleteFunc(slices.Clone(c.list.Models), func(m ai.ModelInfo) bool { return m.ID == id })}
+	raw, err := json.Marshal(next)
+	if err != nil {
+		return err
+	}
+	if err := c.cfg.Meta.SetMeta(ctx, MetaKey, string(raw)); err != nil {
+		return err
+	}
+	c.list, c.loaded = next, true
+	gone := c.gone(ctx)
+	if slices.Contains(gone, id) {
+		return nil
+	}
+	raw, err = json.Marshal(append(gone, id))
+	if err != nil {
+		return err
+	}
+	return c.cfg.Meta.SetMeta(ctx, GoneKey, string(raw))
+}
+
+// Gone returns the models that went away since the user last dismissed
+// the notice, oldest first.
+func (c *Catalog) Gone(ctx context.Context) []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.gone(ctx)
+}
+
+// DismissGone clears the notice: the user has been told.
+func (c *Catalog) DismissGone(ctx context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.cfg.Meta.SetMeta(ctx, GoneKey, "[]")
+}
+
+// gone reads the notice, checking each entry again: it's shown in the UI.
+// Callers hold c.mu.
+func (c *Catalog) gone(ctx context.Context) []string {
+	raw, ok, err := c.cfg.Meta.GetMeta(ctx, GoneKey)
+	if err != nil {
+		c.cfg.Log.Warn("gone-model notice unreadable", "err", err)
+		return nil
+	}
+	if !ok {
+		return nil
+	}
+	var entries []json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &entries); err != nil {
+		c.cfg.Log.Warn("gone-model notice is not valid JSON; ignoring it", "err", err)
+		return nil
+	}
+	var out []string
+	for _, e := range entries {
+		var id string
+		if json.Unmarshal(e, &id) == nil && c.cfg.SafeID(id) && !slices.Contains(out, id) && len(out) < MaxModels {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 func (c *Catalog) stale(ctx context.Context) bool {

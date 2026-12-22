@@ -121,9 +121,11 @@ func leaks(t *testing.T, where, s string) {
 	}
 }
 
-func TestR5_RetriesOn429And503ThenSucceeds(t *testing.T) {
+// A 429 is no longer retried here: the chain moves to the next model
+// (R68), see TestR68_429IsNotRetriedOnTheSameModel.
+func TestR5_RetriesOn503ThenSucceeds(t *testing.T) {
 	h := newHarness(t,
-		reply{status: 429, body: errBody(429, "RESOURCE_EXHAUSTED", "quota", "")},
+		reply{status: 503, body: errBody(503, "UNAVAILABLE", "overloaded", "")},
 		reply{status: 503, body: errBody(503, "UNAVAILABLE", "overloaded", "")},
 		reply{status: 200, body: okBody("hello")},
 	)
@@ -144,7 +146,7 @@ func TestR5_RetriesOn429And503ThenSucceeds(t *testing.T) {
 
 func TestR5_RetryAfterHonoured(t *testing.T) {
 	h := newHarness(t,
-		reply{status: 429, body: errBody(429, "RESOURCE_EXHAUSTED", "quota", ""), headers: map[string]string{"Retry-After": "7"}},
+		reply{status: 503, body: errBody(503, "UNAVAILABLE", "overloaded", ""), headers: map[string]string{"Retry-After": "7"}},
 		reply{status: 200, body: okBody("ok")},
 	)
 	if _, err := h.client.Generate(context.Background(), textRequest()); err != nil {
@@ -155,14 +157,14 @@ func TestR5_RetryAfterHonoured(t *testing.T) {
 	}
 }
 
-func TestR5_GivesUpOnPersistent429(t *testing.T) {
+func TestR5_GivesUpOnPersistent503(t *testing.T) {
 	var replies []reply
 	for range 10 {
-		replies = append(replies, reply{status: 429, body: errBody(429, "RESOURCE_EXHAUSTED", "quota", "")})
+		replies = append(replies, reply{status: 503, body: errBody(503, "UNAVAILABLE", "overloaded", "")})
 	}
 	h := newHarness(t, replies...)
 	_, err := h.client.Generate(context.Background(), textRequest())
-	if apperr.CodeOf(err) != apperr.CodeAIRateLimited {
+	if apperr.CodeOf(err) != apperr.CodeAIUnavailable {
 		t.Fatalf("code = %q (err %v)", apperr.CodeOf(err), err)
 	}
 	if n := len(h.tr.requests); n != gemini.MaxAttempts {
@@ -208,7 +210,7 @@ func TestR5_OtherErrorsMapped(t *testing.T) {
 	}{
 		// R63 (V3) gives an unexplained 400 its own code; V2 used CodeInternal.
 		{"bad request", reply{status: 400, body: errBody(400, "INVALID_ARGUMENT", "bad", "")}, apperr.CodeAIRequestRejected},
-		{"model not found", reply{status: 404, body: errBody(404, "NOT_FOUND", "no model", "")}, apperr.CodeInvalid},
+		{"model not found", reply{status: 404, body: errBody(404, "NOT_FOUND", "no model", "")}, apperr.CodeAIModelGone},
 		{"blocked prompt", reply{status: 200, body: `{"promptFeedback": {"blockReason": "SAFETY"}}`}, apperr.CodeAIInvalidOutput},
 		{"truncated", reply{status: 200, body: strings.Replace(okBody("{\"a\""), "STOP", "MAX_TOKENS", 1)}, apperr.CodeAIInvalidOutput},
 		{"no candidates", reply{status: 200, body: `{"candidates": []}`}, apperr.CodeAIInvalidOutput},

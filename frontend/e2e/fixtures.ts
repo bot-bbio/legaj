@@ -107,5 +107,6 @@ export function baseData(rows = 60): FakeData {
     bank: [],
     due: [],
     rounds: { upcoming: [], past: [] },
+    modelNotice: [],
   };
 }

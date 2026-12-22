@@ -66,20 +66,17 @@ func (c *Client) ListModels(ctx context.Context) ([]ai.ModelInfo, error) {
 		pageURL := strings.TrimSuffix(baseURL, "/") + "?" + q.Encode()
 		// Retried once on a 5xx, 408 or dropped connection, so one blip
 		// doesn't send the app to its fallback list (gate V3-1 CR8). A 429
-		// isn't retried: its wait can be a minute, and the caller has a list.
+		// isn't retried (send never retries one): its wait can be a minute,
+		// and the caller has a list.
 		res, err := c.retrying(ctx, "(model list)", ListAttempts, func() (result, error) {
 			hreq, err := http.NewRequestWithContext(ctx, http.MethodGet, pageURL, nil)
 			if err != nil {
 				return result{}, apperr.Wrap(err, apperr.CodeInternal, apperr.GenericMessage)
 			}
-			res, err := c.send(ctx, hreq, key)
-			if res.status == http.StatusTooManyRequests {
-				res.retryable = false
-			}
-			return res, err
+			return c.send(ctx, hreq, key)
 		})
 		if err != nil {
-			if res.status == http.StatusNotFound && apperr.CodeOf(err) == apperr.CodeInvalid {
+			if res.status == http.StatusNotFound && apperr.CodeOf(err) == apperr.CodeAIModelGone {
 				// send's 404 message is about a selected model; none was. A
 				// 404 that send read as a bad key keeps the key message.
 				return nil, apperr.Wrap(err, apperr.CodeAIUnavailable, "Gemini's list of models isn't available right now. Try again later.")

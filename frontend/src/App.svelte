@@ -1,5 +1,6 @@
 <script lang="ts">
   import ClipperBanner from './components/ClipperBanner.svelte';
+  import ModelNoticeBanner from './components/ModelNoticeBanner.svelte';
   import Nav from './components/Nav.svelte';
   import SetupChecklist from './components/SetupChecklist.svelte';
   import StartupGate from './components/StartupGate.svelte';
@@ -39,6 +40,7 @@
       <main>
         <UpdateBanner />
         <ClipperBanner />
+        <ModelNoticeBanner />
         <SetupChecklist />
         {#if $route === 'profile'}
           <Profile />

@@ -95,7 +95,10 @@ type Services struct {
 	Settings *settings.Service
 	// Models keeps the models the key can use and the order to try them
 	// in (R67); every AI call takes its model from here.
-	Models     *catalog.Catalog
+	Models *catalog.Catalog
+	// AI is the fallback chain over Core.AI that every feature calls: a
+	// model out of quota hands the request to the next one (R68).
+	AI         *ai.Chain
 	Profile    *profile.Service
 	Resume     *resume.Service
 	Onboarding *onboarding.Service
@@ -275,10 +278,15 @@ func (c *Core) open(ctx context.Context) (store.Startup, error) {
 	lister, _ := c.AI.(ai.ModelLister) // nil when the provider can't list
 	svc.Models = catalog.New(catalog.Config{
 		Meta: db, Lister: lister, Seed: gemini.SeedModels(), Default: gemini.DefaultModel,
-		Valid: gemini.Eligible, Pinned: svc.settingsModel, Now: c.Now, Log: c.Log,
+		Valid: gemini.Eligible, SafeID: gemini.ValidModel, Pinned: svc.settingsModel, Now: c.Now, Log: c.Log,
+	})
+	refreshNow := make(chan struct{}, 1) // a gone model asks for a new listing at once
+	svc.AI = ai.NewChain(ai.ChainConfig{
+		Provider: c.AI, Order: svc.Models.Order, Now: c.Now, Log: c.Log,
+		Gone: func(ctx context.Context, model string) { c.modelGone(ctx, svc, model, refreshNow) },
 	})
 	svc.Resume = resume.NewService(resume.Config{
-		DB: db, Bus: c.Bus, Dir: c.Dir, AI: c.AI, Now: c.Now,
+		DB: db, Bus: c.Bus, Dir: c.Dir, AI: svc.AI, Now: c.Now,
 		Model: svc.model,
 	})
 	tester := c.opts.KeyTester
@@ -298,21 +306,21 @@ func (c *Core) open(ctx context.Context) (store.Startup, error) {
 		return err
 	})
 	svc.Letters = letters.NewService(letters.Config{
-		DB: db, Bus: c.Bus, AI: c.AI, Profile: svc.Profile, Model: svc.model, Now: c.Now,
+		DB: db, Bus: c.Bus, AI: svc.AI, Profile: svc.Profile, Model: svc.model, Now: c.Now,
 		Documents: svc.Documents, SkipReview: svc.skipReview,
 	})
 	svc.Jobs = jobs.New(jobs.Config{Bus: c.Bus, Work: svc.Letters.Generate})
 	svc.Answers = answers.NewService(answers.Config{
-		DB: db, Bus: c.Bus, AI: c.AI, Profile: svc.Profile, Machine: svc.Stages, Model: svc.model, Now: c.Now,
+		DB: db, Bus: c.Bus, AI: svc.AI, Profile: svc.Profile, Machine: svc.Stages, Model: svc.model, Now: c.Now,
 	})
 	svc.Followups = followups.NewService(followups.Config{
 		DB: db, Bus: c.Bus, Now: c.Now, Days: svc.followUpDays, Profile: svc.Profile,
 	})
 	svc.Interviews = interviews.NewService(interviews.Config{
-		DB: db, Bus: c.Bus, Machine: svc.Stages, Now: c.Now, AI: c.AI, Profile: svc.Profile, Model: svc.model,
+		DB: db, Bus: c.Bus, Machine: svc.Stages, Now: c.Now, AI: svc.AI, Profile: svc.Profile, Model: svc.model,
 	})
 	svc.Clip = clip.New(clip.Config{
-		Pipeline: svc.Pipeline, AI: c.AI, Profile: svc.Profile, Model: svc.model, Log: c.Log,
+		Pipeline: svc.Pipeline, AI: svc.AI, Profile: svc.Profile, Model: svc.model, Log: c.Log,
 		HasKey: func() bool {
 			key, err := c.Secrets.Status()
 			return err == nil && key.Saved
@@ -355,7 +363,7 @@ func (c *Core) open(ctx context.Context) (store.Startup, error) {
 	c.loopDone.Add(2)
 	c.mu.Unlock()
 	c.startBackupLoop(db, stop)
-	c.startModelRefresh(svc.Models, stop)
+	c.startModelRefresh(svc.Models, stop, refreshNow)
 	c.Log.Info("database ready")
 	return st, nil
 }
@@ -434,10 +442,25 @@ func (c *Core) startBackupLoop(db *store.DB, stop <-chan struct{}) {
 // is tried again on the next tick.
 const modelRefreshEvery = time.Hour
 
+// modelGone handles a model the provider no longer offers (R68): it leaves
+// the list, the user is told (a settings change brings up the notice), and
+// the list is fetched again now rather than at the next hourly tick.
+func (c *Core) modelGone(ctx context.Context, svc *Services, model string, refresh chan<- struct{}) {
+	// The drop must stick even if the request that found it is cancelled.
+	if err := svc.Models.Forget(context.WithoutCancel(ctx), model); err != nil {
+		c.Log.Warn("dropping a model that went away failed", "err", err)
+	}
+	c.Bus.Emit(events.Change(events.EntitySettings))
+	select {
+	case refresh <- struct{}{}:
+	default: // a listing is already due
+	}
+}
+
 // startModelRefresh keeps the model list fresh (R67) without delaying
 // startup: the listing runs in the background, and Close cancels one that
-// is in flight.
-func (c *Core) startModelRefresh(models *catalog.Catalog, stop <-chan struct{}) {
+// is in flight. refresh asks for a listing now.
+func (c *Core) startModelRefresh(models *catalog.Catalog, stop <-chan struct{}, refresh <-chan struct{}) {
 	go func() {
 		defer c.loopDone.Done() // Add(2) happened under c.mu in open
 		ctx, cancel := context.WithCancel(context.Background())
@@ -461,6 +484,7 @@ func (c *Core) startModelRefresh(models *catalog.Catalog, stop <-chan struct{}) 
 			case <-stop:
 				return
 			case <-t.C:
+			case <-refresh:
 			}
 		}
 	}()

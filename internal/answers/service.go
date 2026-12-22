@@ -189,7 +189,7 @@ func (s *Service) Generate(ctx context.Context, appID int64, question string) (A
 			reason = why
 			continue
 		}
-		return s.saveDraft(ctx, appID, question, options)
+		return s.saveDraft(ctx, appID, question, options, resp.Model)
 	}
 	return Answer{}, apperr.Wrap(errors.New("answers rejected twice: "+reason), apperr.CodeAIInvalidOutput,
 		"Gemini's answers didn't pass LeGaJ's checks twice. Try again.")
@@ -226,8 +226,9 @@ func (s *Service) changed(appID int64) events.Changed {
 	return events.Change(events.EntityAnswer, appID)
 }
 
-// saveDraft stores the options, replacing a draft for the same question.
-func (s *Service) saveDraft(ctx context.Context, appID int64, question string, options []string) (Answer, error) {
+// saveDraft stores the options, written by model (R68), replacing a draft
+// for the same question.
+func (s *Service) saveDraft(ctx context.Context, appID int64, question string, options []string, model string) (Answer, error) {
 	opts, err := json.Marshal(options)
 	if err != nil {
 		return Answer{}, apperr.Wrap(err, apperr.CodeInternal, apperr.GenericMessage)
@@ -261,11 +262,11 @@ func (s *Service) saveDraft(ctx context.Context, appID int64, question string, o
 			return writeErr(err)
 		}
 		if id != 0 {
-			_, err := tx.ExecContext(ctx, `UPDATE answers SET options = ?, updated_at = ? WHERE id = ?`, string(opts), now, id)
+			_, err := tx.ExecContext(ctx, `UPDATE answers SET options = ?, model = ?, updated_at = ? WHERE id = ?`, string(opts), model, now, id)
 			return writeErrOrNil(err)
 		}
-		res, err := tx.ExecContext(ctx, `INSERT INTO answers (application_id, question, options, status, created_at, updated_at)
-			VALUES (?, ?, ?, 'draft', ?, ?)`, appID, question, string(opts), now, now)
+		res, err := tx.ExecContext(ctx, `INSERT INTO answers (application_id, question, options, status, created_at, updated_at, model)
+			VALUES (?, ?, ?, 'draft', ?, ?, ?)`, appID, question, string(opts), now, now, model)
 		if err != nil {
 			return writeErr(err)
 		}

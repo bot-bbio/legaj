@@ -103,9 +103,10 @@ func (s *Service) Draft(ctx context.Context, appID int64) (Draft, error) {
 		return Draft{}, err
 	}
 	var a answer
+	var model string
 	reason := ""
 	for attempt := 1; attempt <= 2; attempt++ {
-		a, reason, err = s.attempt(ctx, app, p, style, rule, reason)
+		a, model, reason, err = s.attempt(ctx, app, p, style, rule, reason)
 		if err != nil {
 			return Draft{}, err
 		}
@@ -121,7 +122,7 @@ func (s *Service) Draft(ctx context.Context, appID int64) (Draft, error) {
 		Style: style.ID, Salutation: a.Salutation, Opening: a.Opening, WhyOptions: a.WhyOptions,
 		Body: a.Body, Closing: a.Closing, SignOff: a.SignOff,
 	}
-	rev, err := s.saveDraft(ctx, appID, d)
+	rev, err := s.saveDraft(ctx, appID, d, model)
 	if err != nil {
 		return Draft{}, err
 	}
@@ -129,12 +130,13 @@ func (s *Service) Draft(ctx context.Context, appID int64) (Draft, error) {
 	return d, nil
 }
 
-// attempt makes one AI call. A schema failure or a failed check comes back
-// as a reason to retry; any other error is returned as is.
-func (s *Service) attempt(ctx context.Context, app store.Application, p profile.Profile, style Style, rule CompanyRule, retryReason string) (answer, string, error) {
+// attempt makes one AI call and returns the letter with the model that
+// wrote it (R68). A schema failure or a failed check comes back as a reason
+// to retry; any other error is returned as is.
+func (s *Service) attempt(ctx context.Context, app store.Application, p profile.Profile, style Style, rule CompanyRule, retryReason string) (a answer, model, reason string, err error) {
 	prompt, err := userPrompt(app, p, style, retryReason)
 	if err != nil {
-		return answer{}, "", apperr.Wrap(err, apperr.CodeInternal, apperr.GenericMessage)
+		return answer{}, "", "", apperr.Wrap(err, apperr.CodeInternal, apperr.GenericMessage)
 	}
 	temp := 0.9 // variety between letters (C20); grounding comes from the prompt
 	resp, err := s.cfg.AI.Generate(ctx, ai.Request{
@@ -142,20 +144,21 @@ func (s *Service) attempt(ctx context.Context, app store.Application, p profile.
 		Temperature: &temp, Schema: []byte(outputSchema),
 	})
 	if apperr.CodeOf(err) == apperr.CodeAIInvalidOutput {
-		return answer{}, "it didn't match the required JSON shape (for example, exactly three why paragraphs).", nil
+		return answer{}, "", "it didn't match the required JSON shape (for example, exactly three why paragraphs).", nil
 	}
 	if err != nil {
-		return answer{}, "", err
+		return answer{}, "", "", err
 	}
-	a, err := decodeAnswer(resp.Text)
+	a, err = decodeAnswer(resp.Text)
 	if err != nil {
-		return answer{}, "it wasn't the expected JSON.", nil
+		return answer{}, "", "it wasn't the expected JSON.", nil
 	}
-	return a, check(a, app.Company, rule), nil
+	return a, resp.Model, check(a, app.Company, rule), nil
 }
 
-// saveDraft stores d as the application's only current draft.
-func (s *Service) saveDraft(ctx context.Context, appID int64, d Draft) (int64, error) {
+// saveDraft stores d, written by model, as the application's only current
+// draft.
+func (s *Service) saveDraft(ctx context.Context, appID int64, d Draft, model string) (int64, error) {
 	rev, err := newRev()
 	if err != nil {
 		return 0, apperr.Wrap(err, apperr.CodeInternal, apperr.GenericMessage)
@@ -177,8 +180,8 @@ func (s *Service) saveDraft(ctx context.Context, appID int64, d Draft) (int64, e
 		if _, err := tx.ExecContext(ctx, `DELETE FROM documents WHERE application_id = ? AND kind = 'letter' AND status = 'draft'`, appID); err != nil {
 			return apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't save the draft.")
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO documents (application_id, kind, status, body, created_at, updated_at)
-			VALUES (?, 'letter', 'draft', ?, ?, ?)`, appID, string(body), now, now)
+		_, err := tx.ExecContext(ctx, `INSERT INTO documents (application_id, kind, status, body, created_at, updated_at, model)
+			VALUES (?, 'letter', 'draft', ?, ?, ?, ?)`, appID, string(body), now, now, model)
 		if err != nil {
 			return apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't save the draft.")
 		}

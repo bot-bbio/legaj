@@ -96,6 +96,11 @@ func infos(ids ...string) []ai.ModelInfo {
 	return out
 }
 
+// wellFormed stands in for gemini.ValidModel: any safe model ID.
+func wellFormed(id string) bool {
+	return id != "" && len(id) <= 64 && strings.Trim(id, "abcdefghijklmnopqrstuvwxyz0123456789.-") == ""
+}
+
 // eligible stands in for gemini.Eligible: stable Flash and Flash-Lite IDs.
 func eligible(id string) bool {
 	rest, ok := strings.CutPrefix(id, "gemini-")
@@ -125,6 +130,7 @@ func (h *harness) catalog() *catalog.Catalog {
 		Seed:    []string{seedID},
 		Default: seedID,
 		Valid:   eligible,
+		SafeID:  wellFormed,
 		Pinned:  func(context.Context) string { return h.pinned },
 		Now:     func() time.Time { return h.now },
 	})
@@ -495,4 +501,83 @@ func TestR67_ConcurrentOrderAndRefresh(t *testing.T) {
 		go func() { defer wg.Done(); _ = c.Order(ctx) }()
 	}
 	wg.Wait()
+}
+
+// TestR68_ForgetDropsAModelAndListsAgain: a model the provider no longer
+// offers leaves the list, on disk too, and the list is due again at once.
+func TestR68_ForgetDropsAModelAndListsAgain(t *testing.T) {
+	h := newHarness()
+	h.lister.set(infos(newLite, newFlash), nil)
+	c := h.catalog()
+	if err := c.RefreshIfStale(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Forget(ctx, newLite); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Order(ctx); !slices.Equal(got, []string{newFlash}) {
+		t.Fatalf("Order = %v, want the model gone", got)
+	}
+	if got := h.catalog().Order(ctx); !slices.Equal(got, []string{newFlash}) {
+		t.Fatalf("Order after a restart = %v, want the model still gone", got)
+	}
+	h.now = t0.Add(time.Hour) // well within 24 h
+	h.lister.set(infos(newFlash), nil)
+	if err := c.RefreshIfStale(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := h.lister.count(); n != 2 {
+		t.Fatalf("%d listings, want a new one after a model went away", n)
+	}
+}
+
+// TestR68_GoneModelsAreNoticedUntilDismissed: each dropped model is kept for
+// the user to be told once, across restarts, until they dismiss it.
+func TestR68_GoneModelsAreNoticedUntilDismissed(t *testing.T) {
+	h := newHarness()
+	h.lister.set(infos(newLite, oldLite, newFlash), nil)
+	c := h.catalog()
+	if err := c.RefreshIfStale(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Gone(ctx); len(got) != 0 {
+		t.Fatalf("Gone = %v before anything went", got)
+	}
+	for _, id := range []string{newLite, oldLite, newLite} {
+		if err := c.Forget(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := h.catalog().Gone(ctx); !slices.Equal(got, []string{newLite, oldLite}) {
+		t.Fatalf("Gone after a restart = %v, want each model once", got)
+	}
+	if err := c.DismissGone(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.catalog().Gone(ctx); len(got) != 0 {
+		t.Fatalf("Gone after dismissing = %v", got)
+	}
+}
+
+// TestR68_ForgetChecksTheID: the notice is shown in the UI, so only a
+// well-formed model ID is stored for it. That's wider than eligible: the
+// Settings model may be any valid ID (D64), and it can go away too.
+func TestR68_ForgetChecksTheID(t *testing.T) {
+	h := newHarness()
+	h.pinned = "gemini-2.5-pro"
+	c := h.catalog()
+	if err := c.Forget(ctx, "<script>"); err == nil {
+		t.Fatal("a malformed ID was accepted")
+	}
+	if err := c.Forget(ctx, "gemini-2.5-pro"); err != nil {
+		t.Fatalf("the Settings model: %v", err)
+	}
+	if got := c.Gone(ctx); !slices.Equal(got, []string{"gemini-2.5-pro"}) {
+		t.Fatalf("Gone = %v, want the Settings model only", got)
+	}
+	// Read back from disk, the notice is checked again.
+	h.meta.vals[catalog.GoneKey] = `["gemini-2.5-pro", "\u202eevil", 7]`
+	if got := h.catalog().Gone(ctx); !slices.Equal(got, []string{"gemini-2.5-pro"}) {
+		t.Fatalf("Gone from a tampered cache = %v", got)
+	}
 }

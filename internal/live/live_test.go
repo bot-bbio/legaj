@@ -129,3 +129,34 @@ func TestLive_StructuredOutputFieldsAccepted(t *testing.T) {
 	}
 	t.Logf("model %s answered with schema-valid JSON", resp.Model)
 }
+
+// TestLive_ForcedFallback (R68): a model Gemini doesn't offer is answered
+// with a 404, which drops it (once) and moves the same request on to the
+// next model, the live one. If Gemini answers a missing model with anything
+// else (a 400, say), the chain stops there and this test shows it.
+func TestLive_ForcedFallback(t *testing.T) {
+	const missing = "gemini-0.0-flash" // well formed, never released
+	var gone []string
+	chain := ai.NewChain(ai.ChainConfig{
+		Provider: liveClient(t),
+		Order:    func(context.Context) []string { return []string{missing, liveModel()} },
+		Gone:     func(_ context.Context, model string) { gone = append(gone, model) },
+		Now:      time.Now,
+	})
+	temp := 0.0
+	resp, err := chain.Generate(liveCtx(t), ai.Request{
+		System:      "Answer with one word.",
+		Parts:       []ai.Part{ai.Text(`Say "ready".`)},
+		Temperature: &temp,
+	})
+	if err != nil {
+		explain(t, "falling back from a model Gemini doesn't offer", err)
+	}
+	if resp.Model != liveModel() {
+		t.Fatalf("answered by %q, want the next model %q", resp.Model, liveModel())
+	}
+	if len(gone) != 1 || gone[0] != missing {
+		t.Fatalf("models dropped = %q, want just %q", gone, missing)
+	}
+	t.Logf("%s was dropped and %s answered", missing, resp.Model)
+}

@@ -2,13 +2,16 @@ package core_test
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/bot-bbio/legaj/internal/ai"
 	"github.com/bot-bbio/legaj/internal/ai/aitest"
+	"github.com/bot-bbio/legaj/internal/apperr"
 	"github.com/bot-bbio/legaj/internal/core"
+	"github.com/bot-bbio/legaj/internal/events"
 	"github.com/bot-bbio/legaj/internal/testenv"
 )
 
@@ -16,10 +19,13 @@ import (
 // listing never answers until it's cancelled.
 type listingAI struct {
 	aitest.Fake
-	models  []ai.ModelInfo
 	block   bool
 	started chan struct{}
 	once    sync.Once
+
+	mu       sync.Mutex
+	models   []ai.ModelInfo
+	listings int
 }
 
 func (l *listingAI) ListModels(ctx context.Context) ([]ai.ModelInfo, error) {
@@ -28,7 +34,75 @@ func (l *listingAI) ListModels(ctx context.Context) ([]ai.ModelInfo, error) {
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
-	return l.models, nil
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.listings++
+	return slices.Clone(l.models), nil
+}
+
+func (l *listingAI) setModels(models ...ai.ModelInfo) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.models = models
+}
+
+func (l *listingAI) count() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.listings
+}
+
+// waitFor polls cond for up to 10 s; the listing runs in the background.
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// bootListing boots LeGaJ over fake, once the background listing has
+// reached the catalog.
+func bootListing(t *testing.T, fake *listingAI, rec *events.Recorder) *core.Services {
+	t.Helper()
+	first := fake.models[0].ID // read before the background listing starts
+	o := opts(testenv.Isolate(t), time.Now())
+	o.AI = fake
+	if rec != nil {
+		o.Emitter = rec
+	}
+	c, _, err := core.Boot(ctx, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	svc, err := c.Ready()
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the listing", func() bool { return svc.Models.Order(ctx)[0] == first })
+	return svc
+}
+
+// parseAny runs one resume read: it's the simplest AI call to start.
+func parseAny(t *testing.T, svc *core.Services) {
+	t.Helper()
+	file, err := svc.Resume.Store(ctx, "cv.pdf", []byte("%PDF-1.7 x\n%%EOF\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = svc.Resume.Parse(ctx, file.ID) // the requests matter, not the reply
+}
+
+func models(reqs []ai.Request) []string {
+	var out []string
+	for _, r := range reqs {
+		out = append(out, r.Model)
+	}
+	return out
 }
 
 // TestR67_StartupNeverWaitsForTheModelList: the listing runs in the
@@ -133,5 +207,61 @@ func TestR67_SettingsModelIsTheFirstChoice(t *testing.T) {
 	}
 	if got := svc.Models.Order(ctx); got[0] != chosen {
 		t.Fatalf("Order = %v, want the Settings model first", got)
+	}
+}
+
+// TestR68_ServicesGoThroughTheChain: a model out of quota hands the request
+// to the next one at once, for every AI feature (resume read shown here).
+func TestR68_ServicesGoThroughTheChain(t *testing.T) {
+	const first, second = "gemini-9.9-flash-lite", "gemini-9.9-flash" // test data
+	fake := &listingAI{models: []ai.ModelInfo{{ID: first}, {ID: second}}, started: make(chan struct{})}
+	fake.Respond = func(req ai.Request) (string, error) {
+		if req.Model == first {
+			return "", apperr.New(apperr.CodeAIRateLimited, "quota")
+		}
+		return `{}`, nil
+	}
+	svc := bootListing(t, fake, nil)
+	parseAny(t, svc)
+	if got := models(fake.Requests()); !slices.Equal(got, []string{first, second}) {
+		t.Fatalf("requests went to %v, want %s then %s", got, first, second)
+	}
+}
+
+// TestR68_GoneModelIsDroppedAndTheUserTold: a model that answers 404 leaves
+// the list, the list is fetched again at once (not in an hour), and the
+// user is told through a settings change and the notice.
+func TestR68_GoneModelIsDroppedAndTheUserTold(t *testing.T) {
+	const gone, kept = "gemini-9.9-flash-lite", "gemini-9.9-flash" // test data
+	fake := &listingAI{models: []ai.ModelInfo{{ID: gone}, {ID: kept}}, started: make(chan struct{})}
+	fake.Respond = func(req ai.Request) (string, error) {
+		if req.Model == gone {
+			return "", apperr.New(apperr.CodeAIModelGone, "gone")
+		}
+		return `{}`, nil
+	}
+	rec := &events.Recorder{}
+	svc := bootListing(t, fake, rec)
+	fake.setModels(ai.ModelInfo{ID: kept}) // what Google lists once the model is retired
+	before := len(rec.Events())
+	parseAny(t, svc)
+	if got := models(fake.Requests()); !slices.Equal(got, []string{gone, kept}) {
+		t.Fatalf("requests went to %v", got)
+	}
+	if got := svc.Models.Order(ctx); slices.Contains(got, gone) {
+		t.Fatalf("Order = %v still has the gone model", got)
+	}
+	if got := svc.Models.Gone(ctx); !slices.Equal(got, []string{gone}) {
+		t.Fatalf("Gone = %v, want the notice", got)
+	}
+	waitFor(t, "a new listing", func() bool { return fake.count() >= 2 })
+	settingsChanged := false
+	for _, e := range rec.Events()[before:] {
+		if ch, ok := e.Payload.(events.Changed); ok && ch.Entity == events.EntitySettings {
+			settingsChanged = true
+		}
+	}
+	if !settingsChanged {
+		t.Fatal("no settings change was announced")
 	}
 }

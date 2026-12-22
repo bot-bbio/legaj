@@ -98,7 +98,7 @@ func TestR63_ErrorMessagesInOrder(t *testing.T) {
 		{"403", reply{status: 403, body: errBody(403, "PERMISSION_DENIED", "x", "")}, apperr.CodeAIKeyRejected, keyMsg},
 		{"400 region", reply{status: 400, body: errBody(400, "FAILED_PRECONDITION", "User location is not supported for the API use.", "")}, apperr.CodeAIBilling, billingMsg},
 		{"400 other", reply{status: 400, body: errBody(400, "INVALID_ARGUMENT", "The specified schema produces a constraint that has too many states for serving.", "")}, apperr.CodeAIRequestRejected, rejectedMsg},
-		{"404", reply{status: 404, body: errBody(404, "NOT_FOUND", "models/x is not found", "")}, apperr.CodeInvalid, modelMsg},
+		{"404", reply{status: 404, body: errBody(404, "NOT_FOUND", "models/x is not found", "")}, apperr.CodeAIModelGone, modelMsg},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

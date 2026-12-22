@@ -112,8 +112,9 @@ func ValidModel(name string) bool {
 	return modelName.MatchString(name)
 }
 
-// Generate sends req, retrying 429, 5xx, 408 and network errors with
-// exponential backoff, up to MaxAttempts tries.
+// Generate sends req, retrying 5xx, 408 and network errors with exponential
+// backoff, up to MaxAttempts tries. A 429 is returned at once: the fallback
+// chain moves to the next model instead (R68).
 func (c *Client) Generate(ctx context.Context, req ai.Request) (ai.Response, error) {
 	model := req.Model
 	if model == "" {
@@ -231,13 +232,14 @@ func (c *Client) send(ctx context.Context, hreq *http.Request, key string) (resu
 	case resp.StatusCode == http.StatusUnauthorized, resp.StatusCode == http.StatusForbidden, gerr.keyInvalid():
 		return res, apperr.Wrap(cause, apperr.CodeAIKeyRejected, "Gemini rejected the key. Check it in Settings.")
 	case resp.StatusCode == http.StatusTooManyRequests:
-		res.retryable = true
+		// Not retried: the cause says which quota ran out, and the chain
+		// tries the next model rather than wait on this one (R68).
 		return res, apperr.Wrap(cause, apperr.CodeAIRateLimited, "Gemini's rate limit was reached. Wait a minute and try again.")
 	case resp.StatusCode >= 500, resp.StatusCode == http.StatusRequestTimeout:
 		res.retryable = true
 		return res, apperr.Wrap(cause, apperr.CodeAIUnavailable, "Gemini is busy or unavailable right now. Try again shortly.")
 	case resp.StatusCode == http.StatusNotFound:
-		return res, apperr.Wrap(cause, apperr.CodeInvalid, "The selected Gemini model isn't available. Pick another model in Settings.")
+		return res, apperr.Wrap(cause, apperr.CodeAIModelGone, "The selected Gemini model isn't available. Pick another model in Settings.")
 	case gerr.Status == "FAILED_PRECONDITION":
 		// Gemini's documented meaning: the free tier isn't offered in the
 		// user's country until billing is enabled.
@@ -260,8 +262,8 @@ func (c *Client) send(ctx context.Context, hreq *http.Request, key string) (resu
 }
 
 // APIError is a Gemini HTTP error reduced to what LeGaJ may log: the HTTP
-// status, Google's status enum and the reason enums from the error details
-// (R34, R63). Every rendering of it (Error, %#v, JSON, a copy of the struct)
+// status, Google's status enum, the reason enums and quota IDs from the
+// error details, and the retry delay (R34, R63, R68). Every rendering of it (Error, %#v, JSON, a copy of the struct)
 // holds only those. Gemini's own message can echo request content, such as
 // resume text or a job description, so it is kept apart and read only
 // through UnsafeMessage.
@@ -274,8 +276,17 @@ type APIError struct {
 	HTTPStatus int
 	Status     string   // e.g. INVALID_ARGUMENT
 	Reasons    []string // e.g. API_KEY_INVALID
+	// QuotaIDs name the quotas a 429 ran out of, from QuotaFailure, e.g.
+	// GenerateRequestsPerDayPerProjectPerModel-FreeTier.
+	QuotaIDs []string
+	// RetryDelay is Google's RetryInfo delay, 0 when it gave none.
+	RetryDelay time.Duration
 	message    *string
 }
+
+// quotaID matches Google's quota identifiers; anything else is dropped, so
+// a quota ID can't carry body text into the log.
+var quotaID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,100}$`)
 
 func newAPIError(httpStatus int, g googleError) *APIError {
 	msg := g.Message
@@ -283,6 +294,16 @@ func newAPIError(httpStatus int, g googleError) *APIError {
 	for _, d := range g.Details {
 		if enumValue.MatchString(d.Reason) {
 			e.Reasons = append(e.Reasons, d.Reason)
+		}
+		for _, v := range d.Violations {
+			if quotaID.MatchString(v.QuotaID) {
+				e.QuotaIDs = append(e.QuotaIDs, v.QuotaID)
+			}
+		}
+		if strings.HasSuffix(d.Type, "RetryInfo") {
+			if dur, err := time.ParseDuration(d.RetryDelay); err == nil && dur > 0 {
+				e.RetryDelay = dur
+			}
 		}
 	}
 	return e
@@ -293,7 +314,22 @@ func (e *APIError) Error() string {
 	if len(e.Reasons) > 0 {
 		s += " (" + strings.Join(e.Reasons, ", ") + ")"
 	}
+	if len(e.QuotaIDs) > 0 {
+		s += " [" + strings.Join(e.QuotaIDs, ", ") + "]"
+	}
 	return s
+}
+
+// Quota reports whether a daily quota ran out, read from the quota IDs
+// (Google names daily quotas "...PerDay..."), and the RetryInfo delay. The
+// message text is never read (R68). It makes the error an ai.QuotaReset.
+func (e *APIError) Quota() (daily bool, retryDelay time.Duration) {
+	for _, id := range e.QuotaIDs {
+		if strings.Contains(id, "PerDay") {
+			daily = true
+		}
+	}
+	return daily, e.RetryDelay
 }
 
 // GoString keeps %#v from printing the unexported message.
@@ -318,6 +354,9 @@ type googleError struct {
 		Type       string `json:"@type"`
 		Reason     string `json:"reason"`
 		RetryDelay string `json:"retryDelay"`
+		Violations []struct {
+			QuotaID string `json:"quotaId"`
+		} `json:"violations"`
 	} `json:"details"`
 }
 

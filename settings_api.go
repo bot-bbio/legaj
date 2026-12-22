@@ -75,3 +75,30 @@ func (s *SettingsAPI) RemoveAPIKey() error {
 	c.Bus.Emit(events.Change(events.EntitySettings))
 	return nil
 }
+
+// ModelNotice lists the models Gemini stopped offering that the user hasn't
+// been told about (R68), for the banner. Empty is an empty list, not null.
+func (s *SettingsAPI) ModelNotice() ([]string, error) {
+	_, svc, err := s.app.services()
+	if err != nil {
+		return []string{}, err
+	}
+	gone := svc.Models.Gone(s.app.ctx)
+	if gone == nil {
+		gone = []string{}
+	}
+	return gone, nil
+}
+
+// DismissModelNotice clears the notice once the user has read it.
+func (s *SettingsAPI) DismissModelNotice() error {
+	c, svc, err := s.app.services()
+	if err != nil {
+		return err
+	}
+	if err := svc.Models.DismissGone(s.app.ctx); err != nil {
+		return s.app.public("SettingsAPI.DismissModelNotice", err)
+	}
+	c.Bus.Emit(events.Change(events.EntitySettings))
+	return nil
+}

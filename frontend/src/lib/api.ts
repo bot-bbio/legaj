@@ -94,6 +94,9 @@ export const api = {
   saveSettings: (s: Settings): Promise<SettingsView> => SettingsAPI.SaveSettings(s),
   saveApiKey: (key: string): Promise<void> => SettingsAPI.SaveAPIKey(key),
   removeApiKey: (): Promise<void> => SettingsAPI.RemoveAPIKey(),
+  /** Models Gemini stopped offering that the user hasn't been told about (R68). */
+  modelNotice: (): Promise<string[]> => SettingsAPI.ModelNotice(),
+  dismissModelNotice: (): Promise<void> => SettingsAPI.DismissModelNotice(),
 
   getProfile: (): Promise<Profile> => ProfileAPI.GetProfile(),
   saveProfile: (p: Profile): Promise<Profile> => ProfileAPI.SaveProfile(profile.Profile.createFrom(p)),

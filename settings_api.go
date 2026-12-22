@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/bot-bbio/legaj/internal/ai"
 	"github.com/bot-bbio/legaj/internal/events"
 	"github.com/bot-bbio/legaj/internal/secrets"
 	"github.com/bot-bbio/legaj/internal/settings"
@@ -74,6 +75,28 @@ func (s *SettingsAPI) RemoveAPIKey() error {
 	c.Log.Info("api key removed")
 	c.Bus.Emit(events.Change(events.EntitySettings))
 	return nil
+}
+
+// ModelsView is Settings › Models (R67): the models the key can use, in
+// Automatic order, and the order LeGaJ tries them in now (its first is the
+// model in use).
+type ModelsView struct {
+	Models []ai.ModelInfo `json:"models"`
+	Order  []string       `json:"order"`
+}
+
+// Models returns Settings › Models. A list that's missing or stale is
+// listed again first, so a key saved since the last hourly check shows its
+// own models (R67); a failed listing keeps the last good list.
+func (s *SettingsAPI) Models() (ModelsView, error) {
+	c, svc, err := s.app.services()
+	if err != nil {
+		return ModelsView{}, err
+	}
+	if err := svc.Models.RefreshIfStale(s.app.ctx); err != nil {
+		c.Log.Info("model listing failed; keeping the last good list", "err", err)
+	}
+	return ModelsView{Models: svc.Models.Models(s.app.ctx), Order: svc.Models.Order(s.app.ctx)}, nil
 }
 
 // ModelNotice lists the models Gemini stopped offering that the user hasn't

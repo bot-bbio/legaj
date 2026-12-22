@@ -1,5 +1,7 @@
 <script lang="ts">
   import About from '../components/About.svelte';
+  import ModelsSetting from '../components/ModelsSetting.svelte';
+  import SaveFolderPicker from '../components/SaveFolderPicker.svelte';
   import { api, type Settings } from '../lib/api';
   import { errorMessage } from '../lib/errors';
   import { clipStore } from '../lib/stores/clip';
@@ -93,6 +95,22 @@
     }
   }
 
+  // Save folder › Show in Explorer (R80).
+  let folderBusy = $state(false);
+  let folderError = $state('');
+
+  async function showFolder(): Promise<void> {
+    folderBusy = true;
+    folderError = '';
+    try {
+      await api.showSaveFolder();
+    } catch (err) {
+      folderError = errorMessage(err);
+    } finally {
+      folderBusy = false;
+    }
+  }
+
   async function removeKey(): Promise<void> {
     confirmRemove = false;
     keyBusy = true;
@@ -146,6 +164,27 @@
   </section>
 
   <section>
+    <h2>Models</h2>
+    <!-- A new key may list other models: read them again (R67). -->
+    {#key key.masked}
+      <ModelsSetting
+        settings={$settingsStore.data.settings}
+        onsaved={(s) => {
+          if (draft) draft = { ...draft, models: s.models };
+        }}
+      />
+    {/key}
+  </section>
+
+  <section>
+    <h2>Save folder</h2>
+    <SaveFolderPicker confirmLabel="Move LeGaJ’s files here" />
+    <p class="muted hint">Changing it moves the letters and resume copies LeGaJ keeps; your own files stay where they are.</p>
+    <p><button type="button" class="secondary" disabled={folderBusy} onclick={showFolder}>Show in Explorer</button></p>
+    {#if folderError}<p class="error" role="alert">{folderError}</p>{/if}
+  </section>
+
+  <section>
     <h2>Browser clipper</h2>
     {#if showInstall}
       <Bookmarklet />
@@ -180,10 +219,6 @@
     <section>
       <h2>Preferences</h2>
       <form autocomplete="off" class="grid" onsubmit={saveSettings} oninput={() => ((dirty = true), (saved = false))}>
-        <label>
-          <span>Gemini model</span>
-          <input autocomplete="off" type="text" spellcheck="false" bind:value={draft.model} />
-        </label>
         <label>
           <span>Default materials for new applications</span>
           <select bind:value={draft.defaultMaterials} onchange={() => (dirty = true)}>
@@ -263,7 +298,6 @@
   .grow {
     flex: 1;
   }
-  input[type='text'],
   input[type='password'],
   input[type='number'],
   select {

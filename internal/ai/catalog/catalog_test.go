@@ -113,14 +113,14 @@ func eligible(id string) bool {
 }
 
 type harness struct {
-	meta   *memMeta
-	lister *fakeLister
-	now    time.Time
-	pinned string
+	meta    *memMeta
+	lister  *fakeLister
+	now     time.Time
+	choices []catalog.Choice
 }
 
 func newHarness() *harness {
-	return &harness{meta: &memMeta{}, lister: &fakeLister{}, now: t0, pinned: seedID}
+	return &harness{meta: &memMeta{}, lister: &fakeLister{}, now: t0}
 }
 
 func (h *harness) catalog() *catalog.Catalog {
@@ -128,10 +128,9 @@ func (h *harness) catalog() *catalog.Catalog {
 		Meta:    h.meta,
 		Lister:  h.lister,
 		Seed:    []string{seedID},
-		Default: seedID,
 		Valid:   eligible,
 		SafeID:  wellFormed,
-		Pinned:  func(context.Context) string { return h.pinned },
+		Choices: func(context.Context) []catalog.Choice { return h.choices },
 		Now:     func() time.Time { return h.now },
 	})
 }
@@ -365,23 +364,33 @@ func TestR67_CachedDisplayNamesAreCleaned(t *testing.T) {
 // the Automatic order follows. V2's field is free text, so a choice that's
 // valid but not listed, or not one the listing would keep, is still the
 // user's choice. D65: the shipped default counts as no choice.
-func TestR67_SettingsModelGoesFirst(t *testing.T) {
+func on(ids ...string) []catalog.Choice {
+	out := make([]catalog.Choice, len(ids))
+	for i, id := range ids {
+		out[i] = catalog.Choice{ID: id, On: true}
+	}
+	return out
+}
+
+func TestR67_CustomOrderWithToggles(t *testing.T) {
 	listed := []string{newLite, oldLite, newFlash, oldFlash}
 	cases := []struct {
-		name, pinned string
-		want         []string
+		name    string
+		choices []catalog.Choice
+		want    []string
 	}{
-		{"chosen and listed", oldFlash, []string{oldFlash, newLite, oldLite, newFlash}},
-		{"chosen, not listed", notListed, []string{notListed, newLite, oldLite, newFlash, oldFlash}},
-		{"chosen outside the eligible set", "gemini-2.5-pro", []string{"gemini-2.5-pro", newLite, oldLite, newFlash, oldFlash}},
-		{"the shipped default (D65)", seedID, listed},
-		{"empty", "", listed},
+		{"Automatic", nil, listed},
+		{"the user's order first, then models it doesn't name", on(oldFlash, newLite), []string{oldFlash, newLite, oldLite, newFlash}},
+		{"a model turned off is never tried", []catalog.Choice{{ID: newLite}}, []string{oldLite, newFlash, oldFlash}},
+		{"a chosen model no longer listed is skipped (D65)", on(notListed, oldFlash), []string{oldFlash, newLite, oldLite, newFlash}},
+		{"a model named twice counts once", on(oldFlash, oldFlash), []string{oldFlash, newLite, oldLite, newFlash}},
+		{"nothing left falls back to Automatic", []catalog.Choice{{ID: newLite}, {ID: oldLite}, {ID: newFlash}, {ID: oldFlash}}, listed},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness()
 			h.lister.set(infos(listed...), nil)
-			h.pinned = tc.pinned
+			h.choices = tc.choices
 			c := h.catalog()
 			if err := c.RefreshIfStale(ctx); err != nil {
 				t.Fatal(err)
@@ -393,18 +402,18 @@ func TestR67_SettingsModelGoesFirst(t *testing.T) {
 	}
 }
 
-// Before any listing, a choice goes in front of the seed; the default
-// is still no choice (D65), so the seed isn't listed twice.
-func TestR67_SettingsModelFirstBeforeAnyListing(t *testing.T) {
+// Before any listing the seed is the list: a choice outside it is skipped,
+// and the order is never empty.
+func TestR67_ChoicesBeforeAnyListing(t *testing.T) {
 	h := newHarness()
 	h.lister.set(nil, errors.New("offline"))
-	h.pinned = oldFlash
-	if got := h.catalog().Order(ctx); !slices.Equal(got, []string{oldFlash, seedID}) {
-		t.Fatalf("Order = %v, want the choice, then the seed", got)
-	}
-	h.pinned = seedID
+	h.choices = on(oldFlash)
 	if got := h.catalog().Order(ctx); !slices.Equal(got, []string{seedID}) {
-		t.Fatalf("Order = %v, want the seed once", got)
+		t.Fatalf("Order = %v, want the seed", got)
+	}
+	h.choices = []catalog.Choice{{ID: seedID}}
+	if got := h.catalog().Order(ctx); !slices.Equal(got, []string{seedID}) {
+		t.Fatalf("Order = %v, want the seed even when it's turned off", got)
 	}
 }
 
@@ -433,9 +442,9 @@ func TestR67_UnreadableCacheIsReadAgain(t *testing.T) {
 	meta := &flakyMeta{failGet: true}
 	meta.vals = map[string]string{catalog.MetaKey: `{"listedAt":"2026-12-21T09:00:00Z","models":[{"id":"gemini-3.5-flash-lite"}]}`}
 	c := catalog.New(catalog.Config{
-		Meta: meta, Seed: []string{seedID}, Default: seedID, Valid: eligible,
-		Pinned: func(context.Context) string { return "" },
-		Now:    func() time.Time { return t0.Add(time.Hour) },
+		Meta: meta, Seed: []string{seedID}, Valid: eligible,
+		Choices: func(context.Context) []catalog.Choice { return nil },
+		Now:     func() time.Time { return t0.Add(time.Hour) },
 	})
 	if got := c.Order(ctx); !slices.Equal(got, []string{seedID}) {
 		t.Fatalf("Order with an unreadable cache = %v, want the seed", got)
@@ -452,9 +461,9 @@ func TestR67_UnstoredListingIsTriedAgain(t *testing.T) {
 	meta := &flakyMeta{failSet: true}
 	lister := &fakeLister{models: infos(newLite)}
 	c := catalog.New(catalog.Config{
-		Meta: meta, Lister: lister, Seed: []string{seedID}, Default: seedID, Valid: eligible,
-		Pinned: func(context.Context) string { return "" },
-		Now:    func() time.Time { return t0 },
+		Meta: meta, Lister: lister, Seed: []string{seedID}, Valid: eligible,
+		Choices: func(context.Context) []catalog.Choice { return nil },
+		Now:     func() time.Time { return t0 },
 	})
 	if err := c.RefreshIfStale(ctx); err == nil {
 		t.Fatal("a listing that wasn't stored reported no error")
@@ -476,9 +485,9 @@ func TestR67_UnstoredListingIsTriedAgain(t *testing.T) {
 
 func TestR67_OrderIsNeverEmpty(t *testing.T) {
 	c := catalog.New(catalog.Config{
-		Meta: &memMeta{}, Seed: []string{seedID}, Default: seedID, Valid: eligible,
-		Pinned: func(context.Context) string { return "" },
-		Now:    func() time.Time { return t0 },
+		Meta: &memMeta{}, Seed: []string{seedID}, Valid: eligible,
+		Choices: func(context.Context) []catalog.Choice { return nil },
+		Now:     func() time.Time { return t0 },
 	})
 	if got := c.Order(ctx); len(got) == 0 || got[0] == "" {
 		t.Fatalf("Order = %v", got)
@@ -560,20 +569,19 @@ func TestR68_GoneModelsAreNoticedUntilDismissed(t *testing.T) {
 }
 
 // TestR68_ForgetChecksTheID: the notice is shown in the UI, so only a
-// well-formed model ID is stored for it. That's wider than eligible: the
-// Settings model may be any valid ID (D64), and it can go away too.
+// well-formed model ID is stored for it. That's wider than eligible: a
+// model that went away may be any well-formed ID.
 func TestR68_ForgetChecksTheID(t *testing.T) {
 	h := newHarness()
-	h.pinned = "gemini-2.5-pro"
 	c := h.catalog()
 	if err := c.Forget(ctx, "<script>"); err == nil {
 		t.Fatal("a malformed ID was accepted")
 	}
 	if err := c.Forget(ctx, "gemini-2.5-pro"); err != nil {
-		t.Fatalf("the Settings model: %v", err)
+		t.Fatalf("a well-formed ID that isn't eligible: %v", err)
 	}
 	if got := c.Gone(ctx); !slices.Equal(got, []string{"gemini-2.5-pro"}) {
-		t.Fatalf("Gone = %v, want the Settings model only", got)
+		t.Fatalf("Gone = %v, want gemini-2.5-pro only", got)
 	}
 	// Read back from disk, the notice is checked again.
 	h.meta.vals[catalog.GoneKey] = `["gemini-2.5-pro", "\u202eevil", 7]`

@@ -12,6 +12,7 @@ import (
 	"github.com/bot-bbio/legaj/internal/apperr"
 	"github.com/bot-bbio/legaj/internal/core"
 	"github.com/bot-bbio/legaj/internal/events"
+	"github.com/bot-bbio/legaj/internal/settings"
 	"github.com/bot-bbio/legaj/internal/testenv"
 )
 
@@ -183,12 +184,15 @@ func TestR67_AIRequestsUseTheCatalogsFirstModel(t *testing.T) {
 	}
 }
 
-// TestR67_SettingsModelIsTheFirstChoice: a model the user chose in V2's
-// Settings goes in front of the Automatic order (D64), through the real
-// Settings service.
-func TestR67_SettingsModelIsTheFirstChoice(t *testing.T) {
-	const chosen = "gemini-9.8-flash" // test data, not a real model
-	c, _, err := core.Boot(ctx, opts(testenv.Isolate(t), time.Now()))
+// TestR67_SettingsOrderIsTheChainsOrder: the user's model order, saved
+// through the real Settings service (R67, D65), is the order the AI
+// services try: the models turned on, in that order; one turned off never.
+func TestR67_SettingsOrderIsTheChainsOrder(t *testing.T) {
+	const lite, flash = "gemini-9.9-flash-lite", "gemini-9.9-flash" // test data, not real models
+	fake := &listingAI{models: []ai.ModelInfo{{ID: lite}, {ID: flash}}, started: make(chan struct{})}
+	o := opts(testenv.Isolate(t), time.Now())
+	o.AI = fake
+	c, _, err := core.Boot(ctx, o)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,16 +201,17 @@ func TestR67_SettingsModelIsTheFirstChoice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	waitFor(t, "the background listing", func() bool { return slices.Contains(svc.Models.Order(ctx), lite) })
 	st, err := svc.Settings.Get(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	st.Model = chosen
+	st.Models = []settings.ModelChoice{{ID: flash, On: true}, {ID: lite, On: false}}
 	if _, err := svc.Settings.Save(ctx, st); err != nil {
 		t.Fatal(err)
 	}
-	if got := svc.Models.Order(ctx); got[0] != chosen {
-		t.Fatalf("Order = %v, want the Settings model first", got)
+	if got := svc.Models.Order(ctx); !slices.Equal(got, []string{flash}) {
+		t.Fatalf("Order = %v, want %s alone (%s is turned off)", got, flash, lite)
 	}
 }
 

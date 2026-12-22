@@ -2,12 +2,12 @@ import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ClipStatus, Settings, SettingsView } from '../lib/api';
+import type { ClipStatus, ModelsView, SaveFolder, Settings, SettingsView } from '../lib/api';
 
 vi.mock('../lib/events', () => ({ onEntityChanged: () => () => {} }));
 
 const base: Settings = {
-  model: 'gemini-3.1-flash-lite',
+  models: [],
   skipReview: false,
   defaultMaterials: 'letter',
   followUpDays: 7,
@@ -30,6 +30,13 @@ const api = {
   ),
   copyText: vi.fn<(text: string) => Promise<void>>(),
   setWindowTheme: vi.fn<(a: string) => void>(),
+  models: vi.fn<() => Promise<ModelsView>>(() =>
+    Promise.resolve({ models: [{ id: 'gemini-3.5-flash-lite', displayName: 'Gemini 3.5 Flash-Lite' }], order: ['gemini-3.5-flash-lite'] }),
+  ),
+  saveFolder: vi.fn<() => Promise<SaveFolder>>(() =>
+    Promise.resolve({ path: 'C:\\Users\\ada\\Documents\\LeGaJ', chosen: true, synced: '' }),
+  ),
+  showSaveFolder: vi.fn<() => Promise<void>>(() => Promise.resolve()),
 };
 vi.mock('../lib/api', () => ({ api }));
 
@@ -186,5 +193,42 @@ describe('R76 appearance', () => {
     expect(days).toHaveValue(12);
     await userEvent.click(screen.getByRole('button', { name: /save settings/i }));
     expect(api.saveSettings).toHaveBeenLastCalledWith({ ...base, followUpDays: 12, appearance: 'dark' });
+  });
+});
+
+describe('R80 Settings sections', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.getSettings.mockResolvedValue(view(true));
+    api.saveSettings.mockImplementation((s) => Promise.resolve({ settings: s, key: { saved: true, masked: '••••WXYZ' } }));
+  });
+
+  it('has Models and Save folder, and the model is no longer typed in', async () => {
+    render(SettingsView_);
+    expect(await screen.findByRole('heading', { name: 'Models' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Save folder' })).toBeInTheDocument();
+    expect(await screen.findByText('LeGaJ uses Gemini 3.5 Flash-Lite now.')).toBeInTheDocument();
+    expect(await screen.findByText('C:\\Users\\ada\\Documents\\LeGaJ')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/gemini model/i)).not.toBeInTheDocument();
+  });
+
+  it('Show in Explorer opens the save folder', async () => {
+    render(SettingsView_);
+    await userEvent.click(await screen.findByRole('button', { name: 'Show in Explorer' }));
+    expect(api.showSaveFolder).toHaveBeenCalledTimes(1);
+  });
+
+  it('a model change saves at once without an unsaved preference, which keeps the new order when saved', async () => {
+    render(SettingsView_);
+    const days = await screen.findByLabelText(/follow up after/i);
+    await userEvent.clear(days);
+    await userEvent.type(days, '10');
+    await screen.findByText('LeGaJ uses Gemini 3.5 Flash-Lite now.');
+    await userEvent.click(screen.getByRole('radio', { name: 'My order' }));
+    const mine = [{ id: 'gemini-3.5-flash-lite', on: true }];
+    expect(api.saveSettings).toHaveBeenLastCalledWith({ ...base, models: mine });
+
+    await userEvent.click(screen.getByRole('button', { name: /save settings/i }));
+    expect(api.saveSettings).toHaveBeenLastCalledWith({ ...base, models: mine, followUpDays: 10 });
   });
 });

@@ -22,9 +22,12 @@ vi.mock('./lib/api', () => ({
       }),
     getSettings: () =>
       Promise.resolve({
-        settings: { model: 'm', skipReview: false, defaultMaterials: 'letter', followUpDays: 7, updateCheck: true, startWithWindows: false, appearance: 'dark' },
+        settings: { models: [], skipReview: false, defaultMaterials: 'letter', followUpDays: 7, updateCheck: true, startWithWindows: false, appearance: 'dark' },
         key: { saved: false, masked: '' },
       }),
+    // Settings' Models and Save folder sections read these (R80).
+    models: () => Promise.resolve({ models: [], order: [] }),
+    saveFolder: () => Promise.resolve({ path: 'C:\\Users\\ada\\Documents\\LeGaJ', chosen: true, synced: '' }),
   },
 }));
 

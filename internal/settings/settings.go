@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 
 	"github.com/bot-bbio/legaj/internal/ai/gemini"
@@ -48,10 +49,12 @@ func (a Appearance) Valid() bool {
 	return false
 }
 
-// Settings are the user's preferences. Keep it a comparable value type.
+// Settings are the user's preferences. Models holds a list, so compare two
+// values with Equal.
 type Settings struct {
-	// Model is the Gemini model ID (R5, D21).
-	Model string `json:"model"`
+	// Models is Settings › Models (R67): the user's own order, each model on
+	// or off. Empty is Automatic, the default (D65).
+	Models []ModelChoice `json:"models"`
 	// SkipReview makes bulk generation produce PDFs without review (R23).
 	SkipReview bool `json:"skipReview"`
 	// DefaultMaterials pre-fills each new application's materials choice (R26).
@@ -68,10 +71,23 @@ type Settings struct {
 	Appearance Appearance `json:"appearance"`
 }
 
+// ModelChoice is one model in Settings › Models' own order (R67).
+type ModelChoice struct {
+	ID string `json:"id"`
+	On bool   `json:"on"`
+}
+
+// Equal reports whether two settings values are the same.
+func (s Settings) Equal(o Settings) bool {
+	return slices.Equal(s.Models, o.Models) && s.SkipReview == o.SkipReview &&
+		s.DefaultMaterials == o.DefaultMaterials && s.FollowUpDays == o.FollowUpDays &&
+		s.UpdateCheck == o.UpdateCheck && s.StartWithWindows == o.StartWithWindows && s.Appearance == o.Appearance
+}
+
 // Defaults are the settings before the user changes anything.
 func Defaults() Settings {
 	return Settings{
-		Model:            gemini.DefaultModel,
+		Models:           []ModelChoice{},
 		SkipReview:       false,
 		DefaultMaterials: MaterialsLetter,
 		FollowUpDays:     7,
@@ -87,11 +103,29 @@ const (
 	maxFollowUpDays = 60
 )
 
+// maxModels bounds Settings › Models, as the model list itself is bounded.
+const maxModels = 50
+
+// validModels: each an eligible model ID (R67), each once.
+func validModels(ms []ModelChoice) bool {
+	if len(ms) > maxModels {
+		return false
+	}
+	seen := make(map[string]bool, len(ms))
+	for _, m := range ms {
+		if !gemini.Eligible(m.ID) || seen[m.ID] {
+			return false
+		}
+		seen[m.ID] = true
+	}
+	return true
+}
+
 // Validate checks a settings value before it's saved.
 func Validate(s Settings) error {
 	switch {
-	case !gemini.ValidModel(s.Model):
-		return apperr.New(apperr.CodeInvalid, "Enter a Gemini model ID such as "+gemini.DefaultModel+".")
+	case !validModels(s.Models):
+		return apperr.New(apperr.CodeInvalid, "Choose models from the list, each once.")
 	case !s.DefaultMaterials.Valid():
 		return apperr.New(apperr.CodeInvalid, "Choose letter, answers, or both as the default materials.")
 	case !s.Appearance.Valid():
@@ -152,6 +186,9 @@ func (s *Service) Get(ctx context.Context) (Settings, error) {
 	}
 	if err := json.Unmarshal(merged, &out); err != nil {
 		return Settings{}, readErr(err)
+	}
+	if out.Models == nil {
+		out.Models = []ModelChoice{} // a stored null: Automatic
 	}
 	return out, nil
 }

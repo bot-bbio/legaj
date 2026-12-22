@@ -74,13 +74,14 @@ func TestR37_DefaultsBeforeAnythingIsSaved(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := settings.Defaults()
-	if got != want {
+	if !got.Equal(want) {
 		t.Fatalf("Get = %+v, want defaults %+v", got, want)
 	}
 	if want.StartWithWindows {
 		t.Fatal("Start with Windows must be off by default (R37)")
 	}
-	if want.Model != "gemini-3.1-flash-lite" || want.FollowUpDays != 7 || want.SkipReview {
+	// Automatic is the default model choice (D65).
+	if len(want.Models) != 0 || want.FollowUpDays != 7 || want.SkipReview {
 		t.Fatalf("unexpected defaults: %+v", want)
 	}
 }
@@ -88,7 +89,7 @@ func TestR37_DefaultsBeforeAnythingIsSaved(t *testing.T) {
 func TestR37_SettingsPersistAndEmit(t *testing.T) {
 	f := newFixture(t)
 	in := settings.Settings{
-		Model:            "gemini-2.5-pro",
+		Models:           []settings.ModelChoice{{ID: "gemini-2.5-flash", On: true}, {ID: "gemini-2.5-flash-lite"}},
 		SkipReview:       true,
 		DefaultMaterials: settings.MaterialsBoth,
 		FollowUpDays:     10,
@@ -100,14 +101,14 @@ func TestR37_SettingsPersistAndEmit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if saved != in {
+	if !saved.Equal(in) {
 		t.Fatalf("Save returned %+v", saved)
 	}
 	got, err := f.svc.Get(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != in {
+	if !got.Equal(in) {
 		t.Fatalf("Get after Save = %+v, want %+v", got, in)
 	}
 	evs := f.rec.Events()
@@ -119,8 +120,12 @@ func TestR37_SettingsPersistAndEmit(t *testing.T) {
 func TestR37_InvalidSettingsRejectedAndNothingSaved(t *testing.T) {
 	f := newFixture(t)
 	bad := map[string]func(*settings.Settings){
-		"model with path":    func(s *settings.Settings) { s.Model = "../x" },
-		"empty model":        func(s *settings.Settings) { s.Model = "" },
+		"model with path":  func(s *settings.Settings) { s.Models = []settings.ModelChoice{{ID: "../x", On: true}} },
+		"empty model":      func(s *settings.Settings) { s.Models = []settings.ModelChoice{{ID: "", On: true}} },
+		"ineligible model": func(s *settings.Settings) { s.Models = []settings.ModelChoice{{ID: "gemini-2.5-pro", On: true}} },
+		"model twice": func(s *settings.Settings) {
+			s.Models = []settings.ModelChoice{{ID: "gemini-2.5-flash", On: true}, {ID: "gemini-2.5-flash"}}
+		},
 		"unknown materials":  func(s *settings.Settings) { s.DefaultMaterials = "resume" },
 		"zero days":          func(s *settings.Settings) { s.FollowUpDays = 0 },
 		"too many days":      func(s *settings.Settings) { s.FollowUpDays = 400 },
@@ -135,7 +140,7 @@ func TestR37_InvalidSettingsRejectedAndNothingSaved(t *testing.T) {
 			if _, err := f.svc.Save(ctx, s); apperr.CodeOf(err) != apperr.CodeInvalid {
 				t.Fatalf("err = %v, want invalid", err)
 			}
-			if got, _ := f.svc.Get(ctx); got != settings.Defaults() {
+			if got, _ := f.svc.Get(ctx); !got.Equal(settings.Defaults()) {
 				t.Fatalf("partial save: %+v", got)
 			}
 		})
@@ -222,7 +227,7 @@ func TestR37_RegistryFailureSavesNothing(t *testing.T) {
 	if _, err := f.svc.Save(ctx, s); err == nil {
 		t.Fatal("Save succeeded although the registry write failed")
 	}
-	if got, _ := f.svc.Get(ctx); got != settings.Defaults() {
+	if got, _ := f.svc.Get(ctx); !got.Equal(settings.Defaults()) {
 		t.Fatalf("settings changed despite the failure: %+v", got)
 	}
 }
@@ -258,5 +263,17 @@ func TestR76_AppearanceIsSystemUntilChosen(t *testing.T) {
 		if got, err := f.svc.Get(ctx); err != nil || got.Appearance != a {
 			t.Fatalf("after saving %q: %+v, %v", a, got, err)
 		}
+	}
+}
+
+func TestR67_EqualComparesTheModelOrder(t *testing.T) {
+	a, b := settings.Defaults(), settings.Defaults()
+	b.Models = []settings.ModelChoice{{ID: "gemini-2.5-flash", On: true}}
+	if a.Equal(b) {
+		t.Fatal("settings with different model orders compare equal")
+	}
+	a.Models = []settings.ModelChoice{{ID: "gemini-2.5-flash"}}
+	if a.Equal(b) {
+		t.Fatal("a model turned off compares equal to it turned on")
 	}
 }

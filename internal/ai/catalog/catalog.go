@@ -51,22 +51,26 @@ type Config struct {
 	// Seed is the built-in list, used only when nothing was ever listed.
 	// It must not be empty.
 	Seed []string
-	// Default is the model LeGaJ ships with. A Settings model equal to it
-	// counts as no choice, so Automatic order applies (D65).
-	Default string
 	// Valid is the eligibility rule; listed and cached IDs must pass it.
 	Valid func(id string) bool
 	// SafeID accepts any well-formed model ID, for the notice of a model
 	// that went away: the Settings model may be outside Valid (D64). Nil
 	// means Valid.
 	SafeID func(id string) bool
-	// Pinned returns V2's single Settings model (D64): a model ID the
-	// caller has already checked is safe to send, or "".
-	Pinned func(ctx context.Context) string
+	// Choices returns Settings › Models (R67): the user's own order with
+	// on/off toggles, IDs the caller has already checked are eligible. Nil
+	// or empty means Automatic (D65).
+	Choices func(ctx context.Context) []Choice
 	// Now is the clock.
 	Now func() time.Time
 	// Log receives cache problems; nil discards them.
 	Log *slog.Logger
+}
+
+// Choice is one model in the user's own order (R67).
+type Choice struct {
+	ID string
+	On bool
 }
 
 // Catalog is safe for concurrent use: Order runs on every AI call while a
@@ -117,23 +121,45 @@ func (c *Catalog) Models(ctx context.Context) []ai.ModelInfo {
 	return slices.Clone(c.list.Models)
 }
 
-// Order returns the model IDs to try, best first; it's never empty. It's
-// the Automatic order, with the Settings model in front when the user chose
-// one (D64). V2's Settings field is free text, so the choice goes first
-// even when it isn't listed: it's what the user asked for. The shipped
-// default counts as no choice (D65): V2 saved it for everyone.
+// Order returns the model IDs to try, best first; it's never empty.
+// With no choice it's the Automatic order. With the user's own order
+// (R67), the models turned on come first, in that order, while they're in
+// the current list (D65); a listed model the order doesn't name yet (a new
+// one) follows, in Automatic order; a model turned off is never tried.
+// When nothing is left, Automatic order is used: every chosen model went
+// away, which the gone-models notice tells the user (R68).
 func (c *Catalog) Order(ctx context.Context) []string {
 	models := c.Models(ctx)
-	order := make([]string, 0, len(models)+1)
+	auto := make([]string, 0, len(models))
+	listed := make(map[string]bool, len(models))
 	for _, m := range models {
-		order = append(order, m.ID)
+		auto = append(auto, m.ID)
+		listed[m.ID] = true
 	}
-	pinned := c.cfg.Pinned(ctx)
-	if pinned == "" || pinned == c.cfg.Default {
-		return order
+	choices := c.cfg.Choices(ctx)
+	if len(choices) == 0 {
+		return auto
 	}
-	order = slices.DeleteFunc(order, func(id string) bool { return id == pinned })
-	return append([]string{pinned}, order...)
+	named := make(map[string]bool, len(choices))
+	order := make([]string, 0, len(auto))
+	for _, ch := range choices {
+		if named[ch.ID] {
+			continue
+		}
+		named[ch.ID] = true
+		if ch.On && listed[ch.ID] {
+			order = append(order, ch.ID)
+		}
+	}
+	for _, id := range auto {
+		if !named[id] {
+			order = append(order, id)
+		}
+	}
+	if len(order) == 0 {
+		return auto
+	}
+	return order
 }
 
 // RefreshIfStale lists the models when the cached list is missing, older

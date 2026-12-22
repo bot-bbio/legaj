@@ -159,14 +159,20 @@ func (s *Services) model(ctx context.Context) string {
 	return s.Models.Order(ctx)[0]
 }
 
-// settingsModel is V2's single Settings model (D64), or "" when it can't
-// be read or isn't safe to send.
-func (s *Services) settingsModel(ctx context.Context) string {
+// modelChoices is Settings › Models (R67): the user's own order with its
+// toggles, or nil for Automatic, also when the settings can't be read.
+func (s *Services) modelChoices(ctx context.Context) []catalog.Choice {
 	st, err := s.Settings.Get(ctx)
-	if err != nil || !gemini.ValidModel(st.Model) {
-		return ""
+	if err != nil {
+		return nil
 	}
-	return st.Model
+	out := make([]catalog.Choice, 0, len(st.Models))
+	for _, m := range st.Models {
+		if gemini.Eligible(m.ID) {
+			out = append(out, catalog.Choice{ID: m.ID, On: m.On})
+		}
+	}
+	return out
 }
 
 // defaultMaterials is the Settings default for new applications (R26).
@@ -309,8 +315,8 @@ func (c *Core) open(ctx context.Context) (store.Startup, error) {
 	}
 	lister, _ := c.AI.(ai.ModelLister) // nil when the provider can't list
 	svc.Models = catalog.New(catalog.Config{
-		Meta: db, Lister: lister, Seed: gemini.SeedModels(), Default: gemini.DefaultModel,
-		Valid: gemini.Eligible, SafeID: gemini.ValidModel, Pinned: svc.settingsModel, Now: c.Now, Log: c.Log,
+		Meta: db, Lister: lister, Seed: gemini.SeedModels(),
+		Valid: gemini.Eligible, SafeID: gemini.ValidModel, Choices: svc.modelChoices, Now: c.Now, Log: c.Log,
 	})
 	refreshNow := make(chan struct{}, 1) // a gone model asks for a new listing at once
 	svc.AI = ai.NewChain(ai.ChainConfig{

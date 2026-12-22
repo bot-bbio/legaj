@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/bot-bbio/legaj/internal/apperr"
 	"github.com/bot-bbio/legaj/internal/documents"
 	"github.com/bot-bbio/legaj/internal/savefolder"
 )
@@ -21,6 +22,22 @@ func (s *SettingsAPI) SaveFolder() (savefolder.Folder, error) {
 	}
 	f, err := svc.SaveFolder.Current(s.app.ctx)
 	return f, s.app.public("SettingsAPI.SaveFolder", err)
+}
+
+// ShowSaveFolder opens the save folder in File Explorer (R80).
+func (s *SettingsAPI) ShowSaveFolder() error {
+	c, svc, err := s.app.services()
+	if err != nil {
+		return err
+	}
+	f, err := svc.SaveFolder.Current(s.app.ctx)
+	if err != nil {
+		return s.app.public("SettingsAPI.ShowSaveFolder", err)
+	}
+	if !f.Chosen {
+		return apperr.New(apperr.CodeNotFound, "Choose a save folder first.")
+	}
+	return s.app.public("SettingsAPI.ShowSaveFolder", c.Opener.OpenFolder(f.Path))
 }
 
 // CheckSaveFolder says whether LeGaJ can save to a folder and whether it

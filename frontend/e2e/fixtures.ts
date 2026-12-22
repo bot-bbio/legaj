@@ -77,7 +77,7 @@ export function baseData(rows = 60): FakeData {
     clip: { running: true, port: 47123, needsReinstall: false, message: '' },
     settings: {
       settings: {
-        model: 'gemini-3.1-flash-lite',
+        models: [],
         skipReview: false,
         defaultMaterials: 'letter',
         followUpDays: 7,

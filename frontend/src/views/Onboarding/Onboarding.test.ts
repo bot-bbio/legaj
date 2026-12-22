@@ -91,7 +91,7 @@ const api = {
     (): Promise<SettingsView> =>
       Promise.resolve({
         settings: {
-          model: 'gemini-3.1-flash-lite',
+          models: [],
           skipReview: false,
           defaultMaterials: 'letter',
           followUpDays: 7,

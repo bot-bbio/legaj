@@ -31,7 +31,7 @@ import {
   type pipeline,
   type resume,
   type savefolder,
-  type settings,
+  settings,
   type store,
   type update,
 } from '../../wailsjs/go/models';
@@ -94,6 +94,8 @@ export type LetterMove = Plain<documents.Migration>;
 export type FileEntry = Plain<savefolder.File>;
 export type FileListing = Plain<savefolder.Listing>;
 export type CopyResult = Plain<main.CopyResult>;
+export type ModelChoice = Plain<settings.ModelChoice>;
+export type ModelsView = Plain<main.ModelsView>;
 export type Answer = Plain<answers.Answer>;
 export type Suggestion = Plain<answers.Suggestion>;
 export type DueView = Plain<main.DueView>;
@@ -127,7 +129,7 @@ export const api = {
   clipStatus: (): Promise<ClipStatus> => App.ClipStatus(),
 
   getSettings: (): Promise<SettingsView> => SettingsAPI.GetSettings(),
-  saveSettings: (s: Settings): Promise<SettingsView> => SettingsAPI.SaveSettings(s),
+  saveSettings: (s: Settings): Promise<SettingsView> => SettingsAPI.SaveSettings(settings.Settings.createFrom(s)),
   saveApiKey: (key: string): Promise<void> => SettingsAPI.SaveAPIKey(key),
   removeApiKey: (): Promise<void> => SettingsAPI.RemoveAPIKey(),
   /** Models Gemini stopped offering that the user hasn't been told about (R68). */
@@ -135,6 +137,10 @@ export const api = {
   dismissModelNotice: (): Promise<void> => SettingsAPI.DismissModelNotice(),
   /** The save folder, or Documents\LeGaJ while none is chosen (R54). */
   saveFolder: (): Promise<SaveFolder> => SettingsAPI.SaveFolder(),
+  /** Opens the save folder in File Explorer (R80). */
+  showSaveFolder: (): Promise<void> => SettingsAPI.ShowSaveFolder(),
+  /** Settings › Models (R67): the models the key can use, and the order in use. */
+  models: (): Promise<ModelsView> => SettingsAPI.Models(),
   /** Can LeGaJ save there, and does it sync to the cloud? Creates nothing. */
   checkSaveFolder: (path: string): Promise<SaveFolderCheck> => SettingsAPI.CheckSaveFolder(path),
   /** The folder dialog; the folder picked comes back checked. */

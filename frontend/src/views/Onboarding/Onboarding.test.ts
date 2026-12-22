@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { OnboardingState, Profile, ResumeImport } from '../../lib/api';
+import type { OnboardingState, Profile, ResumeImport, SettingsView } from '../../lib/api';
 
 vi.mock('../../lib/events', () => ({ onEntityChanged: () => () => {} }));
 
@@ -43,7 +43,22 @@ const api = {
     savedProfile = p;
     return Promise.resolve(p);
   }),
-  getSettings: vi.fn(),
+  // The shell's Theme reads the appearance from the settings (R76).
+  getSettings: vi.fn(
+    (): Promise<SettingsView> =>
+      Promise.resolve({
+        settings: {
+          model: 'gemini-3.1-flash-lite',
+          skipReview: false,
+          defaultMaterials: 'letter',
+          followUpDays: 7,
+          updateCheck: true,
+          startWithWindows: false,
+          appearance: 'system',
+        },
+        key: { saved: true, masked: '••••WXYZ' },
+      }),
+  ),
   clipStatus: vi.fn(() => Promise.resolve({ running: true, port: 47123, needsReinstall: false, message: '' })),
   copyText: vi.fn(() => Promise.resolve()),
 };

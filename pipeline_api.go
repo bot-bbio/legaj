@@ -202,3 +202,63 @@ func (p *PipelineAPI) ListApplications() ([]ApplicationRow, error) {
 	}
 	return rows, nil
 }
+
+// ApplicationDetail is one job for its page: the table row plus the
+// description and notes the list leaves out (R51).
+type ApplicationDetail struct {
+	Row         ApplicationRow `json:"row"`
+	Description string         `json:"description"`
+	Notes       string         `json:"notes"`
+}
+
+func (p *PipelineAPI) detail(id int64, a store.Application) (ApplicationDetail, error) {
+	_, svc, err := p.app.services()
+	if err != nil {
+		return ApplicationDetail{}, err
+	}
+	letters, err := svc.Documents.Latest(p.app.ctx)
+	if err != nil {
+		return ApplicationDetail{}, err
+	}
+	row := toRow(a)
+	row.LetterVersion = letters[id].Version
+	return ApplicationDetail{Row: row, Description: a.Description, Notes: a.Notes}, nil
+}
+
+// GetApplication returns one live application in full.
+func (p *PipelineAPI) GetApplication(id int64) (ApplicationDetail, error) {
+	_, svc, err := p.app.services()
+	if err != nil {
+		return ApplicationDetail{}, err
+	}
+	a, err := svc.Pipeline.Get(p.app.ctx, id)
+	if err != nil {
+		return ApplicationDetail{}, p.app.public("PipelineAPI.GetApplication", err)
+	}
+	d, err := p.detail(id, a)
+	return d, p.app.public("PipelineAPI.GetApplication", err)
+}
+
+// EditView is a saved Details form, or the live row that already has the
+// edited link (DuplicateOf, with nothing saved; R15).
+type EditView struct {
+	Detail      ApplicationDetail `json:"detail"`
+	DuplicateOf int64             `json:"duplicateOf"`
+}
+
+// UpdateApplication saves the job page's Details form (R51).
+func (p *PipelineAPI) UpdateApplication(id int64, edit pipeline.Edit) (EditView, error) {
+	_, svc, err := p.app.services()
+	if err != nil {
+		return EditView{}, err
+	}
+	res, err := svc.Pipeline.Update(p.app.ctx, id, edit)
+	if err != nil {
+		return EditView{}, p.app.public("PipelineAPI.UpdateApplication", err)
+	}
+	if res.DuplicateOf != 0 {
+		return EditView{DuplicateOf: res.DuplicateOf}, nil
+	}
+	d, err := p.detail(id, res.Application)
+	return EditView{Detail: d}, p.app.public("PipelineAPI.UpdateApplication", err)
+}

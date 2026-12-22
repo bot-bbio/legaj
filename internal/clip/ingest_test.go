@@ -242,7 +242,7 @@ func TestR19_EnrichmentKeepsUserEdits(t *testing.T) {
 		// The user names the company while the AI is still thinking.
 		mu.Lock()
 		defer mu.Unlock()
-		if _, err := f.p.UpdateDetails(ctx, id, pipeline.Details{Company: "Contoso (typed)", Role: "Data Analyst"}); err != nil {
+		if _, err := f.p.Update(ctx, id, pipeline.Edit{Company: "Contoso (typed)", Role: "Data Analyst", URL: "https://careers.example.com/42"}); err != nil {
 			t.Error(err)
 		}
 		return reply("Contoso Ltd", "Data Analyst", "Lyon, France"), nil

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -170,40 +169,7 @@ func (s *Service) Get(ctx context.Context, id int64) (store.Application, error) 
 	return a, nil
 }
 
-// Details are the user-editable descriptive fields. The job description
-// isn't among them: nothing in the app clears it (R16, A9).
-type Details struct {
-	Company  string `json:"company"`
-	Role     string `json:"role"`
-	Location string `json:"location"`
-	Notes    string `json:"notes"`
-}
-
 const maxDetail = 200
-const maxNotes = 10_000
-
-// UpdateDetails edits company, role, location and notes.
-func (s *Service) UpdateDetails(ctx context.Context, id int64, d Details) (store.Application, error) {
-	d.Company, d.Role, d.Location, d.Notes = strings.TrimSpace(d.Company), strings.TrimSpace(d.Role), strings.TrimSpace(d.Location), strings.TrimSpace(d.Notes)
-	if len([]rune(d.Company)) > maxDetail || len([]rune(d.Role)) > maxDetail || len([]rune(d.Location)) > maxDetail || len([]rune(d.Notes)) > maxNotes {
-		return store.Application{}, apperr.New(apperr.CodeInvalid, "One of the fields is too long.")
-	}
-	err := events.Mutate(ctx, s.cfg.DB, s.cfg.Bus, s.changed(id), func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE applications SET company = ?, role = ?, location = ?, notes = ?, updated_at = ?
-			WHERE id = ? AND deleted_at IS NULL`, d.Company, d.Role, d.Location, d.Notes, store.FormatTime(s.cfg.Now()), id)
-		if err != nil {
-			return storageErr(err)
-		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			return ErrNotFound
-		}
-		return nil
-	})
-	if err != nil {
-		return store.Application{}, err
-	}
-	return s.Get(ctx, id)
-}
 
 // uniqueSorted returns ids deduplicated in ascending order: every bulk
 // action processes rows in this stable order (A19).

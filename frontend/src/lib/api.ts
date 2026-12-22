@@ -76,6 +76,10 @@ export type Interviewer = Plain<store.Interviewer>;
 export type UpdateResult = Plain<update.Result>;
 export type PasteInput = Plain<pipeline.PasteInput>;
 export type PasteResult = Plain<pipeline.PasteResult>;
+export type ApplicationDetail = Plain<main.ApplicationDetail>;
+/** The job page's Details form (R51); `description` left out keeps it. */
+export type JobEdit = Plain<pipeline.Edit>;
+export type EditView = Plain<main.EditView>;
 export type ClipStatus = Plain<main.ClipStatusView>;
 export type Stage = 'lead' | 'ready' | 'applied' | 'interviewing' | 'offer' | 'rejected' | 'withdrawn' | 'ghosted';
 
@@ -116,6 +120,8 @@ export const api = {
   undoDelete: (undoId: string): Promise<UndoResult> => PipelineAPI.UndoDelete(undoId),
   pipelineStats: (): Promise<StatsView> => PipelineAPI.PipelineStats(),
   pasteJob: (input: PasteInput): Promise<PasteResult> => PipelineAPI.PasteJob(input),
+  getApplication: (id: number): Promise<ApplicationDetail> => PipelineAPI.GetApplication(id),
+  updateApplication: (id: number, edit: JobEdit): Promise<EditView> => PipelineAPI.UpdateApplication(id, edit),
   openPosting: (id: number): Promise<void> => PipelineAPI.OpenPosting(id),
   openResume: (id: number): Promise<void> => PipelineAPI.OpenResume(id),
 

@@ -372,15 +372,3 @@ func TestR13_PurgeOnStartRemovesLeftovers(t *testing.T) {
 		t.Fatalf("purged %d, %v", n, err)
 	}
 }
-
-func TestR9_UpdateDetailsFixesNeedsCompany(t *testing.T) {
-	sf := newSvc(t)
-	id := sf.add(t, "", "Dev", "")
-	app, err := sf.svc.UpdateDetails(ctx, id, pipeline.Details{Company: "  Acme  ", Role: "Dev", Location: "Remote", Notes: "referral"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if app.Company != "Acme" || app.Description != "JD for " {
-		t.Fatalf("app = %+v; the description must survive a details edit (R16)", app)
-	}
-}

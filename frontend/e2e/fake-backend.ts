@@ -93,7 +93,19 @@ export async function installFakeBackend(page: Page, data: FakeData): Promise<vo
         }),
       },
       AnswersAPI: { Bank: () => d.bank, List: () => [] },
-      FollowupsAPI: { Due: () => d.due },
+      FollowupsAPI: {
+        Due: () => d.due,
+        Draft: (kind, appId, roundId) => ({
+          kind,
+          appId,
+          roundId,
+          to: '',
+          subject: 'Following up on my application',
+          body: 'Hello,\n\nI applied last week and wanted to follow up.\n\nBest regards,\nAlex Rivera',
+          problems: [],
+          warnings: [],
+        }),
+      },
       InterviewsAPI: { Lists: () => d.rounds },
       FilesAPI: { ListFiles: () => d.files },
     };

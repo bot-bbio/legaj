@@ -55,6 +55,7 @@ const { default: Home } = await import('./Home.svelte');
 const { route } = await import('../lib/stores/route');
 const { wizard, closeWizard } = await import('../lib/stores/onboarding');
 const { takePipelineIntent } = await import('../lib/stores/pipelineIntent');
+const { takeInterviewsIntent } = await import('../lib/stores/interviewsIntent');
 
 async function shown(): Promise<HTMLElement> {
   render(Home);
@@ -118,6 +119,7 @@ describe('R45 Home', () => {
     route.set('home');
     await userEvent.click(within(today).getByRole('button', { name: 'Open' }));
     expect(get(route)).toBe('interviews');
+    expect(takeInterviewsIntent()).toEqual({ tab: 'followups' });
   });
 
   it('offers no way in when nothing is waiting', async () => {

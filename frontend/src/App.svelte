@@ -9,7 +9,6 @@
   import { onboardingStore, openWizard, wizard } from './lib/stores/onboarding';
   import { navigate, route } from './lib/stores/route';
   import Files from './views/Files.svelte';
-  import FollowUps from './views/FollowUps.svelte';
   import Help from './views/Help.svelte';
   import Home from './views/Home.svelte';
   import Interviews from './views/Interviews.svelte';
@@ -53,8 +52,6 @@
           <Pipeline />
         {:else if $route === 'interviews'}
           <Interviews />
-          <!-- Follow-ups live under Interviews; item 33 joins the two (R73). -->
-          <section class="followups"><FollowUps /></section>
         {:else if $route === 'files'}
           <Files />
         {:else if $route === 'profile'}
@@ -84,9 +81,6 @@
   main :global(h1) {
     margin: 0 0 1rem;
     font-size: 1.5rem;
-  }
-  .followups {
-    margin-top: 2.5rem;
   }
   .center {
     text-align: center;

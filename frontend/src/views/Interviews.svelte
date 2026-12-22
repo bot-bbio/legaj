@@ -1,16 +1,30 @@
 <script lang="ts">
   /**
-   * Interviews (R30, R31): Upcoming and Past rounds across all
-   * applications. Each round shows its time in its own zone, and in the
-   * user's when they differ; Add to calendar exports an .ics file.
+   * Interviews (R30, R31, R73): Upcoming, Follow-ups and Past. Each round
+   * shows its time in its own zone, and in the user's when they differ;
+   * Add to calendar exports an .ics file. Follow-ups lists the application
+   * nudges and interview thank-yous due, in one list, longest due first
+   * (D29). A draft opens in place at full width and goes to the user's mail
+   * client; LeGaJ never sends anything itself.
    */
+  import { tick } from 'svelte';
+
+  import FollowUpComposer from '../components/FollowUpComposer.svelte';
   import QuestionsPanel from '../components/QuestionsPanel.svelte';
   import RoundEditor from '../components/RoundEditor.svelte';
+  import SendWith from '../components/SendWith.svelte';
   import { api, type RoundView } from '../lib/api';
   import { errorMessage } from '../lib/errors';
+  import { FollowupSession, followupKey } from '../lib/followups.svelte';
   import { kindLabel, userZone, wallClock } from '../lib/interviews';
   import { applicationsStore } from '../lib/stores/applications';
+  import { dueStore } from '../lib/stores/due';
+  import { INTERVIEWS_TABS, takeInterviewsIntent, type InterviewsTab } from '../lib/stores/interviewsIntent';
+  import { mailClient, mailClientInfo } from '../lib/stores/mailClient';
   import { roundsStore } from '../lib/stores/rounds';
+
+  // Home's "follow-ups due" opens this tab on Follow-ups (R45).
+  let tab = $state<InterviewsTab>(takeInterviewsIntent()?.tab ?? 'upcoming');
 
   let adding = $state(false);
   let editing = $state<number | null>(null);
@@ -19,10 +33,12 @@
 
   const apps = $derived($applicationsStore.status === 'ready' ? $applicationsStore.data : []);
   const lists = $derived($roundsStore.status === 'ready' ? $roundsStore.data : { upcoming: [], past: [] });
+  const due = $derived($dueStore.status === 'ready' ? $dueStore.data : []);
   const myZone = userZone();
 
   const yourTime = (iso: string): string =>
     new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
   async function saved(): Promise<void> {
     adding = false;
@@ -45,6 +61,23 @@
       confirmDelete = null;
       await roundsStore.refresh();
     });
+
+  const session = new FollowupSession();
+  let confirming = $state(false);
+  let notOpened = $state<string[]>([]);
+  let dialog = $state<HTMLElement | null>(null);
+
+  async function askOpenAll(): Promise<void> {
+    confirming = true;
+    notOpened = [];
+    await tick();
+    dialog?.focus();
+  }
+
+  async function openAll(): Promise<void> {
+    confirming = false;
+    notOpened = await session.openAll(due);
+  }
 </script>
 
 <div class="title">
@@ -58,6 +91,19 @@
   <RoundEditor {apps} onsaved={saved} oncancel={() => (adding = false)} />
 {/if}
 {#if failure}<p class="error" role="alert">{failure}</p>{/if}
+
+<div class="tabs" role="tablist" aria-label="Interviews sections">
+  {#each INTERVIEWS_TABS as t (t.id)}
+    <button
+      type="button"
+      role="tab"
+      id="interviews-tab-{t.id}"
+      aria-selected={tab === t.id}
+      aria-controls="interviews-panel"
+      onclick={() => (tab = t.id)}>{t.label}{t.id === 'followups' && due.length > 0 ? ` (${due.length})` : ''}</button
+    >
+  {/each}
+</div>
 
 {#snippet card(r: RoundView)}
   <article class="card round" aria-label="{r.company || 'Untitled'} {kindLabel(r.kind)} interview">
@@ -98,28 +144,77 @@
   </article>
 {/snippet}
 
-{#if $roundsStore.status === 'loading'}
-  <p class="muted">Loading…</p>
-{:else if $roundsStore.status === 'error'}
-  <p class="error">{$roundsStore.message}</p>
-{:else}
-  <section aria-label="Upcoming">
-    <h2>Upcoming</h2>
-    {#each lists.upcoming as r (r.id)}
+{#snippet rounds(list: readonly RoundView[], empty: string)}
+  {#if $roundsStore.status === 'loading'}
+    <p class="muted">Loading…</p>
+  {:else if $roundsStore.status === 'error'}
+    <p class="error">{$roundsStore.message}</p>
+  {:else}
+    {#each list as r (r.id)}
       {@render card(r)}
     {:else}
-      <p class="muted">No upcoming interviews. Add a round when one is scheduled.</p>
+      <p class="muted">{empty}</p>
     {/each}
-  </section>
-  <section aria-label="Past">
-    <h2>Past</h2>
-    {#each lists.past as r (r.id)}
-      {@render card(r)}
+  {/if}
+{/snippet}
+
+<div role="tabpanel" id="interviews-panel" aria-labelledby="interviews-tab-{tab}">
+  {#if tab === 'upcoming'}
+    {@render rounds(lists.upcoming, 'No upcoming interviews. Add a round when one is scheduled.')}
+  {:else if tab === 'past'}
+    {@render rounds(lists.past, 'No past interviews yet.')}
+  {:else}
+    <div class="followups-head">
+      <p class="muted">LeGaJ opens a draft in your mail client; you press Send there. It never sends email itself.</p>
+      <SendWith />
+    </div>
+    {#if $dueStore.status === 'loading'}
+      <p class="muted">Loading…</p>
+    {:else if $dueStore.status === 'error'}
+      <p class="error">{$dueStore.message}</p>
+    {:else if due.length === 0}
+      <p class="muted">Nothing is due. Follow-ups appear here after you apply and after each interview.</p>
     {:else}
-      <p class="muted">No past interviews yet.</p>
-    {/each}
-  </section>
-{/if}
+      <div class="bar">
+        <button type="button" disabled={session.busy || confirming} onclick={askOpenAll}>Open all due ({due.length})</button>
+      </div>
+
+      {#if confirming}
+        <div
+          class="card confirm"
+          role="alertdialog"
+          aria-labelledby="open-all-title"
+          aria-describedby="open-all-text"
+          tabindex="-1"
+          bind:this={dialog}
+        >
+          <h2 id="open-all-title">Open all due follow-ups?</h2>
+          <p id="open-all-text">
+            {plural(due.length, 'compose window')} will open in {mailClientInfo($mailClient).label}. Nothing is sent until
+            you press Send there. Drafts that still need fixing are skipped.
+          </p>
+          <div class="actions">
+            <button type="button" onclick={openAll}>Open all</button>
+            <button type="button" class="secondary" onclick={() => (confirming = false)}>Cancel</button>
+          </div>
+        </div>
+      {/if}
+
+      {#if notOpened.length > 0}
+        <div class="notes-list" role="status">
+          <p>Not opened:</p>
+          <ul>
+            {#each notOpened as n, i (i)}<li>{n}</li>{/each}
+          </ul>
+        </div>
+      {/if}
+
+      {#each due as d (followupKey(d))}
+        <FollowUpComposer {session} due={d} />
+      {/each}
+    {/if}
+  {/if}
+</div>
 
 <style>
   .title {
@@ -155,5 +250,29 @@
     flex-wrap: wrap;
     gap: 0.5rem;
     align-items: center;
+  }
+  .followups-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 0.75rem;
+  }
+  .followups-head p {
+    margin: 0;
+  }
+  .bar {
+    margin-bottom: 0.75rem;
+  }
+  .confirm {
+    max-width: 40rem;
+    margin-bottom: 0.75rem;
+    border-color: var(--accent);
+  }
+  .confirm h2 {
+    margin-top: 0;
+  }
+  .notes-list {
+    margin-bottom: 0.75rem;
   }
 </style>

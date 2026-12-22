@@ -99,22 +99,4 @@
     min-width: 0;
     overflow-wrap: anywhere;
   }
-  .tabs {
-    display: flex;
-    gap: 0.25rem;
-    margin: 1rem 0 0.75rem;
-    border-bottom: 1px solid var(--border);
-  }
-  .tabs [role='tab'] {
-    border: 0;
-    border-bottom: 2px solid transparent;
-    border-radius: 0;
-    background: none;
-    color: var(--muted);
-    padding: 0.4rem 0.75rem;
-  }
-  .tabs [role='tab'][aria-selected='true'] {
-    border-bottom-color: var(--accent);
-    color: inherit;
-  }
 </style>

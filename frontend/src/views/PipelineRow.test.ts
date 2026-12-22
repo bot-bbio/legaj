@@ -9,6 +9,8 @@ import type {
   DeleteResult,
   Draft,
   DueView,
+  FollowupDraft,
+  FollowupKind,
   GenerateResult,
   ReviewItem,
   RoundLists,
@@ -73,6 +75,10 @@ const due = (kind: string, appId: number, company: string): DueView => ({
 const api = {
   listApplications: vi.fn<() => Promise<ApplicationRow[]>>(),
   followupsDue: vi.fn<() => Promise<DueView[]>>(),
+  followupDraft: vi.fn<(k: FollowupKind, appId: number, roundId: number) => Promise<FollowupDraft>>(
+    (kind, appId, roundId) =>
+      Promise.resolve({ kind, appId, roundId, to: '', subject: 'Following up', body: '', problems: [], warnings: [] }),
+  ),
   generateLetters: vi.fn<(ids: number[]) => Promise<GenerateResult>>(),
   reviewQueue: vi.fn<() => Promise<ReviewItem[]>>(),
   listAnswers: vi.fn<(appId: number) => Promise<Answer[]>>(),
@@ -205,7 +211,10 @@ describe('R48 the Actions column', () => {
     render(Pipeline);
     await user.click(await screen.findByRole('button', { name: 'Follow up for Wayne' }));
     expect(get(jobRoute)).toEqual({ id: 5, section: 'interviews' });
-    expect(await screen.findByRole('tabpanel', { name: 'Interviews' })).toBeInTheDocument();
+    const panel = await screen.findByRole('tabpanel', { name: 'Interviews' });
+    // The job page's composer is open on the follow-up, ready to send (R73).
+    const item = await within(panel).findByRole('article', { name: 'Follow-up: Wayne' });
+    expect(await within(item).findByRole('textbox', { name: 'Subject' })).toHaveValue('Following up');
     expect(get(route)).toBe('pipeline');
 
     await user.click(screen.getByRole('button', { name: '← Back to Pipeline' }));

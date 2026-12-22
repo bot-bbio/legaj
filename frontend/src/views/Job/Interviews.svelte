@@ -1,10 +1,14 @@
 <script lang="ts">
   /**
-   * The job's interviews (R30) and any follow-up due (R28). Item 33 brings
-   * the round editor and the follow-up composer here; until then, both live
-   * in the Interviews tab.
+   * The job's interviews (R30) and its follow-ups (R28, R73). A follow-up
+   * that's due opens here with its draft showing, in the same composer as
+   * the Interviews tab's Follow-ups, so Pipeline's Follow up lands ready to
+   * send. Rounds are added and edited in the Interviews tab.
    */
+  import FollowUpComposer from '../../components/FollowUpComposer.svelte';
+  import SendWith from '../../components/SendWith.svelte';
   import type { ApplicationRow } from '../../lib/api';
+  import { FollowupSession, followupKey } from '../../lib/followups.svelte';
   import { kindLabel, wallClock } from '../../lib/interviews';
   import { dueStore } from '../../lib/stores/due';
   import { roundsStore } from '../../lib/stores/rounds';
@@ -16,12 +20,23 @@
   const upcoming = $derived(lists ? lists.upcoming.filter((r) => r.appId === row.id) : []);
   const past = $derived(lists ? lists.past.filter((r) => r.appId === row.id) : []);
   const due = $derived($dueStore.status === 'ready' ? $dueStore.data.filter((d) => d.appId === row.id) : []);
+
+  const session = new FollowupSession();
 </script>
 
 <div class="interviews">
-  {#each due as d (`${d.kind}-${d.roundId}`)}
-    <p class="notice">{d.kind === 'thank_you' ? 'A thank-you is due.' : 'A follow-up is due.'}</p>
-  {/each}
+  {#if due.length > 0}
+    <section aria-labelledby="job-followups">
+      <div class="followups-head">
+        <h2 id="job-followups">Follow-ups</h2>
+        <SendWith />
+      </div>
+      <p class="muted">LeGaJ opens the draft in your mail client; you press Send there.</p>
+      {#each due as d (followupKey(d))}
+        <FollowUpComposer {session} due={d} open />
+      {/each}
+    </section>
+  {/if}
 
   {#if $roundsStore.status === 'loading'}
     <p class="muted">Loading…</p>
@@ -51,10 +66,13 @@
 </div>
 
 <style>
-  .interviews {
-    max-width: 60rem;
-  }
   h2 {
     font-size: 1rem;
+  }
+  .followups-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1rem;
   }
 </style>

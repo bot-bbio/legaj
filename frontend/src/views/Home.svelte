@@ -6,9 +6,9 @@
   import type { Stage } from '../lib/api';
   import { stageLabel } from '../lib/stages';
   import { dueStore } from '../lib/stores/due';
+  import { openInterviews } from '../lib/stores/interviewsIntent';
   import { openWizard } from '../lib/stores/onboarding';
   import { openPipeline } from '../lib/stores/pipelineIntent';
-  import { navigate } from '../lib/stores/route';
   import { statsStore } from '../lib/stores/stats';
 
   // Open stages get a bar each; closed ones share a line (D47).
@@ -75,7 +75,7 @@
           <li>
             <span>{count(due, 'follow-up', 'follow-ups')} due</span>
             {#if due > 0}
-              <button type="button" onclick={() => navigate('interviews')}>Open</button>
+              <button type="button" onclick={() => openInterviews({ tab: 'followups' })}>Open</button>
             {/if}
           </li>
           <li>

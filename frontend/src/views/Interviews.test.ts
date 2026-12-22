@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ApplicationRow, RoundInput, RoundLists, RoundView } from '../lib/api';
+import type { ApplicationRow, DueView, RoundInput, RoundLists, RoundView } from '../lib/api';
 
 vi.mock('../lib/events', () => ({ onEntityChanged: () => () => {} }));
 
@@ -37,6 +37,7 @@ const view = (r: RoundInput, id = 31): RoundView => ({
 const api = {
   listApplications: vi.fn<() => Promise<ApplicationRow[]>>(),
   interviewLists: vi.fn<() => Promise<RoundLists>>(),
+  followupsDue: vi.fn<() => Promise<DueView[]>>(() => Promise.resolve([])),
   addRound: vi.fn<(r: RoundInput) => Promise<RoundView>>(),
   updateRound: vi.fn<(id: number, r: RoundInput) => Promise<RoundView>>(),
   deleteRound: vi.fn<(id: number) => Promise<void>>(() => Promise.resolve()),
@@ -82,7 +83,7 @@ describe('R30 Interviews view', () => {
         interviewers: [{ name: 'Grace Hopper', title: '', email: '' }],
       }),
     );
-    const upcoming = await screen.findByRole('region', { name: /upcoming/i });
+    const upcoming = await screen.findByRole('tabpanel', { name: 'Upcoming' });
     const card = await within(upcoming).findByRole('article', { name: /acme/i });
     expect(card).toHaveTextContent('Grace Hopper');
     expect(card).toHaveTextContent(/america\/new_york/i);
@@ -102,7 +103,7 @@ describe('R30 Interviews view', () => {
     expect(await within(form).findByRole('alert')).toHaveTextContent(/date and time/i);
   });
 
-  it('lists past rounds separately', async () => {
+  it('lists past rounds on their own sub-tab (R73)', async () => {
     const past = view(
       {
         appId: 7,
@@ -120,10 +121,14 @@ describe('R30 Interviews view', () => {
       12,
     );
     api.interviewLists.mockResolvedValue({ upcoming: [], past: [past] });
+    const user = userEvent.setup();
     render(Interviews);
-    const region = await screen.findByRole('region', { name: /past/i });
-    const card = await within(region).findByRole('article', { name: /acme/i });
+    const upcoming = screen.getByRole('tabpanel', { name: 'Upcoming' });
+    expect(await within(upcoming).findByText(/no upcoming interviews/i)).toBeInTheDocument();
+    expect(within(upcoming).queryByRole('article')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Past' }));
+    const panel = screen.getByRole('tabpanel', { name: 'Past' });
+    const card = await within(panel).findByRole('article', { name: /acme/i });
     expect(card).toHaveTextContent('Passed');
-    expect(screen.getByRole('region', { name: /upcoming/i })).toHaveTextContent(/no upcoming interviews/i);
   });
 });

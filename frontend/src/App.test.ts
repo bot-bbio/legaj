@@ -63,7 +63,8 @@ describe('R44 navigation', () => {
     const nav = await mainNav();
     await userEvent.click(within(nav).getByRole('button', { name: 'Interviews' }));
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Interviews');
-    expect(screen.getByRole('heading', { level: 2, name: 'Follow-ups' })).toBeInTheDocument();
+    const sections = screen.getByRole('tablist', { name: 'Interviews sections' });
+    expect(within(sections).getByRole('tab', { name: /^Follow-ups/ })).toBeInTheDocument();
   });
 
   it('Files and Help open their own views', async () => {

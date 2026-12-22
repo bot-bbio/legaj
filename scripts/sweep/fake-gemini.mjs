@@ -41,8 +41,13 @@ function reply(schema, prompt) {
         start: '2021-03', end: '', current: true,
         bullets: [p.line, 'Cut the weekly reporting time from two days to two hours.'],
       }],
-      education: [{ school: 'Sentinel University', degree: 'BSc', field: 'Economics', location: 'Gdansk', start: '2015', end: '2019', details: '' }],
+      education: [{ school: 'Sentinel University', degree: 'BSc', field: 'Economics', location: 'Gdansk', start: '2015', end: '2019', gpa: '', details: '' }],
+      // Every field the schema requires must be here: the reader refuses a
+      // reply with one missing (R62's shape check), and the sweep stops at
+      // the resume step.
+      projects: [],
       skills: [{ category: 'Tools', items: ['SQL', 'Excel', 'Python'] }],
+      sections: [],
     };
   }
   if ('whyOptions' in props) {

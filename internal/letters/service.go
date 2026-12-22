@@ -30,7 +30,6 @@ type Draft struct {
 	// that was approved or replaced meanwhile. (Row IDs can't do this:
 	// SQLite reuses a deleted draft's ID for the next one.)
 	Rev        int64    `json:"rev"`
-	Style      string   `json:"style"`
 	Salutation string   `json:"salutation"`
 	Opening    string   `json:"opening"`
 	WhyOptions []string `json:"whyOptions"`
@@ -38,6 +37,10 @@ type Draft struct {
 	Body       []string `json:"body"`
 	Closing    string   `json:"closing"`
 	SignOff    string   `json:"signOff"`
+	// TooLong means the letter doesn't fit on one page: even LeGaJ's
+	// shorter redraft overflowed, or an edit made it longer (R72).
+	// Approving it fails until it's shortened.
+	TooLong bool `json:"tooLong"`
 }
 
 // Config wires the service.
@@ -92,15 +95,10 @@ func (s *Service) Draft(ctx context.Context, appID int64) (Draft, error) {
 	if err := profile.CheckReady(p); err != nil {
 		return Draft{}, err
 	}
-	var style Style
-	if err := s.cfg.DB.Tx(ctx, func(tx *sql.Tx) error {
-		var err error
-		style, err = takeStyle(ctx, tx)
-		return err
-	}); err != nil {
-		return Draft{}, apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't prepare the letter.")
+	tpl, err := s.Template(ctx)
+	if err != nil {
+		return Draft{}, err
 	}
-
 	rule, err := LoadCompanyRule(ctx, s.cfg.DB, app, p)
 	if err != nil {
 		return Draft{}, err
@@ -109,7 +107,7 @@ func (s *Service) Draft(ctx context.Context, appID int64) (Draft, error) {
 	var model string
 	reason := ""
 	for attempt := 1; attempt <= 2; attempt++ {
-		a, model, reason, err = s.attempt(ctx, app, p, style, rule, reason)
+		a, model, reason, err = s.attempt(ctx, app, p, tpl, rule, reason)
 		if err != nil {
 			return Draft{}, err
 		}
@@ -121,9 +119,16 @@ func (s *Service) Draft(ctx context.Context, appID int64) (Draft, error) {
 		return Draft{}, apperr.Wrap(errors.New("letter draft rejected twice: "+reason), apperr.CodeAIInvalidOutput,
 			"Gemini's letter didn't pass LeGaJ's checks twice. Try generating it again.")
 	}
-	d := Draft{
-		Style: style.ID, Salutation: a.Salutation, Opening: a.Opening, WhyOptions: a.WhyOptions,
-		Body: a.Body, Closing: a.Closing, SignOff: a.SignOff,
+	d := draftOf(a)
+	// A letter that overflows one page is redrafted shorter once; if that
+	// one overflows too, fails a check or can't be had, the first is kept
+	// and flagged (R72). A cancelled request fails the save just below.
+	if d.TooLong = s.overflows(d, p, app); d.TooLong {
+		shorter, shorterModel, reason, err := s.attempt(ctx, app, p, tpl, rule, shorterNote)
+		if err == nil && reason == "" {
+			d, model = draftOf(shorter), shorterModel
+			d.TooLong = s.overflows(d, p, app)
+		}
 	}
 	rev, err := s.saveDraft(ctx, appID, d, model)
 	if err != nil {
@@ -133,11 +138,29 @@ func (s *Service) Draft(ctx context.Context, appID int64) (Draft, error) {
 	return d, nil
 }
 
+// shorterNote is the retry reason for a letter that overflowed one page.
+const shorterNote = "it doesn't fit on one page. Write it about a fifth shorter, keeping the same structure."
+
+func draftOf(a answer) Draft {
+	return Draft{
+		Salutation: a.Salutation, Opening: a.Opening, WhyOptions: a.WhyOptions,
+		Body: a.Body, Closing: a.Closing, SignOff: a.SignOff,
+	}
+}
+
+// overflows reports whether the letter, with its chosen why paragraph,
+// needs more than one page (R72). Other rendering problems are left to
+// approval, which names them.
+func (s *Service) overflows(d Draft, p profile.Profile, app store.Application) bool {
+	_, _, err := pdf.Fit(ToPDF(d, p, app, s.cfg.Now()))
+	return errors.Is(err, pdf.ErrDoesntFit)
+}
+
 // attempt makes one AI call and returns the letter with the model that
 // wrote it (R68). A schema failure or a failed check comes back as a reason
 // to retry; any other error is returned as is.
-func (s *Service) attempt(ctx context.Context, app store.Application, p profile.Profile, style Style, rule CompanyRule, retryReason string) (a answer, model, reason string, err error) {
-	prompt, err := userPrompt(app, p, style, retryReason)
+func (s *Service) attempt(ctx context.Context, app store.Application, p profile.Profile, tpl Template, rule CompanyRule, retryReason string) (a answer, model, reason string, err error) {
+	prompt, err := userPrompt(app, p, tpl, retryReason)
 	if err != nil {
 		return answer{}, "", "", apperr.Wrap(err, apperr.CodeInternal, apperr.GenericMessage)
 	}
@@ -156,7 +179,7 @@ func (s *Service) attempt(ctx context.Context, app store.Application, p profile.
 	if err != nil {
 		return answer{}, "", "it wasn't the expected JSON.", nil
 	}
-	return a, resp.Model, check(a, app.Company, rule), nil
+	return a, resp.Model, check(a, app, p, rule), nil
 }
 
 // saveDraft stores d, written by model, as the application's only current

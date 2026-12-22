@@ -6,7 +6,6 @@ import type { DocumentVersion, Draft, DraftPart } from '../lib/api';
 
 const draft = (): Draft => ({
   rev: 1,
-  style: 'direct',
   salutation: 'Dear Hiring Team,',
   opening: 'I am applying to Acme.',
   whyOptions: ['Why A about Acme.', 'Why B about Acme.', 'Why C about Acme.'],
@@ -14,6 +13,7 @@ const draft = (): Draft => ({
   body: ['At Babbage & Co I wrote the first algorithm.'],
   closing: 'I would welcome a conversation.',
   signOff: 'Sincerely,',
+  tooLong: false,
 });
 
 const api = {

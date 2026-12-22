@@ -5,7 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
+
+	"github.com/bot-bbio/legaj/internal/profile"
+	"github.com/bot-bbio/legaj/internal/store"
 )
 
 // outputSchema is the drafting answer. Exactly three "why" options; Gemini
@@ -63,12 +67,19 @@ func FindPlaceholder(s string) string { return placeholder.FindString(s) }
 // they're for, or that name another company from the pipeline (a letter
 // written for the wrong company, R21). It returns a reason suitable for the
 // retry note, or "" when the draft is acceptable.
-func check(a answer, company string, rule CompanyRule) string {
+func check(a answer, app store.Application, p profile.Profile, rule CompanyRule) string {
+	company := app.Company
 	all := append([]string{a.Salutation, a.Opening, a.Closing, a.SignOff}, append(a.WhyOptions, a.Body...)...)
 	for _, s := range all {
 		if m := placeholder.FindString(s); m != "" {
 			return "it contained the placeholder " + strconvQuote(m) + "."
 		}
+		if reason := checkRules(s, app); reason != "" {
+			return reason
+		}
+	}
+	if reason := checkSignOff(a.SignOff, p); reason != "" {
+		return reason
 	}
 	if company = strings.TrimSpace(company); company != "" {
 		if !rule.Names(strings.Join(append([]string{a.Opening}, a.WhyOptions...), "\n")) {
@@ -79,6 +90,57 @@ func check(a answer, company string, rule CompanyRule) string {
 		if other := rule.Wrong(s); other != "" {
 			return "it named another company, " + strconvQuote(other) + ", instead of " + strconvQuote(company) + "."
 		}
+	}
+	return ""
+}
+
+// checkRules applies V1's letter rules to one paragraph (R72): it never
+// says where the job was listed, holds no contact details (the header has
+// them), and calls the role without a job board's "| Remote | $80k". A
+// letter to LinkedIn or Indeed itself may name it.
+func checkRules(s string, app store.Application) string {
+	for _, m := range sourceRE.FindAllString(s, -1) {
+		if !strings.Contains(squash(app.Company), sourceWord(m)) {
+			return "it said where the job was listed (" + strconvQuote(m) + "); a letter never names the job board or site."
+		}
+	}
+	if emailRE.MatchString(s) {
+		return "it included an email address; contact details are in the letter's header, not its text."
+	}
+	if strings.Contains(s, "|") {
+		return "it copied a \"|\" from the job title; call the role " + strconvQuote(CleanRole(app.Role)) + "."
+	}
+	return ""
+}
+
+// squash lower-cases s and drops its spaces: "Linked In Corp" is
+// "linkedincorp".
+func squash(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), "")) }
+
+// sourceWord is the site a source mention names, squashed, without its
+// preposition or ".com": "on Indeed" and "indeed.com" are "indeed".
+func sourceWord(m string) string {
+	words := strings.Fields(strings.ToLower(m))
+	if len(words) > 1 && slices.Contains([]string{"on", "via", "through", "from", "at", "in"}, words[0]) {
+		words = words[1:]
+	}
+	return strings.TrimSuffix(strings.Join(words, ""), ".com")
+}
+
+// checkSignOff requires the sign-off to be a phrase alone, such as
+// "Sincerely,": the name is added below it and nothing may follow the
+// name (R72), so a name, a second line or contact details in it fail.
+func checkSignOff(s string, p profile.Profile) string {
+	bad := strings.ContainsAny(s, "\n\r@/0123456789") || strings.Contains(strings.ToLower(s), "www.")
+	names := nameForms(p.FullName)
+	if words := strings.Fields(p.FullName); len(words) > 1 {
+		names = append(names, nameForms(words[0])...)
+	}
+	for _, re := range names {
+		bad = bad || re.MatchString(s)
+	}
+	if bad {
+		return "the sign-off held more than its closing phrase; end with a phrase alone, such as \"Sincerely,\": LeGaJ adds the name below it and nothing comes after the name."
 	}
 	return ""
 }

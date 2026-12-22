@@ -64,6 +64,15 @@ func (s *Service) SaveDraft(ctx context.Context, appID int64, d Draft) (Draft, e
 	if d.Rev <= 0 {
 		return Draft{}, errDraftChanged
 	}
+	app, err := s.loadApp(ctx, appID)
+	if err != nil {
+		return Draft{}, err
+	}
+	p, err := s.cfg.Profile.Get(ctx)
+	if err != nil {
+		return Draft{}, err
+	}
+	d.TooLong = s.overflows(d, p, app) // the edit decides, not the client
 	return s.updateDraft(ctx, appID, d.Rev, func(cur *Draft) error {
 		*cur = d
 		return nil
@@ -129,9 +138,13 @@ func (s *Service) RegenerateParagraph(ctx context.Context, appID int64, part Par
 	if err != nil {
 		return Draft{}, err
 	}
+	tpl, err := s.Template(ctx)
+	if err != nil {
+		return Draft{}, err
+	}
 	reason := ""
 	for attempt := 1; attempt <= 2; attempt++ {
-		base, err := userPrompt(app, p, Style{Instruction: StyleInstruction(d.Style)}, reason)
+		base, err := userPrompt(app, p, tpl, reason)
 		if err != nil {
 			return Draft{}, apperr.Wrap(err, apperr.CodeInternal, apperr.GenericMessage)
 		}
@@ -166,6 +179,9 @@ func (s *Service) RegenerateParagraph(ctx context.Context, appID int64, part Par
 			reason = "it named another company, " + strconvQuote(other) + ", instead of " + strconvQuote(app.Company) + "."
 			continue
 		}
+		if reason = checkRules(out.Paragraph, app); reason != "" {
+			continue
+		}
 		paragraph := strings.TrimSpace(out.Paragraph)
 		// Write only this paragraph into the draft as stored now: edits made
 		// while Gemini worked survive, and an approved or replaced draft is
@@ -176,6 +192,7 @@ func (s *Service) RegenerateParagraph(ctx context.Context, appID int64, part Par
 				return err
 			}
 			*at = paragraph
+			cur.TooLong = s.overflows(*cur, p, app)
 			return nil
 		})
 	}

@@ -185,32 +185,6 @@ func TestR35_InjectionTextStaysInDataBlock(t *testing.T) {
 	}
 }
 
-func TestR21_StyleRotatesAcross4(t *testing.T) {
-	f := newFixture(t)
-	id := f.app(t, "Acme", "JD")
-	var styles []string
-	for range 5 {
-		f.ai.Push(reply(t, "Acme"))
-		d, err := f.svc.Draft(ctx, id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		styles = append(styles, d.Style)
-	}
-	seen := map[string]bool{}
-	for _, s := range styles[:4] {
-		seen[s] = true
-	}
-	if len(seen) != 4 || styles[4] != styles[0] {
-		t.Fatalf("styles = %v, want 4 distinct then a repeat", styles)
-	}
-	for i, req := range f.ai.Requests() {
-		if !strings.Contains(allText(req), letters.StyleInstruction(styles[i])) {
-			t.Fatalf("draft %d's prompt lacks its style instruction", i)
-		}
-	}
-}
-
 func TestR21_ThreeWhyOptionsParsed(t *testing.T) {
 	f := newFixture(t)
 	id := f.app(t, "Acme", "JD")

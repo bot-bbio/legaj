@@ -169,7 +169,7 @@ func (s *Service) Generate(ctx context.Context, appID int64, question string) (A
 	for attempt := 1; attempt <= 2; attempt++ {
 		var task strings.Builder
 		fmt.Fprintf(&task, "Answer this application form question for the %q role at %q:\n%q\n",
-			app.Role, app.Company, letters.StripMarkers(question))
+			letters.CleanRole(app.Role), app.Company, letters.StripMarkers(question))
 		if reason != "" {
 			fmt.Fprintf(&task, "%s %s Fix that and answer again.\n", letters.RetryNote, reason)
 		}

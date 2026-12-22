@@ -15,7 +15,7 @@ Everything you put into LeGaJ is stored in your Windows user profile, in `%LOCAL
 | Daily database backups (the last 7, plus copies taken before upgrades) | `backups\` |
 | A log of errors and events, with your key, email addresses and phone numbers removed | `logs\` |
 
-**Your save folder.** Once you choose a folder for your documents (`Documents\LeGaJ` unless you pick another), LeGaJ makes `Cover Letters`, `Resumes` and `Old Docs` in it and puts a copy of your current resume in `Resumes`. Nothing is saved there before you choose. If the folder syncs to OneDrive or Google Drive, LeGaJ tells you before you confirm, because what LeGaJ saves there is then uploaded by that service.
+**Your save folder.** Once you choose a folder for your documents (`Documents\LeGaJ` unless you pick another), LeGaJ makes `Cover Letters`, `Resumes` and `Old Docs` in it and puts a copy of your current resume in `Resumes`. Approved letters go to `Cover Letters`, named after the company and role; when you upload a new resume, the old copy moves to `Old Docs` with the date. LeGaJ never writes over a file there: a name already taken gets a counter. Nothing is saved there before you choose. If the folder syncs to OneDrive or Google Drive, LeGaJ tells you before you confirm, because what LeGaJ saves there is then uploaded by that service.
 
 Your **Gemini API key** is not in that folder. It's stored in **Windows Credential Manager** (entry `LeGaJ:gemini-api-key`), encrypted with your Windows login. LeGaJ only ever shows its last four characters.
 
@@ -54,6 +54,6 @@ LeGaJ never sends email. For a follow-up it opens a draft in Gmail, Outlook or y
 
 ## Removing your data
 
-- Delete an application in Pipeline and, after the 10-second undo window, it is removed with its letters (the PDF files too), interview rounds and their calendar files, follow-ups and draft answers. Answers you approved stay in your answer bank until you remove them there.
+- Delete an application in Pipeline and, after the 10-second undo window, it is removed with its letters, interview rounds and their calendar files, follow-ups and draft answers. Letter PDFs in your save folder go to the Recycle Bin, so you can restore them; a letter you located yourself, or changed after LeGaJ saved it, is never deleted, and on a drive without a Recycle Bin (a network or USB drive, Google Drive) LeGaJ leaves its letters there. Answers you approved stay in your answer bank until you remove them there.
 - **Remove** in Settings deletes the Gemini key from Credential Manager.
 - When you uninstall, LeGaJ asks **"Keep your applications and documents?"**. **No** deletes `%LOCALAPPDATA%\LeGaJ`, the WebView2 profile and the saved key. Your save folder is never deleted.

@@ -83,7 +83,7 @@ internal/
   profile/ resume/   the profile; resumes kept unchanged and read field by field, a bad field left blank and listed
   letters/ answers/  grounded drafting with validation and one retry
   jobs/              background generation: 2 at a time, rate-limit backoff
-  pdf/ documents/    one-page cover-letter PDFs, versioned per application
+  pdf/ documents/    one-page cover-letter PDFs, "<Company> - <Role>.pdf" in Cover Letters
   followups/         templates, due rules (local calendar days), compose links
   interviews/        rounds, .ics export, questions to ask
   ai/gemini/         the Gemini client (structured JSON output, schema-checked)

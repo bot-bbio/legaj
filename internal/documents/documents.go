@@ -1,10 +1,13 @@
-// Package documents writes approved cover letters as versioned PDFs (R22).
+// Package documents writes approved cover letters as versioned PDFs (R22,
+// R55).
 //
-// Every approval is a new version in the application's own folder:
-// documents/<appID>_<Company>/<Company>_<Role>_Cover_Letter_v<N>.pdf. A
-// version is never overwritten, so a second letter for the same company
-// can't destroy the first (V1 bug U3), and a v1 held open by a PDF viewer
-// can't block writing v2.
+// Once the user has chosen a save folder, every approval is a new file in
+// its Cover Letters folder: "<Company> - <Role>.pdf", then " v2", " v3";
+// a second live application with the same company and role adds its
+// location or a count (D61). Until then, letters go to the data folder as
+// in V2: documents/<appID>_<Company>/<Company>_<Role>_Cover_Letter_v<N>.pdf.
+// No file is ever written over, so a second letter can't destroy the first
+// (V1 bug U3), and a v1 held open by a PDF viewer can't block v2.
 package documents
 
 import (
@@ -22,6 +25,7 @@ import (
 
 	"github.com/bot-bbio/legaj/internal/apperr"
 	"github.com/bot-bbio/legaj/internal/events"
+	"github.com/bot-bbio/legaj/internal/files"
 	"github.com/bot-bbio/legaj/internal/pdf"
 	"github.com/bot-bbio/legaj/internal/store"
 )
@@ -34,7 +38,7 @@ type Version struct {
 	DocumentID int64  `json:"documentId"`
 	AppID      int64  `json:"appId"`
 	Version    int    `json:"version"`
-	Path       string `json:"path"` // relative to the data folder, slash-separated
+	Path       string `json:"path"` // relative to its folder: the data folder (slash-separated) or the save folder
 }
 
 // ApprovedHook runs inside the transaction that records an approved
@@ -49,6 +53,8 @@ type Service struct {
 	dir        string
 	now        func() time.Time
 	onApproved ApprovedHook
+	saveFolder SaveFolder
+	files      Binner
 }
 
 // NewService creates the service. dir is the data folder.
@@ -99,7 +105,12 @@ func (s *Service) write(ctx context.Context, appID, draftID, draftRev int64, l p
 	if err != nil {
 		return Version{}, apperr.Wrap(err, apperr.CodeInternal, apperr.GenericMessage)
 	}
+	saveDir, err := s.saveDir(ctx)
+	if err != nil {
+		return Version{}, storageErr(err)
+	}
 	var out Version
+	written := "" // the PDF this approval wrote, removed if it doesn't commit
 	err = s.db.Tx(ctx, func(tx *sql.Tx) error {
 		var company, role string
 		err := tx.QueryRowContext(ctx, `SELECT company, role FROM applications WHERE id = ? AND deleted_at IS NULL`, appID).Scan(&company, &role)
@@ -129,24 +140,26 @@ func (s *Service) write(ctx context.Context, appID, draftID, draftRev int64, l p
 			WHERE application_id = ? AND kind = 'letter'`, appID).Scan(&maxV); err != nil {
 			return storageErr(err)
 		}
-		folder := path.Join(Folder, appFolder(appID, company))
 		v := maxV + 1
-		rel := path.Join(folder, letterFile(appID, company, role, v))
-		// Never overwrite: skip any version whose file already exists
-		// (e.g. left by a commit that failed after the write).
-		for exists(s.abs(rel)) {
-			v++
-			rel = path.Join(folder, letterFile(appID, company, role, v))
+		root, rel, abs := rootData, "", ""
+		if saveDir != "" {
+			root = rootSave
+			if rel, err = saveLetter(ctx, tx, saveDir, appID, v, data); err != nil {
+				return storageErr(err)
+			}
+			abs = filepath.Join(saveDir, rel)
+		} else {
+			if rel, v, err = s.dataLetter(appID, company, role, v, data); err != nil {
+				return err
+			}
+			abs = s.abs(rel)
 		}
-		if err := pdf.Save(s.abs(rel), data); err != nil {
-			return err
-		}
+		written = abs
 		now := store.FormatTime(s.now())
 		res, err := tx.ExecContext(ctx, `INSERT INTO documents
-			(application_id, kind, status, version, body, file_path, created_at, updated_at, approved_at, model)
-			VALUES (?, 'letter', 'approved', ?, ?, ?, ?, ?, ?, ?)`, appID, v, string(body), rel, now, now, now, model)
+			(application_id, kind, status, version, body, file_root, file_path, file_sha256, created_at, updated_at, approved_at, model)
+			VALUES (?, 'letter', 'approved', ?, ?, ?, ?, ?, ?, ?, ?, ?)`, appID, v, string(body), root, rel, sum(data), now, now, now, model)
 		if err != nil {
-			_ = os.Remove(s.abs(rel)) // the row didn't land; don't leave an orphan
 			return storageErr(err)
 		}
 		id, err := res.LastInsertId()
@@ -155,7 +168,6 @@ func (s *Service) write(ctx context.Context, appID, draftID, draftRev int64, l p
 		}
 		if s.onApproved != nil {
 			if err := s.onApproved(ctx, tx, appID); err != nil {
-				_ = os.Remove(s.abs(rel))
 				return err
 			}
 		}
@@ -163,6 +175,9 @@ func (s *Service) write(ctx context.Context, appID, draftID, draftRev int64, l p
 		return nil
 	})
 	if err != nil {
+		if written != "" {
+			_ = os.Remove(written) // the row didn't land; don't leave an orphan
+		}
 		return Version{}, apperr.Public(err)
 	}
 	// The approval may also have moved the row to Ready (R26).
@@ -171,14 +186,36 @@ func (s *Service) write(ctx context.Context, appID, draftID, draftRev int64, l p
 	return out, nil
 }
 
+// dataLetter writes a letter into the data folder, V2's way, until a save
+// folder is chosen: documents/<appID>_<Company>/<…>_v<N>.pdf, skipping any
+// version whose file exists (left by a commit that failed after the
+// write), and returns its path and version.
+func (s *Service) dataLetter(appID int64, company, role string, v int, data []byte) (string, int, error) {
+	folder := path.Join(Folder, appFolder(appID, company))
+	if err := os.MkdirAll(s.abs(folder), 0o700); err != nil {
+		return "", 0, storageErr(err)
+	}
+	for tries := 0; tries < maxSkips; tries++ {
+		rel := path.Join(folder, letterFile(appID, company, role, v))
+		err := files.WriteNew(s.abs(rel), data)
+		if errors.Is(err, fs.ErrExist) {
+			v++
+			continue
+		}
+		if err != nil {
+			return "", 0, storageErr(err)
+		}
+		return rel, v, nil
+	}
+	return "", 0, storageErr(fmt.Errorf("no free version under %s", folder))
+}
+
+// maxSkips bounds the versions dataLetter skips past files already there.
+const maxSkips = 1000
+
 // abs turns a stored relative path into an absolute one.
 func (s *Service) abs(rel string) string {
 	return filepath.Join(s.dir, filepath.FromSlash(rel))
-}
-
-func exists(p string) bool {
-	_, err := os.Stat(p)
-	return err == nil
 }
 
 func storageErr(err error) error {
@@ -239,21 +276,20 @@ func (s *Service) Latest(ctx context.Context) (map[int64]Version, error) {
 var errNoLetter = apperr.New(apperr.CodeNotFound, "This application has no approved letter yet.")
 
 // LatestFor returns an application's newest approved letter as an
-// absolute path, for opening it or its folder.
+// absolute path, for opening it or its folder; a letter that isn't where
+// LeGaJ saved it is CodeNotFound, with Locate… and Make it again offered.
 func (s *Service) LatestFor(ctx context.Context, appID int64) (string, error) {
-	var path sql.NullString
-	err := s.db.Reader().QueryRowContext(ctx, `SELECT d.file_path FROM documents d
-		JOIN applications a ON a.id = d.application_id
-		WHERE d.application_id = ? AND d.kind = 'letter' AND d.status = 'approved' AND a.deleted_at IS NULL
-		ORDER BY d.version DESC LIMIT 1`, appID).Scan(&path)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && path.String == "") {
-		return "", errNoLetter
-	}
+	lf, err := s.LatestFile(ctx, appID)
 	if err != nil {
-		return "", readErr(err)
+		return "", err
 	}
-	return s.abs(path.String), nil
+	if lf.Missing {
+		return "", errLetterMissing
+	}
+	return lf.Path, nil
 }
+
+var errLetterMissing = apperr.New(apperr.CodeNotFound, "That letter isn't where LeGaJ saved it: it was renamed, moved or deleted. Use Locate… to find it, or Make it again.")
 
 func readErr(err error) error {
 	return apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't read your letters.")

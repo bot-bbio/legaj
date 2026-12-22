@@ -211,12 +211,18 @@ func (c *Core) Ready() (*Services, error) {
 // folder. Until the database is ready, or if the setting can't be read,
 // only the data folder.
 func (c *Core) fileRoots(ctx context.Context) ([]string, error) {
-	roots := []string{c.Dir}
 	svc, err := c.Ready()
 	if err != nil {
-		return roots, nil
+		return []string{c.Dir}, nil
 	}
-	if f, err := svc.SaveFolder.Current(ctx); err == nil && f.Chosen {
+	return c.roots(ctx, svc.SaveFolder)
+}
+
+// roots are the data folder and, once the user has chosen it, the save
+// folder sf keeps.
+func (c *Core) roots(ctx context.Context, sf *savefolder.Service) ([]string, error) {
+	roots := []string{c.Dir}
+	if f, err := sf.Current(ctx); err == nil && f.Chosen {
 		roots = append(roots, f.Path)
 	}
 	return roots, nil
@@ -312,8 +318,17 @@ func (c *Core) open(ctx context.Context) (store.Startup, error) {
 		DB: db, Bus: c.Bus, Dir: c.Dir, AI: svc.AI, Now: c.Now,
 		Model: svc.model,
 	})
-	svc.Files = files.New(c.fileRoots)
-	svc.SaveFolder = savefolder.New(savefolder.Config{DB: db, Bus: c.Bus, DataDir: c.Dir, Resume: svc.Resume.CurrentFile})
+	// The services' own roots: the startup purge bins letters (R81) before
+	// the services are published, when fileRoots sees only the data folder.
+	svc.Files = files.New(func(ctx context.Context) ([]string, error) { return c.roots(ctx, svc.SaveFolder) })
+	svc.SaveFolder = savefolder.New(savefolder.Config{DB: db, Bus: c.Bus, DataDir: c.Dir, Resume: svc.Resume.CurrentFile, Now: c.Now})
+	// A new resume files the old copy in Old Docs (R55); a failure there
+	// doesn't undo the upload, it's logged.
+	svc.Resume.AfterStore(func(ctx context.Context) {
+		if err := svc.SaveFolder.NewResume(ctx); err != nil {
+			c.Log.Warn("filing the old resume in Old Docs failed", "err", err)
+		}
+	})
 	tester := c.opts.KeyTester
 	if tester == nil {
 		tester = geminiKeyTester(c.Log, svc.model)
@@ -325,6 +340,11 @@ func (c *Core) open(ctx context.Context) (store.Startup, error) {
 		DefaultMaterials: svc.defaultMaterials,
 	})
 	svc.Documents = documents.NewService(db, c.Bus, c.Dir, c.Now)
+	svc.Documents.UseSaveFolder(func(ctx context.Context) (string, bool, error) {
+		f, err := svc.SaveFolder.Current(ctx)
+		return f.Path, f.Chosen, err
+	})
+	svc.Documents.UseFiles(svc.Files)
 	// Approving a letter applies the Ready rule in the same transaction (R26).
 	svc.Documents.OnApproved(func(ctx context.Context, tx *sql.Tx, appID int64) error {
 		_, err := svc.Stages.CheckReady(ctx, tx, appID)
@@ -357,9 +377,12 @@ func (c *Core) open(ctx context.Context) (store.Startup, error) {
 	svc.Jobs.Start(context.Background())
 	// Deleting rows cancels their queued and running generation (R13).
 	svc.Pipeline.OnDelete(svc.Jobs.CancelApps)
-	// A purged application's files go too: its letter PDFs and calendar
-	// exports (R13, PRIVACY.md). Registered before the startup purge.
+	// A purged application's files go too: its letters (from the data
+	// folder, and to the Recycle Bin from the save folder, R81) and its
+	// calendar exports (R13, PRIVACY.md). Registered before the startup
+	// purge.
 	dir, logger := c.Dir, c.Log
+	svc.Pipeline.OnPurging(svc.Documents.PurgeHook())
 	svc.Pipeline.OnPurge(func(ids []int64) {
 		if err := svc.Documents.RemoveFiles(ids); err != nil {
 			logger.Warn("removing purged letters failed", "err", err)

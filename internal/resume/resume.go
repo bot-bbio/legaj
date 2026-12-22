@@ -82,7 +82,15 @@ type Config struct {
 }
 
 // Service stores and parses resumes.
-type Service struct{ cfg Config }
+type Service struct {
+	cfg    Config
+	stored func(ctx context.Context)
+}
+
+// AfterStore sets what runs once a resume is stored and current: the save
+// folder files the old copy in Old Docs and copies the new one (R55).
+// Call it while wiring the app.
+func (s *Service) AfterStore(f func(ctx context.Context)) { s.stored = f }
 
 // NewService creates the service.
 func NewService(cfg Config) *Service {
@@ -202,6 +210,9 @@ func (s *Service) Store(ctx context.Context, name string, data []byte) (FileInfo
 		return FileInfo{}, apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't record your resume.")
 	}
 	s.cfg.Bus.Emit(events.Change(events.EntityResume, info.ID))
+	if s.stored != nil {
+		s.stored(ctx)
+	}
 	return info, nil
 }
 

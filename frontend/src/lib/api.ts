@@ -81,6 +81,8 @@ export type TemplateUpload = Plain<main.TemplateUpload>;
 export type SaveFolder = Plain<savefolder.Folder>;
 export type SaveFolderCheck = Plain<savefolder.Check>;
 export type SaveFolderPick = Plain<main.SaveFolderPick>;
+export type LetterFile = Plain<documents.LetterFile>;
+export type LocateResult = Plain<main.LocateResult>;
 export type Answer = Plain<answers.Answer>;
 export type Suggestion = Plain<answers.Suggestion>;
 export type DueView = Plain<main.DueView>;
@@ -171,6 +173,12 @@ export const api = {
   openLetter: (appId: number): Promise<void> => LettersAPI.OpenLetter(appId),
   /** Opens the folder holding an application's letters, to attach one on a job site. */
   showLetterFolder: (appId: number): Promise<void> => LettersAPI.ShowLetterFolder(appId),
+  /** The newest letter's file, and whether it's still where LeGaJ saved it (R55). */
+  letterFile: (appId: number): Promise<LetterFile> => LettersAPI.LetterFile(appId),
+  /** Locate…: points a moved or renamed letter at the PDF the user picks in the save folder. */
+  locateLetter: (appId: number): Promise<LocateResult> => LettersAPI.LocateLetter(appId),
+  /** Make it again: writes the approved letter afresh under its name. */
+  remakeLetter: (appId: number): Promise<LetterFile> => LettersAPI.RemakeLetter(appId),
   generateLetters: (appIds: number[]): Promise<GenerateResult> => LettersAPI.Generate(appIds),
   approveAll: (appIds: number[]): Promise<ApproveAllResult> => LettersAPI.ApproveAll(appIds),
   reviewQueue: (): Promise<ReviewItem[]> => LettersAPI.ReviewQueue(),

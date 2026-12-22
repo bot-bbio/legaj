@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/bot-bbio/legaj/internal/apperr"
 	"github.com/bot-bbio/legaj/internal/apphome"
@@ -74,6 +75,8 @@ type Config struct {
 	DataDir string
 	// Resume is the current resume, copied into Resumes on a choice.
 	Resume CurrentResume
+	// Now dates the copies filed in Old Docs; time.Now when nil.
+	Now func() time.Time
 }
 
 // Service manages the save folder.
@@ -206,17 +209,23 @@ type tracked struct {
 	rel   string // its path inside the save folder
 }
 
-// trackedFiles lists every file LeGaJ keeps in the save folder.
+// pathColumn is each tracking table's column holding the file's path.
+var pathColumn = map[string]string{"resume_files": "saved_path", "documents": "file_path"}
+
+// trackedFiles lists every file LeGaJ keeps in the save folder: resume
+// copies and letters, the ones the user located included.
 func trackedFiles(ctx context.Context, tx *sql.Tx) ([]tracked, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id, saved_path FROM resume_files WHERE saved_path IS NOT NULL ORDER BY id`)
+	rows, err := tx.QueryContext(ctx, `SELECT 'resume_files', id, saved_path FROM resume_files WHERE saved_path IS NOT NULL
+		UNION ALL SELECT 'documents', id, file_path FROM documents WHERE file_root = 'save' AND file_path IS NOT NULL
+		ORDER BY 1, 2`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []tracked
 	for rows.Next() {
-		t := tracked{table: "resume_files"}
-		if err := rows.Scan(&t.id, &t.rel); err != nil {
+		var t tracked
+		if err := rows.Scan(&t.table, &t.id, &t.rel); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
@@ -312,7 +321,7 @@ func (s *Service) move(ctx context.Context, tx *sql.Tx, from, to string, done *u
 		dst := filepath.Join(to, rel)
 		done.add(func() { _ = files.MoveNoReplace(dst, src) })
 		if rel != f.rel {
-			if _, err := tx.ExecContext(ctx, `UPDATE `+f.table+` SET saved_path = ? WHERE id = ?`, rel, f.id); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE `+f.table+` SET `+pathColumn[f.table]+` = ? WHERE id = ?`, rel, f.id); err != nil {
 				return apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't record where its files went. Nothing was moved.")
 			}
 		}
@@ -334,7 +343,7 @@ func (s *Service) copyResume(ctx context.Context, tx *sql.Tx, folder string, don
 	if err := tx.QueryRowContext(ctx, `SELECT saved_path FROM resume_files WHERE id = ?`, id).Scan(&have); err != nil {
 		return apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't read your resume's record.")
 	}
-	if have.Valid {
+	if have.Valid && inResumes(have.String) {
 		return nil
 	}
 	rel, err := files.FreeName(folder, filepath.Join(Resumes, files.SafeName(name)), func(dst string) error { return files.CopyNew(src, dst) })
@@ -347,4 +356,81 @@ func (s *Service) copyResume(ctx context.Context, tx *sql.Tx, folder string, don
 		return apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't record your resume's copy.")
 	}
 	return nil
+}
+
+// inResumes reports whether a tracked path is in the Resumes folder.
+func inResumes(rel string) bool {
+	dir, _, ok := strings.Cut(filepath.Clean(rel), string(filepath.Separator))
+	return ok && strings.EqualFold(dir, Resumes)
+}
+
+// NewResume files the previous resumes' copies in Old Docs, as "<name>
+// (<yyyy-mm-dd>)<ext>" with a counter for a second move on the same day,
+// and copies the current one into Resumes (R55). It does nothing until a
+// save folder is chosen. A pinned application (R10) points at the resume's
+// record, which stays, so the pin follows the file.
+func (s *Service) NewResume(ctx context.Context) error {
+	folder, chosen, err := s.chosen(ctx, s.cfg.DB.Reader())
+	if err != nil || !chosen {
+		return err
+	}
+	now := time.Now
+	if s.cfg.Now != nil {
+		now = s.cfg.Now
+	}
+	day := now().Format("2006-01-02")
+	var done undo
+	err = events.Mutate(ctx, s.cfg.DB, s.cfg.Bus, events.Change(events.EntityResume), func(tx *sql.Tx) error {
+		if s.cfg.Resume == nil {
+			return nil
+		}
+		cur, _, _, err := s.cfg.Resume(ctx)
+		if err != nil {
+			return err
+		}
+		rows, err := tx.QueryContext(ctx, `SELECT id, saved_path FROM resume_files WHERE saved_path IS NOT NULL AND id != ? ORDER BY id`, cur)
+		if err != nil {
+			return apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't list your resumes.")
+		}
+		var old []tracked
+		for rows.Next() {
+			t := tracked{table: "resume_files"}
+			if err := rows.Scan(&t.id, &t.rel); err != nil {
+				_ = rows.Close()
+				return apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't list your resumes.")
+			}
+			if filepath.IsLocal(t.rel) && inResumes(t.rel) {
+				old = append(old, t)
+			}
+		}
+		if err := rows.Close(); err != nil {
+			return apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't list your resumes.")
+		}
+		for _, t := range old {
+			src := filepath.Join(folder, t.rel)
+			if _, err := os.Lstat(src); errors.Is(err, fs.ErrNotExist) {
+				continue // the user moved it: theirs now
+			}
+			base := filepath.Base(t.rel)
+			ext := filepath.Ext(base)
+			name := files.SafeName(strings.TrimSuffix(base, ext) + " (" + day + ")" + ext)
+			if err := os.MkdirAll(filepath.Join(folder, OldDocs), 0o700); err != nil {
+				return apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't create its folders there.")
+			}
+			rel, err := files.FreeName(folder, filepath.Join(OldDocs, name), func(dst string) error { return files.MoveNoReplace(src, dst) })
+			if err != nil {
+				return apperr.Wrap(err, apperr.CodeStorage, fmt.Sprintf("LeGaJ couldn't move %s to Old Docs. If it's open in another program, close it and try again.", base))
+			}
+			dst := filepath.Join(folder, rel)
+			done.add(func() { _ = files.MoveNoReplace(dst, src) })
+			if _, err := tx.ExecContext(ctx, `UPDATE resume_files SET saved_path = ? WHERE id = ?`, rel, t.id); err != nil {
+				return apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't record where your old resume went.")
+			}
+		}
+		return s.copyResume(ctx, tx, folder, &done)
+	})
+	if err != nil {
+		done.revert()
+	}
+	return err
 }

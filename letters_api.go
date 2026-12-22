@@ -224,3 +224,53 @@ func (l *LettersAPI) ShowLetterFolder(appID int64) error {
 	}
 	return l.app.public("LettersAPI.ShowLetterFolder", c.Opener.OpenFolder(filepath.Dir(path)))
 }
+
+// pdfDialog asks for a letter the user moved or renamed (R55: Locate…).
+var pdfDialog = fileDialog{Title: "Find the letter", Filter: "Cover letter (PDF)", Pattern: "*.pdf"}
+
+// LocateResult is Locate…'s outcome; Cancelled means the dialog was
+// closed.
+type LocateResult struct {
+	Cancelled bool                 `json:"cancelled"`
+	File      documents.LetterFile `json:"file"`
+}
+
+// LetterFile returns an application's newest letter and whether its file
+// is still where LeGaJ saved it (R55).
+func (l *LettersAPI) LetterFile(appID int64) (documents.LetterFile, error) {
+	_, svc, err := l.app.services()
+	if err != nil {
+		return documents.LetterFile{}, err
+	}
+	f, err := svc.Documents.LatestFile(l.app.ctx, appID)
+	return f, l.app.public("LettersAPI.LetterFile", err)
+}
+
+// LocateLetter shows the open-file dialog and points the letter at the PDF
+// picked, which must be in the save folder (R55).
+func (l *LettersAPI) LocateLetter(appID int64) (LocateResult, error) {
+	_, svc, err := l.app.services()
+	if err != nil {
+		return LocateResult{}, err
+	}
+	path, err := l.app.pickFile(l.app.ctx, pdfDialog)
+	if err != nil {
+		return LocateResult{}, l.app.public("LettersAPI.LocateLetter", err)
+	}
+	if path == "" {
+		return LocateResult{Cancelled: true}, nil
+	}
+	f, err := svc.Documents.Locate(l.app.ctx, appID, path)
+	return LocateResult{File: f}, l.app.public("LettersAPI.LocateLetter", err)
+}
+
+// RemakeLetter writes the approved letter again, under its name (R55:
+// Make it again).
+func (l *LettersAPI) RemakeLetter(appID int64) (documents.LetterFile, error) {
+	_, svc, err := l.app.services()
+	if err != nil {
+		return documents.LetterFile{}, err
+	}
+	f, err := svc.Documents.Remake(l.app.ctx, appID)
+	return f, l.app.public("LettersAPI.RemakeLetter", err)
+}

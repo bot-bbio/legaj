@@ -3,7 +3,6 @@ package files_test
 import (
 	"context"
 	"crypto/rand"
-	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"io/fs"
@@ -244,45 +243,6 @@ func TestR57_RenameNeverReplaces(t *testing.T) {
 	}
 }
 
-// recycled finds original's entry in the user's Recycle Bin on its drive:
-// the $I file that records its path, and the $R file holding it. Only
-// LeGaJ's own test file is matched; nothing else there is reported.
-func recycled(t *testing.T, original string) (iFile, rFile string) {
-	t.Helper()
-	user, err := windows.GetCurrentProcessToken().GetTokenUser()
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := filepath.VolumeName(original) + `\$Recycle.Bin\` + user.User.Sid.String()
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatalf("can't read this user's Recycle Bin: %v", err)
-	}
-	for _, e := range entries {
-		if !strings.HasPrefix(e.Name(), "$I") {
-			continue
-		}
-		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
-		// Version 2 ($I files since Windows 10): version, size, deletion
-		// time, then the path's length in UTF-16 units and the path.
-		if err != nil || len(b) < 28 || binary.LittleEndian.Uint64(b) != 2 {
-			continue
-		}
-		n := int(binary.LittleEndian.Uint32(b[24:28]))
-		if len(b) < 28+2*n {
-			continue
-		}
-		u := make([]uint16, n)
-		for i := range u {
-			u[i] = binary.LittleEndian.Uint16(b[28+2*i:])
-		}
-		if strings.EqualFold(windows.UTF16ToString(u), original) {
-			return filepath.Join(dir, e.Name()), filepath.Join(dir, "$R"+strings.TrimPrefix(e.Name(), "$I"))
-		}
-	}
-	return "", ""
-}
-
 // TestR57_DeleteGoesToTheRecycleBin: a deleted file is in the Recycle Bin,
 // where the user can restore it. The test removes its own entry after.
 func TestR57_DeleteGoesToTheRecycleBin(t *testing.T) {
@@ -301,11 +261,10 @@ func TestR57_DeleteGoesToTheRecycleBin(t *testing.T) {
 	if exists(path) {
 		t.Fatal("the file is still in its folder")
 	}
-	iFile, rFile := recycled(t, resolved)
+	iFile, rFile := testenv.Recycled(t, resolved)
 	if iFile == "" {
 		t.Fatal("the file isn't in the Recycle Bin")
 	}
-	t.Cleanup(func() { _ = os.Remove(rFile); _ = os.Remove(iFile) })
 	if read(t, rFile) != "restore me" {
 		t.Fatal("the Recycle Bin's copy differs")
 	}

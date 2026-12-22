@@ -42,6 +42,7 @@ type Service struct {
 	mu       sync.Mutex
 	onDelete []func(ids []int64)
 	onPurge  []func(ids []int64)
+	purging  []PurgingHook
 }
 
 // NewService creates the service.
@@ -71,6 +72,19 @@ func (s *Service) OnPurge(hook func(ids []int64)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.onPurge = append(s.onPurge, hook)
+}
+
+// PurgingHook runs inside a purge's transaction, while the rows still
+// exist; what it returns runs once the purge commits.
+type PurgingHook func(ctx context.Context, tx *sql.Tx, ids []int64) (after func(), err error)
+
+// OnPurging registers a hook run inside the purge's transaction (R81: the
+// documents service lists the letters to bin while their rows are there).
+// A hook's error stops the purge.
+func (s *Service) OnPurging(hook PurgingHook) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.purging = append(s.purging, hook)
 }
 
 func (s *Service) changed(ids ...int64) events.Changed {
@@ -417,7 +431,12 @@ func (s *Service) PurgeDeleted(ctx context.Context) (int64, error) {
 // stay, unlinked). The purge hooks then remove the rows' files.
 func (s *Service) purge(ctx context.Context, where string, args ...any) (int64, error) {
 	var ids []int64
+	var afters []func()
+	s.mu.Lock()
+	purging := slices.Clone(s.purging)
+	s.mu.Unlock()
 	err := s.cfg.DB.Tx(ctx, func(tx *sql.Tx) error {
+		ids, afters = ids[:0], afters[:0]
 		rows, err := tx.QueryContext(ctx, fmt.Sprintf(`SELECT id FROM applications WHERE deleted_at IS NOT NULL AND %s ORDER BY id`, where), args...)
 		if err != nil {
 			return err
@@ -433,6 +452,15 @@ func (s *Service) purge(ctx context.Context, where string, args ...any) (int64, 
 		if err := rows.Close(); err != nil {
 			return err
 		}
+		if len(ids) > 0 {
+			for _, h := range purging {
+				after, err := h(ctx, tx, ids)
+				if err != nil {
+					return err
+				}
+				afters = append(afters, after)
+			}
+		}
 		for _, id := range ids {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM answers WHERE application_id = ? AND in_bank = 0`, id); err != nil {
 				return err
@@ -445,6 +473,9 @@ func (s *Service) purge(ctx context.Context, where string, args ...any) (int64, 
 	})
 	if err != nil {
 		return 0, storageErr(err)
+	}
+	for _, after := range afters {
+		after()
 	}
 	if len(ids) > 0 {
 		s.mu.Lock()

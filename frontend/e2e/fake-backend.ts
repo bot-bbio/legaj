@@ -16,6 +16,7 @@ import type {
   ApplicationRow,
   ClipStatus,
   DueView,
+  FileListing,
   OnboardingState,
   Profile,
   ResumeFileView,
@@ -45,6 +46,8 @@ export interface FakeData {
   bank: Answer[];
   due: DueView[];
   rounds: RoundLists;
+  /** The save folder's listing (R58). */
+  files: FileListing;
 }
 
 /** Installs the fake before any page script runs. */
@@ -73,6 +76,10 @@ export async function installFakeBackend(page: Page, data: FakeData): Promise<vo
       },
       LettersAPI: {
         ReviewQueue: () => d.reviewQueue,
+        LetterFile: (appId) => {
+          const f = d.files.files.find((x) => x.appId === appId && x.kind === 'letter');
+          return { documentId: Number(appId), path: f ? f.path : '', missing: !f };
+        },
         GetDraft: () => ({
           rev: 1,
           salutation: 'Dear Hiring Team,',
@@ -88,6 +95,7 @@ export async function installFakeBackend(page: Page, data: FakeData): Promise<vo
       AnswersAPI: { Bank: () => d.bank, List: () => [] },
       FollowupsAPI: { Due: () => d.due },
       InterviewsAPI: { Lists: () => d.rounds },
+      FilesAPI: { ListFiles: () => d.files },
     };
     const unhandled: string[] = [];
     const binding = (api: string): unknown =>
@@ -117,6 +125,7 @@ export async function installFakeBackend(page: Page, data: FakeData): Promise<vo
       'AnswersAPI',
       'FollowupsAPI',
       'InterviewsAPI',
+      'FilesAPI',
     ];
     // Runtime calls (events, clipboard, logging) all succeed and do nothing.
     const runtime = new Proxy(

@@ -2,8 +2,8 @@
   /**
    * One job, at full width inside the Pipeline tab (R50): Back to Pipeline,
    * company · role, the stage control, and the sections Details, Letter,
-   * Answers, Interviews and Files. Later items grow the sections: Files
-   * (32) and Interviews with the follow-up composer (33).
+   * Answers, Interviews and Files. Item 33 grows Interviews with the
+   * follow-up composer.
    */
   import StageControl from '../../components/StageControl.svelte';
   import type { ApplicationRow } from '../../lib/api';

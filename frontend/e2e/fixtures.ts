@@ -123,6 +123,25 @@ export function baseData(rows = 60): FakeData {
     bank: [],
     due: [],
     rounds: { upcoming: [], past: [] },
+    files: {
+      folder: 'C:\\Users\\alex\\Documents\\LeGaJ',
+      chosen: true,
+      // Every job with a letter has its PDF in the save folder.
+      files: apps
+        .filter((a) => a.letterVersion > 0)
+        .map((a) => ({
+          path: `C:\\Users\\alex\\Documents\\LeGaJ\\${a.company}\\Cover letter v1.pdf`,
+          name: 'Cover letter v1.pdf',
+          folder: a.company,
+          kind: 'letter',
+          appId: a.id,
+          company: a.company,
+          role: a.role,
+          size: 48_000,
+          modified: '2026-11-03T10:00:00Z',
+        })),
+      truncated: false,
+    },
     modelNotice: [],
   };
 }

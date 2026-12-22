@@ -7,8 +7,8 @@ import { navigate } from './route';
 export interface PipelineIntent {
   /** Show only this stage's rows. */
   stage?: Stage;
-  /** Open the Review panel (until the job page's letter section, item 30). */
-  review?: boolean;
+  /** Show only the rows with a letter waiting for review. */
+  waiting?: boolean;
 }
 
 const pending = writable<PipelineIntent | null>(null);

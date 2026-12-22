@@ -94,6 +94,7 @@ describe('R47 a click on a row opens its job page', () => {
     navigate('pipeline');
     api.listApplications.mockResolvedValue(rows);
     api.followupsDue.mockResolvedValue([]);
+    api.reviewQueue.mockResolvedValue([]);
     api.getApplication.mockImplementation((id) => {
       const r = rows.find((x) => x.id === id);
       return r ? Promise.resolve({ row: r, description: 'Build things.', notes: r.notes }) : Promise.reject('Not found.');

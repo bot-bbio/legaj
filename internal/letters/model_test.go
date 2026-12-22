@@ -26,3 +26,18 @@ func TestR68_LetterRecordsTheModel(t *testing.T) {
 		t.Fatalf("approved letter model = %q, want the draft's", model)
 	}
 }
+
+// TestR52_PendingNamesTheModel: the review queue carries each waiting
+// draft's model, for the job page's Letter section.
+func TestR52_PendingNamesTheModel(t *testing.T) {
+	f := newFixture(t)
+	id := f.app(t, "Acme", "JD")
+	f.draft(t, id, "Acme")
+	pending, err := f.svc.Pending(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 1 || pending[0].AppID != id || pending[0].Model != "fake" {
+		t.Fatalf("pending = %+v, want app %d written by the model that answered", pending, id)
+	}
+}

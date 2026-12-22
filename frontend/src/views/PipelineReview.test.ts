@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { get } from 'svelte/store';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -26,7 +26,13 @@ function emit(c: EntityChange): void {
   for (const l of listeners) l(c);
 }
 
-const row = (id: number, company: string, stage: string, materials: Materials = 'letter'): ApplicationRow => ({
+const row = (
+  id: number,
+  company: string,
+  stage: string,
+  materials: Materials = 'letter',
+  extra: Partial<ApplicationRow> = {},
+): ApplicationRow => ({
   id,
   company,
   role: `Role ${id}`,
@@ -40,7 +46,9 @@ const row = (id: number, company: string, stage: string, materials: Materials = 
   draftWaiting: false,
   createdAt: '2026-11-01T09:00:00Z',
   appliedAt: '',
+  ...extra,
 });
+const drafted = (id: number, company: string): ApplicationRow => row(id, company, 'lead', 'letter', { draftWaiting: true });
 
 const item = (appId: number, company: string, status: ReviewItem['status'], reason = ''): ReviewItem => ({
   appId,
@@ -48,10 +56,12 @@ const item = (appId: number, company: string, status: ReviewItem['status'], reas
   role: `Role ${appId}`,
   status,
   reason,
+  model: status === 'draft' ? 'gemini-3.1-flash-lite' : '',
 });
 
 const api = {
   listApplications: vi.fn<() => Promise<ApplicationRow[]>>(),
+  followupsDue: vi.fn(() => Promise.resolve([])),
   generateLetters: vi.fn<(ids: number[]) => Promise<GenerateResult>>(),
   reviewQueue: vi.fn<() => Promise<ReviewItem[]>>(),
   approveLetter: vi.fn<(id: number) => Promise<DocumentVersion>>(),
@@ -63,7 +73,6 @@ const api = {
   getDraft: vi.fn<(id: number) => Promise<Draft>>(),
   saveDraft: vi.fn<(id: number, d: Draft) => Promise<Draft>>((_id, d) => Promise.resolve(d)),
 };
-
 const draft: Draft = {
   rev: 1,
   salutation: 'Dear Hiring Team,',
@@ -79,15 +88,22 @@ vi.mock('../lib/api', () => ({ api }));
 
 const { default: Pipeline } = await import('./Pipeline.svelte');
 const { openPipeline } = await import('../lib/stores/pipelineIntent');
-const { navigate, route } = await import('../lib/stores/route');
+const { jobRoute, navigate, route } = await import('../lib/stores/route');
 
-describe('R23/R43 generate and review inside Pipeline', () => {
+const select = async (company: string): Promise<void> => {
+  const box = await screen.findByRole('checkbox', { name: new RegExp(`^select ${company},`, 'i') });
+  await userEvent.click(box);
+};
+const back = (): Promise<void> => userEvent.click(screen.getByRole('button', { name: '← Back to Pipeline' }));
+
+describe('R23/R43/R52 generate and review inside Pipeline', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     navigate('pipeline');
     listeners.clear();
     api.listApplications.mockResolvedValue([row(7, 'Acme', 'lead'), row(8, 'Globex', 'lead', 'answers')]);
     api.reviewQueue.mockResolvedValue([]);
+    api.getDraft.mockResolvedValue(draft);
     api.generateLetters.mockImplementation((ids) => Promise.resolve({ queued: ids, skipped: [] }));
     api.approveLetter.mockImplementation((id) =>
       Promise.resolve({ documentId: 1, appId: id, version: 1, path: `documents/${id}_Acme/Acme_Cover_Letter_v1.pdf` }),
@@ -109,7 +125,6 @@ describe('R23/R43 generate and review inside Pipeline', () => {
       clicks++;
       await user.click(el);
     };
-    api.getDraft.mockResolvedValue(draft);
     render(Pipeline);
 
     api.reviewQueue.mockResolvedValue([item(7, 'Acme', 'running')]);
@@ -120,6 +135,7 @@ describe('R23/R43 generate and review inside Pipeline', () => {
     // The background job finishes: Go reports a job change.
     api.reviewQueue.mockResolvedValue([item(7, 'Acme', 'draft')]);
     emit({ entity: 'job', ids: [7] });
+    expect(await within(letter).findByText('Written by gemini-3.1-flash-lite.')).toBeInTheDocument();
     await click(await within(letter).findByRole('button', { name: /^approve letter$/i }));
 
     expect(api.approveLetter).toHaveBeenCalledWith(7);
@@ -129,43 +145,68 @@ describe('R23/R43 generate and review inside Pipeline', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Acme · Role 7' })).toBeInTheDocument();
   });
 
-  it('Approve all approves every draft and keeps failures with their reasons', async () => {
+  it('no Review panel or Review button is left beside the table', async () => {
+    api.reviewQueue.mockResolvedValue([item(7, 'Acme', 'draft')]);
+    render(Pipeline);
+    await screen.findByRole('checkbox', { name: /^select acme,/i });
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Review' })).toBeNull();
+  });
+
+  it('each row follows its letter: Drafting…, then Review; a failure says so and opens why', async () => {
     const user = userEvent.setup();
-    api.reviewQueue.mockResolvedValue([
-      item(7, 'Acme', 'draft'),
-      item(8, 'Globex', 'draft'),
-      item(9, 'Initech', 'running'),
-    ]);
+    api.reviewQueue.mockResolvedValue([item(7, 'Acme', 'running')]);
+    render(Pipeline);
+    await user.click(await screen.findByRole('button', { name: 'Drafting… for Acme' }));
+    expect(await within(screen.getByRole('tabpanel', { name: 'Letter' })).findByText('Drafting your letter…')).toBeInTheDocument();
+    await back();
+
+    api.reviewQueue.mockResolvedValue([item(7, 'Acme', 'failed', 'Gemini is busy right now. Try again in a minute.')]);
+    emit({ entity: 'job', ids: [7] });
+    await user.click(await screen.findByRole('button', { name: 'Letter failed for Acme' }));
+    const letter = await screen.findByRole('tabpanel', { name: 'Letter' });
+    expect(await within(letter).findByText(/gemini is busy/i)).toBeInTheDocument();
+    await user.click(within(letter).getByRole('button', { name: 'Try again' }));
+    expect(api.generateLetters).toHaveBeenCalledWith([7]);
+    await user.click(within(letter).getByRole('button', { name: 'Dismiss' }));
+    expect(api.dismissJob).toHaveBeenCalledWith(7);
+  });
+
+  it('bulk Generate says the drafts are coming and where they show', async () => {
+    const user = userEvent.setup();
+    api.listApplications.mockResolvedValue([row(7, 'Acme', 'lead'), row(9, 'Initech', 'lead'), row(10, 'Hooli', 'applied')]);
+    api.generateLetters.mockResolvedValue({ queued: [7, 9], skipped: [{ appId: 10, reason: 'Only leads get a letter.' }] });
+    render(Pipeline);
+    await select('Acme');
+    await select('Initech');
+    await select('Hooli');
+    await user.click(screen.getByRole('button', { name: 'Generate letters' }));
+    expect(api.generateLetters).toHaveBeenCalledWith([7, 9, 10]);
+    expect(
+      await screen.findByText('Drafting 2 letters: each row shows Review when its draft is ready. 1 skipped: Only leads get a letter.'),
+    ).toBeInTheDocument();
+    expect(get(jobRoute)).toBeNull();
+  });
+
+  it('R23 Approve all in the bulk bar approves the selected drafts and keeps failures with their reasons', async () => {
+    const user = userEvent.setup();
+    api.listApplications.mockResolvedValue([drafted(7, 'Acme'), drafted(8, 'Globex'), row(9, 'Initech', 'lead')]);
+    api.reviewQueue.mockResolvedValue([item(7, 'Acme', 'draft'), item(8, 'Globex', 'draft'), item(9, 'Initech', 'running')]);
     api.approveAll.mockResolvedValue({
       approved: [{ documentId: 1, appId: 7, version: 1, path: 'p' }],
       failed: [{ appId: 8, reason: 'The letter doesn’t fit on one page. Shorten it and try again.' }],
     });
     render(Pipeline);
-    await user.click(await screen.findByRole('button', { name: /^review/i }));
-    const panel = await screen.findByRole('complementary', { name: /review/i });
-    await user.click(await within(panel).findByRole('button', { name: /approve all \(2\)/i }));
-
+    await user.click(await screen.findByRole('checkbox', { name: /select all/i }));
+    await user.click(screen.getByRole('button', { name: 'Approve all (2)' }));
     expect(api.approveAll).toHaveBeenCalledWith([7, 8]);
-    expect(await within(panel).findByText(/approved 1 letter/i)).toBeInTheDocument();
-    expect(within(panel).getByText(/globex.*doesn.t fit on one page/i)).toBeInTheDocument();
+    expect(await screen.findByText(/approved 1 letter/i)).toBeInTheDocument();
+    expect(screen.getByText(/globex.*doesn.t fit on one page/i)).toBeInTheDocument();
   });
 
-  it('a failed generation shows its reason and can be retried or dismissed', async () => {
+  it('R22 an approved letter opens from its row, and from its job page right after approval', async () => {
     const user = userEvent.setup();
-    api.reviewQueue.mockResolvedValue([item(8, 'Globex', 'failed', 'Gemini is busy right now. Try again in a minute.')]);
-    render(Pipeline);
-    await user.click(await screen.findByRole('button', { name: /^review/i }));
-    const entry = await screen.findByRole('listitem', { name: /globex/i });
-    expect(entry).toHaveTextContent(/gemini is busy/i);
-    await user.click(within(entry).getByRole('button', { name: /retry/i }));
-    expect(api.generateLetters).toHaveBeenCalledWith([8]);
-    await user.click(within(entry).getByRole('button', { name: /dismiss/i }));
-    expect(api.dismissJob).toHaveBeenCalledWith(8);
-  });
-
-  it('R22 an approved letter can be opened from its row and right after approval', async () => {
-    const user = userEvent.setup();
-    api.listApplications.mockResolvedValue([{ ...row(7, 'Acme', 'ready'), letterVersion: 2 }, row(8, 'Globex', 'lead')]);
+    api.listApplications.mockResolvedValue([{ ...row(7, 'Acme', 'ready'), letterVersion: 2 }, drafted(8, 'Globex')]);
     api.reviewQueue.mockResolvedValue([item(8, 'Globex', 'draft')]);
     render(Pipeline);
     await user.click(await screen.findByRole('button', { name: 'Actions for Acme' }));
@@ -175,54 +216,86 @@ describe('R23/R43 generate and review inside Pipeline', () => {
     const globex = screen.getByRole('group', { name: 'Actions for Globex' });
     expect(within(globex).queryByRole('button', { name: 'Open letter' })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /^review/i }));
-    const panel = await screen.findByRole('complementary', { name: /review/i });
-    const entry = await within(panel).findByRole('listitem', { name: /globex/i });
-    await user.click(within(entry).getByRole('button', { name: /^approve$/i }));
-    await user.click(await within(panel).findByRole('button', { name: /^open$/i }));
+    await user.click(screen.getByRole('button', { name: 'Review for Globex' }));
+    const letter = await screen.findByRole('tabpanel', { name: 'Letter' });
+    await user.click(await within(letter).findByRole('button', { name: 'Approve letter' }));
+    // The approval lands: the row has version 1 and nothing waits.
+    api.listApplications.mockResolvedValue([{ ...row(7, 'Acme', 'ready'), letterVersion: 2 }, { ...row(8, 'Globex', 'lead'), letterVersion: 1 }]);
+    api.reviewQueue.mockResolvedValue([]);
+    emit({ entity: 'document', ids: [8] });
+    expect(await within(letter).findByText('Version 1 is approved.')).toBeInTheDocument();
+    await user.click(within(letter).getByRole('button', { name: 'Open letter' }));
     expect(api.openLetter).toHaveBeenLastCalledWith(8);
-    await user.click(within(panel).getByRole('button', { name: /show in folder/i }));
+    await user.click(within(letter).getByRole('button', { name: 'Show in folder' }));
     expect(api.showLetterFolder).toHaveBeenCalledWith(8);
   });
 });
 
-describe('R22 open after approval', () => {
+describe('R52 Approve & next under "Waiting for review"', () => {
+  // Table order (the list's order) differs from both ID order and the queue's.
+  const tableOrder = [drafted(9, 'Initech'), row(4, 'Umbrella', 'lead'), drafted(3, 'Hooli'), drafted(7, 'Acme')];
+
   beforeEach(() => {
     vi.clearAllMocks();
     navigate('pipeline');
     listeners.clear();
-    api.listApplications.mockResolvedValue([row(8, 'Globex', 'lead')]);
-    api.reviewQueue.mockResolvedValue([item(8, 'Globex', 'draft')]);
-    api.approveLetter.mockImplementation((id) => Promise.resolve({ documentId: 1, appId: id, version: 1, path: 'p' }));
+    let approved = new Set<number>();
+    api.listApplications.mockImplementation(() =>
+      Promise.resolve(tableOrder.map((r) => (approved.has(r.id) ? { ...r, draftWaiting: false, letterVersion: 1 } : r))),
+    );
+    api.reviewQueue.mockImplementation(() =>
+      Promise.resolve(
+        [7, 3, 9].filter((id) => !approved.has(id)).map((id) => item(id, tableOrder.find((r) => r.id === id)?.company ?? '', 'draft')),
+      ),
+    );
+    api.getDraft.mockResolvedValue(draft);
+    api.approveLetter.mockImplementation((id) => {
+      approved = new Set([...approved, id]);
+      setTimeout(() => emit({ entity: 'document', ids: [id] }));
+      return Promise.resolve({ documentId: id, appId: id, version: 1, path: 'p' });
+    });
   });
 
-  it('keeps Open and Show in folder after a failed open, so the user can retry', async () => {
+  const heading = (): Promise<HTMLElement> => screen.findByRole('heading', { level: 1 });
+
+  it('walks the drafts in table order, from the one opened, then stops', async () => {
     const user = userEvent.setup();
-    api.openLetter.mockRejectedValueOnce('Windows couldn’t open that. Check that a PDF viewer is installed.');
+    openPipeline({ waiting: true });
     render(Pipeline);
-    await user.click(await screen.findByRole('button', { name: /^review/i }));
-    const panel = await screen.findByRole('complementary', { name: /review/i });
-    const entry = await within(panel).findByRole('listitem', { name: /globex/i });
-    await user.click(within(entry).getByRole('button', { name: /^approve$/i }));
-    await user.click(await within(panel).findByRole('button', { name: /^open$/i }));
-    expect(await within(panel).findByText(/pdf viewer/i)).toBeInTheDocument();
-    await user.click(within(panel).getByRole('button', { name: /^open$/i }));
-    expect(api.openLetter).toHaveBeenCalledTimes(2);
-  });
-});
+    await user.click(await screen.findByRole('button', { name: 'Review for Hooli' }));
+    expect(await heading()).toHaveTextContent('Hooli · Role 3');
 
-describe('R45 Review from Home', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    navigate('pipeline');
-    api.listApplications.mockResolvedValue([row(8, 'Globex', 'lead')]);
-    api.reviewQueue.mockResolvedValue([item(8, 'Globex', 'draft')]);
+    await user.click(await screen.findByRole('button', { name: 'Approve & next' }));
+    await waitFor(async () => expect(await heading()).toHaveTextContent('Acme · Role 7'));
+    expect(api.approveLetter).toHaveBeenLastCalledWith(3);
+    expect(await screen.findByText('Hooli: saved as version 1.')).toBeInTheDocument();
+
+    // Past the end of the table, the walk carries on from the top.
+    await user.click(await screen.findByRole('button', { name: 'Approve & next' }));
+    await waitFor(async () => expect(await heading()).toHaveTextContent('Initech · Role 9'));
+    expect(api.approveLetter).toHaveBeenLastCalledWith(7);
+
+    // The last draft left: plain Approve only.
+    expect(await screen.findByRole('button', { name: 'Approve letter' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Approve & next' })).toBeNull());
   });
 
-  it('opens Pipeline with the Review panel showing the drafts', async () => {
-    openPipeline({ review: true });
+  it('without the filter, a draft has Approve only', async () => {
+    const user = userEvent.setup();
     render(Pipeline);
-    const panel = await screen.findByRole('complementary', { name: 'Review' });
-    expect(await within(panel).findByText(/globex/i)).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Review for Hooli' }));
+    expect(await screen.findByRole('button', { name: 'Approve letter' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Approve & next' })).toBeNull();
+  });
+
+  it('R45 Review from Home opens Pipeline on the drafts waiting', async () => {
+    openPipeline({ waiting: true });
+    render(Pipeline);
+    expect(await screen.findByRole('checkbox', { name: /^select initech,/i })).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: /^select umbrella,/i })).toBeNull();
+    expect(within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: /waiting for review/i })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
   });
 });

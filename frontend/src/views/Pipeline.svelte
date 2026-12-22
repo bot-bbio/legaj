@@ -2,7 +2,6 @@
   import AnswerBank from '../components/AnswerBank.svelte';
   import BulkBar from '../components/BulkBar.svelte';
   import PasteJob from '../components/PasteJob.svelte';
-  import ReviewPanel from '../components/ReviewPanel.svelte';
   import RowActions from '../components/RowActions.svelte';
   import StageChips from '../components/StageChips.svelte';
   import StageControl from '../components/StageControl.svelte';
@@ -11,6 +10,7 @@
   import {
     MENU_LABELS,
     PRIMARY_LABELS,
+    letterJobOf,
     menuItems,
     primaryAction,
     type MenuKind,
@@ -24,12 +24,14 @@
   import { applicationsStore } from '../lib/stores/applications';
   import { dueStore } from '../lib/stores/due';
   import { takePipelineIntent } from '../lib/stores/pipelineIntent';
+  import { reviewStore } from '../lib/stores/review';
   import { closeJob, isDetailsField, jobRoute, openJob } from '../lib/stores/route';
   import JobPage from './Job/JobPage.svelte';
 
-  // Home's stage bars and its Review button open Pipeline this way (R45).
+  // Home's stage bars open Pipeline on a stage, and its Review on the drafts
+  // waiting (R45).
   const intent = takePipelineIntent();
-  let filter = $state<RowFilter>({ stage: intent?.stage ?? 'all', query: '', waiting: false });
+  let filter = $state<RowFilter>({ stage: intent?.stage ?? 'all', query: '', waiting: intent?.waiting ?? false });
   let selected = $state<Set<number>>(new Set());
   // Every delete still inside its undo window keeps its own toast (gate C8).
   let deletes = $state<DeleteResult[]>([]);
@@ -51,13 +53,9 @@
   // Pipeline's sub-views (R43): the table or the answer bank, never a nav section.
   let tab = $state<'applications' | 'bank'>('applications');
 
-  // The Review queue beside the table, until the job page's Letter takes it
-  // over (item 30). A row's answers open on its job page.
-  let reviewing = $state(intent?.review ?? false);
-
   /**
-   * Queue letter generation and open the Review panel beside the table,
-   * where the drafts arrive (R23). One click per row (U6, R43).
+   * The bulk bar's Generate letters: queue them, and say where they show.
+   * Each row follows its own letter, Drafting… then Review (R23, R48, R52).
    */
   let generateNote = $state('');
 
@@ -66,11 +64,11 @@
     generateNote = '';
     try {
       const r = await api.generateLetters(ids);
-      if (r.skipped.length > 0) {
-        const reasons = [...new Set(r.skipped.map((s) => s.reason))].join(' ');
-        generateNote = `${r.skipped.length} skipped: ${reasons}`;
-      }
-      if (r.queued.length > 0) reviewing = true;
+      const n = r.queued.length;
+      const drafting = n > 0 ? `Drafting ${n} ${n === 1 ? 'letter' : 'letters'}: each row shows Review when its draft is ready.` : '';
+      const reasons = [...new Set(r.skipped.map((s) => s.reason))].join(' ');
+      const skipped = r.skipped.length > 0 ? `${r.skipped.length} skipped: ${reasons}` : '';
+      generateNote = [drafting, skipped].filter((s) => s !== '').join(' ');
     } catch (err) {
       openError = errorMessage(err);
     }
@@ -128,8 +126,31 @@
     ),
   );
 
+  // Each application's letter job while it's queued, drafting or failed
+  // (R23): the row's primary action follows it (R48).
+  const letterJobs = $derived(
+    new Map(
+      ($reviewStore.status === 'ready' ? $reviewStore.data : []).map(
+        (i): [number, ReturnType<typeof letterJobOf>] => [i.appId, letterJobOf(i.status)],
+      ),
+    ),
+  );
+
   const primaryFor = (r: ApplicationRow): PrimaryKind | null =>
-    primaryAction(r, { followUpDue: followUpDue.has(r.id) });
+    primaryAction(r, { followUpDue: followUpDue.has(r.id), letterJob: letterJobs.get(r.id) });
+
+  /**
+   * Approve & next's target (R52): under "Waiting for review", the next row
+   * with a draft after this one in table order, carrying on from the top.
+   * None without the filter, or once this is the last draft.
+   */
+  function nextDraft(id: number): number | undefined {
+    if (!filter.waiting) return undefined;
+    const ids = visible.filter((r) => r.draftWaiting).map((r) => r.id);
+    const i = ids.indexOf(id);
+    const order = i < 0 ? ids : [...ids.slice(i + 1), ...ids.slice(0, i)];
+    return order[0];
+  }
 
   /**
    * A row's one primary action (R48). All but Open posting open the job
@@ -137,6 +158,10 @@
    */
   function runPrimary(kind: PrimaryKind, r: ApplicationRow): void {
     switch (kind) {
+      case 'drafting':
+      case 'failed':
+        openJob(r.id, 'letter');
+        return;
       case 'review':
         openJob(r.id, 'letter');
         return;
@@ -226,20 +251,13 @@
     route={job}
     row={rows.find((r) => r.id === job.id)}
     loading={$applicationsStore.status === 'loading'}
+    next={nextDraft(job.id)}
     onback={closeJob}
   />
 {:else}
 <div class="title">
   <h1>Pipeline</h1>
   <div class="title-actions">
-    <button
-      type="button"
-      class="secondary"
-      aria-pressed={reviewing}
-      onclick={() => (reviewing = !reviewing)}
-    >
-      Review
-    </button>
     {#if !pasting}
       <button type="button" onclick={() => (pasting = true)}>Paste job</button>
     {/if}
@@ -277,7 +295,6 @@
 {:else}
 <div
   class="layout"
-  class:with-panel={reviewing}
   role="tabpanel"
   id="pipeline-panel-applications"
   aria-labelledby="pipeline-tab-applications"
@@ -378,9 +395,6 @@
   {/if}
 {/if}
   </div>
-  {#if reviewing}
-    <ReviewPanel onclose={() => (reviewing = false)} />
-  {/if}
 </div>
 {/if}
 
@@ -431,12 +445,6 @@
   .tabs [role='tab'][aria-selected='true'] {
     border-bottom-color: var(--accent);
     color: inherit;
-  }
-  .layout.with-panel {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(20rem, 26rem);
-    gap: 1rem;
-    align-items: start;
   }
   .main {
     min-width: 0;

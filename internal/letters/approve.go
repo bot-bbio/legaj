@@ -58,18 +58,19 @@ func (s *Service) ApproveAll(ctx context.Context, appIDs []int64) ApproveAllResu
 	return res
 }
 
-// Pending is a draft awaiting review.
+// Pending is a draft awaiting review, with the model that wrote it (R68).
 type Pending struct {
 	AppID   int64     `json:"appId"`
 	Company string    `json:"company"`
 	Role    string    `json:"role"`
+	Model   string    `json:"model"`
 	Updated time.Time `json:"updated"`
 }
 
 // Pending lists every live application's draft awaiting review, oldest
 // first (the order they were generated in).
 func (s *Service) Pending(ctx context.Context) ([]Pending, error) {
-	rows, err := s.cfg.DB.Reader().QueryContext(ctx, `SELECT a.id, a.company, a.role, d.updated_at
+	rows, err := s.cfg.DB.Reader().QueryContext(ctx, `SELECT a.id, a.company, a.role, d.model, d.updated_at
 		FROM documents d JOIN applications a ON a.id = d.application_id
 		WHERE d.kind = 'letter' AND d.status = 'draft' AND a.deleted_at IS NULL
 		ORDER BY d.updated_at, d.id`)
@@ -81,7 +82,7 @@ func (s *Service) Pending(ctx context.Context) ([]Pending, error) {
 	for rows.Next() {
 		var p Pending
 		var updated string
-		if err := rows.Scan(&p.AppID, &p.Company, &p.Role, &updated); err != nil {
+		if err := rows.Scan(&p.AppID, &p.Company, &p.Role, &p.Model, &updated); err != nil {
 			return nil, readErr(err)
 		}
 		if p.Updated, err = store.ParseTime(updated); err != nil {

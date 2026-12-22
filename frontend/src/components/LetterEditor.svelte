@@ -2,8 +2,9 @@
   /**
    * Review a drafted cover letter (R22): edit any paragraph, pick one of the
    * three why-this-company options, regenerate a single paragraph, then
-   * Approve to render the next PDF version. Edits are saved when a field
-   * loses focus and again before Regenerate or Approve, one save at a time.
+   * Approve to render the next PDF version, or Approve & next when another
+   * draft waits (R52). Edits are saved when a field loses focus and again
+   * before Regenerate or Approve, one save at a time.
    */
   import { api, type DocumentVersion, type Draft, type DraftPart } from '../lib/api';
   import { errorMessage } from '../lib/errors';
@@ -11,9 +12,12 @@
   let {
     appId,
     onapproved,
+    onapprovednext,
   }: {
     appId: number;
     onapproved?: (v: DocumentVersion) => void;
+    /** Given only when another draft waits: shows Approve & next. */
+    onapprovednext?: ((v: DocumentVersion) => void) | undefined;
   } = $props();
 
   let draft = $state<Draft | null>(null);
@@ -80,7 +84,8 @@
     }
   }
 
-  async function approve(): Promise<void> {
+  /** `then` is read when the button is pressed, so a list that changes meanwhile can't redirect it. */
+  async function approve(then?: (v: DocumentVersion) => void): Promise<void> {
     busy = true;
     try {
       if (!(await persist())) return;
@@ -88,6 +93,7 @@
       approved = v;
       draft = null;
       onapproved?.(v);
+      then?.(v);
     } catch (e) {
       failure = errorMessage(e);
     } finally {
@@ -175,7 +181,10 @@
     </label>
 
     <div class="cols">
-      <button type="button" disabled={busy} onclick={approve}>Approve letter</button>
+      <button type="button" disabled={busy} onclick={() => approve()}>Approve letter</button>
+      {#if onapprovednext}
+        <button type="button" disabled={busy} onclick={() => approve(onapprovednext)}>Approve &amp; next</button>
+      {/if}
     </div>
   {/if}
 

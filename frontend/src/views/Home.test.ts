@@ -113,7 +113,7 @@ describe('R45 Home', () => {
 
     await userEvent.click(within(today).getByRole('button', { name: 'Review' }));
     expect(get(route)).toBe('pipeline');
-    expect(takePipelineIntent()).toEqual({ review: true });
+    expect(takePipelineIntent()).toEqual({ waiting: true });
 
     route.set('home');
     await userEvent.click(within(today).getByRole('button', { name: 'Open' }));

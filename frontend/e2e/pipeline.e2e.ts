@@ -212,15 +212,21 @@ test.describe('R76 the stage control', () => {
   });
 });
 
-test.describe('V2 Review side panel (item 30 removes it)', () => {
+test.describe("R52 review on the job page, V2's side panel gone", () => {
   test.use({ viewport: VIEWPORTS[1] });
 
-  test('R50, V2 bug: Review opens as a 20–26rem column beside the table', async ({ page }) => {
+  test('Pipeline has no Review panel; a draft opens full width on its Letter section', async ({ page }) => {
     await openPipeline(page);
-    await page.getByRole('button', { name: 'Review', exact: true }).click();
-    await expect(page.getByRole('complementary', { name: 'Review' })).toBeVisible();
-    const problems = await sideColumns(page);
-    expect(problems.some((p) => p.startsWith('"Review" '))).toBe(true);
+    await expect(page.getByRole('button', { name: 'Review', exact: true })).toHaveCount(0);
+    expect(await sideColumns(page)).toEqual([]);
+    await page.getByRole('button', { name: 'Waiting for review' }).click();
+    await page.getByRole('button', { name: /^Review for / }).first().click();
+    const letter = page.getByRole('tabpanel', { name: 'Letter' });
+    await expect(letter.getByText('Written by gemini-3.1-flash-lite.')).toBeVisible();
+    await expect(letter.getByRole('button', { name: 'Approve & next' })).toBeVisible();
+    expect(await horizontalOverflow(page)).toEqual([]);
+    expect(await sideColumns(page)).toEqual([]);
+    await snapshot(page, 'job-letter-next', 'light');
     await expectAllHandled(page);
   });
 });

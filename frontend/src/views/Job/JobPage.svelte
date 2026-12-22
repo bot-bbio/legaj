@@ -2,9 +2,8 @@
   /**
    * One job, at full width inside the Pipeline tab (R50): Back to Pipeline,
    * company · role, the stage control, and the sections Details, Letter,
-   * Answers, Interviews and Files. Later items grow the sections: the
-   * Letter's Approve & next (item 30), Answers (31), Files (32) and
-   * Interviews with the follow-up composer (33).
+   * Answers, Interviews and Files. Later items grow the sections: Answers
+   * (31), Files (32) and Interviews with the follow-up composer (33).
    */
   import AnswersPanel from '../../components/AnswersPanel.svelte';
   import StageControl from '../../components/StageControl.svelte';
@@ -20,10 +19,12 @@
     /** The job's live row; undefined while loading, or once it's deleted. */
     row: ApplicationRow | undefined;
     loading: boolean;
+    /** Approve & next's target under "Waiting for review" (R52), if any. */
+    next?: number | undefined;
     onback: () => void;
   }
 
-  let { route, row, loading, onback }: Props = $props();
+  let { route, row, loading, next, onback }: Props = $props();
 
   let error = $state('');
 
@@ -66,7 +67,7 @@
       {#if route.section === 'details'}
         <Details {row} focus={route.focus} onerror={(m) => (error = m)} />
       {:else if route.section === 'letter'}
-        <Letter {row} />
+        <Letter {row} {next} />
       {:else if route.section === 'answers'}
         {#key row.id}
           <AnswersPanel {row} onclose={() => show('details')} />

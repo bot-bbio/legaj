@@ -56,14 +56,16 @@ func (l *LettersAPI) ApproveLetter(appID int64) (documents.Version, error) {
 	return v, l.app.public("LettersAPI.ApproveLetter", err)
 }
 
-// ReviewItem is one row of the Review panel (R23): a generation job that
-// hasn't produced a draft yet, a draft awaiting review, or a failure.
+// ReviewItem is one application's letter in progress (R23, R52): a
+// generation job that hasn't produced a draft yet, a draft awaiting review,
+// or a failure. Its row and its job page's Letter section show it.
 type ReviewItem struct {
 	AppID   int64  `json:"appId"`
 	Company string `json:"company"`
 	Role    string `json:"role"`
 	Status  string `json:"status"` // queued | running | draft | failed
 	Reason  string `json:"reason"` // why the latest job failed; "" otherwise
+	Model   string `json:"model"`  // the model that wrote the draft; "" unless a draft
 }
 
 // reviewItems merges the session's jobs with the drafts in the DB, one
@@ -83,9 +85,11 @@ func reviewItems(js []jobs.Job, pending []letters.Pending, live map[int64]store.
 		}
 	}
 	hasDraft := map[int64]bool{}
+	model := map[int64]string{}
 	for _, p := range pending {
 		if !hasDraft[p.AppID] {
 			hasDraft[p.AppID] = true
+			model[p.AppID] = p.Model
 			if _, ok := latest[p.AppID]; !ok {
 				order = append(order, p.AppID)
 			}
@@ -103,7 +107,7 @@ func reviewItems(js []jobs.Job, pending []letters.Pending, live map[int64]store.
 		case hasJob && (j.Status == jobs.Queued || j.Status == jobs.Running):
 			it.Status = string(j.Status)
 		case hasDraft[id]:
-			it.Status = "draft"
+			it.Status, it.Model = "draft", model[id]
 			if hasJob && j.Status == jobs.Failed {
 				it.Reason = j.Error
 			}
@@ -117,7 +121,8 @@ func reviewItems(js []jobs.Job, pending []letters.Pending, live map[int64]store.
 	return items
 }
 
-// ReviewQueue lists what the Review panel shows.
+// ReviewQueue lists every live application's letter job or waiting draft:
+// the rows and the job page's Letter section follow it (R48, R52).
 func (l *LettersAPI) ReviewQueue() ([]ReviewItem, error) {
 	_, svc, err := l.app.services()
 	if err != nil {
@@ -150,7 +155,7 @@ type GenerateResult struct {
 const maxBatch = 1000
 
 // Generate queues letter generation for each application (R23). Drafts are
-// made in the background; the Review panel follows their progress.
+// made in the background; each row follows its own progress.
 func (l *LettersAPI) Generate(appIDs []int64) (GenerateResult, error) {
 	_, svc, err := l.app.services()
 	if err != nil {
@@ -187,7 +192,8 @@ func (l *LettersAPI) ApproveAll(appIDs []int64) (letters.ApproveAllResult, error
 	return res, nil
 }
 
-// Dismiss removes an application's failed generation from the Review panel.
+// Dismiss clears an application's failed generation, so its row offers
+// Generate letter again.
 func (l *LettersAPI) Dismiss(appID int64) error {
 	_, svc, err := l.app.services()
 	if err != nil {

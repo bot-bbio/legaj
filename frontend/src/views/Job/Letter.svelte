@@ -1,22 +1,27 @@
 <script lang="ts">
   /**
    * The job's cover letter (R52): the drafting in progress, the draft to
-   * edit and approve, a failure to retry, or the approved version. Item 30
-   * adds Approve & next and the model that wrote it.
+   * edit and approve with the model that wrote it, a failure to retry or
+   * dismiss, or the approved version to open. Under the "Waiting for review"
+   * filter, Approve & next opens the next draft in table order.
    */
   import LetterEditor from '../../components/LetterEditor.svelte';
-  import { api, type ApplicationRow } from '../../lib/api';
+  import { api, type ApplicationRow, type DocumentVersion } from '../../lib/api';
   import { errorMessage } from '../../lib/errors';
+  import { openJob } from '../../lib/stores/route';
   import { reviewStore } from '../../lib/stores/review';
 
-  let { row }: { row: ApplicationRow } = $props();
+  let { row, next }: { row: ApplicationRow; next?: number | undefined } = $props();
 
   let busy = $state(false);
   let failure = $state('');
+  // What Approve & next just saved, shown on the next job's letter.
+  let carried = $state<{ forId: number; text: string } | null>(null);
 
   // This job's place in the letter queue, if it has one.
   const item = $derived($reviewStore.status === 'ready' ? $reviewStore.data.find((i) => i.appId === row.id) : undefined);
   const hasDraft = $derived(item?.status === 'draft' || (item === undefined && row.draftWaiting));
+  const name = $derived(row.company || row.role || 'This job');
 
   async function act(action: () => Promise<void>): Promise<void> {
     busy = true;
@@ -36,9 +41,21 @@
       const skip = r.skipped[0];
       if (skip) failure = skip.reason;
     });
+
+  /** Approve & next: the next draft's id is the one shown when the button was pressed. */
+  function approvedThen(nextId: number): (v: DocumentVersion) => void {
+    const saved = name;
+    return (v) => {
+      carried = { forId: nextId, text: `${saved}: saved as version ${v.version}.` };
+      openJob(nextId, 'letter');
+    };
+  }
 </script>
 
 <div class="letter">
+  {#if carried && carried.forId === row.id}
+    <p class="notice" role="status">{carried.text}</p>
+  {/if}
   {#if $reviewStore.status === 'loading'}
     <p class="muted">Loading…</p>
   {:else if item?.status === 'queued'}
@@ -54,14 +71,19 @@
       </button>
     </div>
   {:else if hasDraft}
+    {#if item?.model}<p class="muted">Written by {item.model}.</p>{/if}
+    {#if item?.reason}<p class="error">{item.reason}</p>{/if}
     {#key row.id}
-      <LetterEditor appId={row.id} />
+      <LetterEditor appId={row.id} onapprovednext={next === undefined ? undefined : approvedThen(next)} />
     {/key}
   {:else if row.letterVersion > 0}
     <p>Version {row.letterVersion} is approved.</p>
     <div class="actions">
       <button type="button" class="secondary" disabled={busy} onclick={() => act(() => api.openLetter(row.id))}>
         Open letter
+      </button>
+      <button type="button" class="secondary" disabled={busy} onclick={() => act(() => api.showLetterFolder(row.id))}>
+        Show in folder
       </button>
     </div>
   {:else if row.materials === 'answers'}
@@ -82,5 +104,10 @@
   .actions {
     display: flex;
     gap: 0.5rem;
+  }
+  .notice {
+    padding: 0.5rem 0.75rem;
+    border-radius: 6px;
+    background: var(--accent-soft);
   }
 </style>

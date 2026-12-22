@@ -7,12 +7,22 @@ export interface RowAction {
 }
 
 /** A row's one primary action (R48). */
-export type PrimaryKind = 'review' | 'generate' | 'answers' | 'posting' | 'followup' | 'prepare';
+export type PrimaryKind =
+  | 'drafting'
+  | 'failed'
+  | 'review'
+  | 'generate'
+  | 'answers'
+  | 'posting'
+  | 'followup'
+  | 'prepare';
 
 /** What the row's ⋯ button lists, in this order. */
 export type MenuKind = 'posting' | 'letter' | 'resume' | 'answers' | 'delete';
 
 export const PRIMARY_LABELS: Readonly<Record<PrimaryKind, string>> = {
+  drafting: 'Drafting…',
+  failed: 'Letter failed',
   review: 'Review',
   generate: 'Generate letter',
   answers: 'Write answers',
@@ -33,18 +43,28 @@ export const MENU_LABELS: Readonly<Record<MenuKind, string>> = {
 export interface RowState {
   /** A follow-up for this application is due now (R28). */
   followUpDue: boolean;
+  /** Its letter job, while one is waiting, drafting, or failed (R23). */
+  letterJob?: 'queued' | 'running' | 'failed' | undefined;
+}
+
+/** A review item's status as a row's letter job; a waiting draft isn't one. */
+export function letterJobOf(status: string): RowState['letterJob'] {
+  return status === 'queued' || status === 'running' || status === 'failed' ? status : undefined;
 }
 
 /**
- * At most one primary action, by stage and state (R48). Lead: Review when a
- * draft waits, else Generate letter, or Write answers when only answers are
- * wanted. Ready: Open posting. Applied: Follow up when one is due.
+ * At most one primary action, by stage and state (R48). Lead: Drafting…
+ * while its letter is queued or being written, Review when a draft waits,
+ * Letter failed when the last try failed (each opens the Letter section),
+ * else Generate letter, or Write answers when only answers are wanted. Ready: Open posting. Applied: Follow up when one is due.
  * Interviewing: Prepare. The closed stages and Offer: none.
  */
 export function primaryAction(row: ApplicationRow, state: RowState): PrimaryKind | null {
   switch (row.stage) {
     case 'lead':
+      if (state.letterJob === 'queued' || state.letterJob === 'running') return 'drafting';
       if (row.draftWaiting) return 'review';
+      if (state.letterJob === 'failed') return 'failed';
       return row.materials === 'answers' ? 'answers' : 'generate';
     case 'ready':
       return row.url ? 'posting' : null;

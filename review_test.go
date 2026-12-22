@@ -79,3 +79,21 @@ func TestR23_BulkGenerateSkipsRowsThatDontNeedALetter(t *testing.T) {
 		}
 	}
 }
+
+// TestR52_AWaitingDraftNamesItsModel: the Letter section shows the model
+// that wrote the draft; a job running again for the same row hides it until
+// the new draft lands.
+func TestR52_AWaitingDraftNamesItsModel(t *testing.T) {
+	live := map[int64]store.Application{1: {ID: 1, Company: "Acme"}, 2: {ID: 2, Company: "Globex"}}
+	js := []jobs.Job{{ID: 1, AppID: 2, Status: jobs.Running}}
+	pending := []letters.Pending{{AppID: 1, Model: "gemini-3.1-flash-lite"}, {AppID: 2, Model: "gemini-2.5-flash"}}
+
+	got := reviewItems(js, pending, live)
+	want := []ReviewItem{
+		{AppID: 2, Company: "Globex", Status: "running"},
+		{AppID: 1, Company: "Acme", Status: "draft", Model: "gemini-3.1-flash-lite"},
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("review items:\n got %+v\nwant %+v", got, want)
+	}
+}

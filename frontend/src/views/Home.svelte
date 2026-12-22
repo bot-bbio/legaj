@@ -69,7 +69,7 @@
           <li>
             <span>{count(st.draftsWaiting, 'letter', 'letters')} waiting for review</span>
             {#if st.draftsWaiting > 0}
-              <button type="button" onclick={() => openPipeline({ review: true })}>Review</button>
+              <button type="button" onclick={() => openPipeline({ waiting: true })}>Review</button>
             {/if}
           </li>
           <li>

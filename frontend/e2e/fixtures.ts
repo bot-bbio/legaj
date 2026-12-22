@@ -117,7 +117,9 @@ export function baseData(rows = 60): FakeData {
     },
     applications: apps,
     stats: statsFor(apps),
-    reviewQueue: [],
+    reviewQueue: apps
+      .filter((a) => a.draftWaiting)
+      .map((a) => ({ appId: a.id, company: a.company, role: a.role, status: 'draft', reason: '', model: 'gemini-3.1-flash-lite' })),
     bank: [],
     due: [],
     rounds: { upcoming: [], past: [] },

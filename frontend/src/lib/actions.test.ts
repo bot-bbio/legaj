@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { menuItems, primaryAction, type MenuKind, type PrimaryKind } from './actions';
+import {
+  PRIMARY_LABELS,
+  letterJobOf,
+  menuItems,
+  primaryAction,
+  type MenuKind,
+  type PrimaryKind,
+  type RowState,
+} from './actions';
 import type { ApplicationRow } from './api';
 
 const row = (over: Partial<ApplicationRow>): ApplicationRow => ({
@@ -62,5 +70,36 @@ describe('R48 the ⋯ list, each item only when it applies', () => {
   it.each(cases)('%s', (_name, over, want) => {
     const r = row(over);
     expect(menuItems(r, primaryAction(r, { followUpDue: false }))).toEqual(want);
+  });
+});
+
+describe('R48/R52 a Lead follows its letter job, which the Review panel used to show', () => {
+  const cases: [string, Partial<ApplicationRow>, RowState['letterJob'], PrimaryKind | null][] = [
+    ['queued', { stage: 'lead' }, 'queued', 'drafting'],
+    ['being written', { stage: 'lead' }, 'running', 'drafting'],
+    ['being written again over a waiting draft', { stage: 'lead', draftWaiting: true }, 'running', 'drafting'],
+    ['failed', { stage: 'lead' }, 'failed', 'failed'],
+    ['failed, answers only', { stage: 'lead', materials: 'answers' }, 'failed', 'failed'],
+    ['failed after drafting: the draft is there to review', { stage: 'lead', draftWaiting: true }, 'failed', 'review'],
+    ['no job', { stage: 'lead' }, undefined, 'generate'],
+    ['moved on from Lead while drafting', { stage: 'ready', url: 'https://x.example/1' }, 'running', 'posting'],
+  ];
+  it.each(cases)('%s', (_name, over, job, want) => {
+    expect(primaryAction(row(over), { followUpDue: false, letterJob: job })).toBe(want);
+  });
+
+  it('says what is happening', () => {
+    expect(PRIMARY_LABELS.drafting).toBe('Drafting\u2026');
+    expect(PRIMARY_LABELS.failed).toBe('Letter failed');
+  });
+
+  it.each([
+    ['queued', 'queued'],
+    ['running', 'running'],
+    ['failed', 'failed'],
+    ['draft', undefined],
+    ['done', undefined],
+  ] as const)('a %s item is the job %s', (status, want) => {
+    expect(letterJobOf(status)).toBe(want);
   });
 });

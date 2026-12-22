@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Answer, Profile, ResumeFileView, ResumeImport } from '../lib/api';
+import type { Answer, LetterTemplate, Profile, ResumeFileView, ResumeImport } from '../lib/api';
 
 vi.mock('../lib/events', () => ({ onEntityChanged: () => () => {} }));
 
@@ -39,6 +39,9 @@ const api = {
   answerBank: vi.fn<() => Promise<Answer[]>>(() => Promise.resolve([])),
   removeFromBank: vi.fn<(id: number) => Promise<void>>(() => Promise.resolve()),
   copyText: vi.fn<(text: string) => Promise<void>>(() => Promise.resolve()),
+  letterTemplate: vi.fn<() => Promise<LetterTemplate>>(() =>
+    Promise.resolve({ source: 'builtin', text: 'Dear [Hiring Manager],' }),
+  ),
 };
 vi.mock('../lib/api', () => ({ api }));
 
@@ -340,5 +343,20 @@ describe('R74 the Answer bank is a Profile section', () => {
     await user.click(within(entry).getByRole('button', { name: 'Remove from bank' }));
     expect(api.removeFromBank).toHaveBeenCalledWith(3);
     expect(api.saveProfile).not.toHaveBeenCalled();
+  });
+});
+
+describe('R71 Letter style is a Profile section', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.getProfile.mockResolvedValue(stored());
+  });
+
+  it('sits outside the profile form and shows the template letters follow', async () => {
+    render(ProfileView);
+    const section = await screen.findByRole('region', { name: 'Letter style' });
+    expect(await within(section).findByText('LeGaJ’s built-in template')).toBeInTheDocument();
+    expect(section.closest('form')).toBeNull();
+    expect(api.letterTemplate).toHaveBeenCalled();
   });
 });

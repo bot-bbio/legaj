@@ -59,6 +59,8 @@ const api = {
         key: { saved: true, masked: '••••WXYZ' },
       }),
   ),
+  // Profile shows the letter style (R71).
+  letterTemplate: vi.fn(() => Promise.resolve({ source: 'builtin', text: 'Dear {{hiring_manager}},' })),
   clipStatus: vi.fn(() => Promise.resolve({ running: true, port: 47123, needsReinstall: false, message: '' })),
   copyText: vi.fn(() => Promise.resolve()),
 };

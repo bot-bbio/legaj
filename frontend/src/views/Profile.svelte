@@ -3,6 +3,7 @@
   import EducationList from '../components/EducationList.svelte';
   import ExperienceList from '../components/ExperienceList.svelte';
   import ExtraSections from '../components/ExtraSections.svelte';
+  import LetterStyle from '../components/LetterStyle.svelte';
   import LinksEditor from '../components/LinksEditor.svelte';
   import ProjectList from '../components/ProjectList.svelte';
   import ResumeCard from '../components/ResumeCard.svelte';
@@ -131,7 +132,13 @@
   </form>
 {/if}
 
-<section class="card bank" aria-labelledby="answer-bank-title">
+<section class="card aside" aria-labelledby="letter-style-title">
+  <h2 id="letter-style-title">Letter style</h2>
+  <p class="muted">The template every new letter follows: yours, made from a letter you wrote, or LeGaJ’s.</p>
+  <LetterStyle />
+</section>
+
+<section class="card aside" aria-labelledby="answer-bank-title">
   <h2 id="answer-bank-title">Answer bank</h2>
   <p class="muted">Every answer you approve in a job's Answers section, kept even after the job is deleted.</p>
   <AnswerBank />
@@ -141,7 +148,7 @@
   form {
     max-width: 56rem;
   }
-  .bank {
+  .aside {
     max-width: 56rem;
     margin-top: 1.5rem;
   }

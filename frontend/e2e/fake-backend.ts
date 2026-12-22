@@ -76,6 +76,10 @@ export async function installFakeBackend(page: Page, data: FakeData): Promise<vo
       },
       LettersAPI: {
         ReviewQueue: () => d.reviewQueue,
+        LetterTemplate: () => ({
+          source: 'builtin',
+          text: 'Dear [Hiring Manager],\n\nI am applying for the [Target Role] role at [Target Company].',
+        }),
         LetterFile: (appId) => {
           const f = d.files.files.find((x) => x.appId === appId && x.kind === 'letter');
           return { documentId: Number(appId), path: f ? f.path : '', missing: !f };

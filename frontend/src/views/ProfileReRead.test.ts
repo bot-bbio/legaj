@@ -2,7 +2,16 @@ import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Answer, Profile, ReRead, ResumeFileView, ResumeImport, SectionChoice, SectionCompare } from '../lib/api';
+import type {
+  Answer,
+  LetterTemplate,
+  Profile,
+  ReRead,
+  ResumeFileView,
+  ResumeImport,
+  SectionChoice,
+  SectionCompare,
+} from '../lib/api';
 
 vi.mock('../lib/events', () => ({ onEntityChanged: () => () => {} }));
 
@@ -85,6 +94,9 @@ const api = {
   reReadResume: vi.fn<() => Promise<ReRead>>(),
   applyReRead: vi.fn<(draft: Profile, choices: Record<string, SectionChoice>) => Promise<Profile>>(),
   saveReadProfile: vi.fn<(p: Profile, read: Profile) => Promise<Profile>>(),
+  letterTemplate: vi.fn<() => Promise<LetterTemplate>>(() =>
+    Promise.resolve({ source: 'builtin', text: 'Dear [Hiring Manager],' }),
+  ),
 };
 vi.mock('../lib/api', () => ({ api }));
 

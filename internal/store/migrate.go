@@ -3,7 +3,9 @@ package store
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"regexp"
@@ -119,14 +121,84 @@ func (d *DB) pending(ctx context.Context, all []migration) ([]migration, error) 
 
 // apply runs one migration and records it, atomically: if any statement
 // fails, neither the schema change nor the version record persists.
-func (d *DB) apply(ctx context.Context, m migration) error {
-	return d.Tx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, m.sql); err != nil {
-			return fmt.Errorf("migration %s: %w", m.name, err)
-		}
-		_, err := tx.ExecContext(ctx,
-			`INSERT INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)`,
-			m.version, m.name, d.now().UTC().Format(time.RFC3339))
+//
+// Foreign keys are off while it runs (R2, G2). SQLite changes a CHECK or a
+// column only by rebuilding the table, following its 12-step procedure:
+// create the new table, copy the rows, drop the old table, rename the new
+// one to the old name (never rename the old one away: that would repoint
+// every reference to it). With foreign keys on, the drop first deletes the
+// old table's rows, and ON DELETE CASCADE carries that into every child
+// table: dropping applications would delete every letter, answer and round.
+//
+// The pragma does nothing inside a transaction, so it's set on the
+// connection first. Every reference is checked before the commit, so no
+// migration can leave a row pointing at nothing. The connection is then
+// discarded rather than switched back, so the next one opens with
+// foreign_keys(1) from the DSN whatever happened here. Every migration
+// runs this way, so a rebuild can't forget to.
+func (d *DB) apply(ctx context.Context, m migration) (err error) {
+	conn, err := d.writer.Conn(ctx)
+	if err != nil {
 		return err
-	})
+	}
+	defer func() {
+		_ = conn.Raw(func(any) error { return driver.ErrBadConn }) // closes it, out of the pool
+	}()
+	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
+		return fmt.Errorf("migration %s: %w", m.name, err)
+	}
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			err = errors.Join(err, ignoreDone(tx.Rollback()))
+		}
+	}()
+	if _, err := tx.ExecContext(ctx, m.sql); err != nil {
+		return fmt.Errorf("migration %s: %w", m.name, err)
+	}
+	if err := checkReferences(ctx, tx); err != nil {
+		return fmt.Errorf("migration %s: %w", m.name, err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)`,
+		m.version, m.name, d.now().UTC().Format(time.RFC3339)); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	committed = true
+	return nil
+}
+
+// checkReferences fails if any row points at a row that doesn't exist.
+func checkReferences(ctx context.Context, tx *sql.Tx) error {
+	rows, err := tx.QueryContext(ctx, `PRAGMA foreign_key_check`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	if rows.Next() {
+		// table, rowid, parent, fkid: only the table names are reported.
+		var table, parent string
+		var rowid, fkid sql.NullInt64
+		if err := rows.Scan(&table, &rowid, &parent, &fkid); err != nil {
+			return err
+		}
+		return fmt.Errorf("rows in %s would point at missing rows in %s", table, parent)
+	}
+	return rows.Err()
+}
+
+// ignoreDone drops the error a rollback gives when the transaction has
+// already ended.
+func ignoreDone(err error) error {
+	if errors.Is(err, sql.ErrTxDone) {
+		return nil
+	}
+	return err
 }

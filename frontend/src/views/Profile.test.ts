@@ -14,12 +14,17 @@ const stored = (): Profile => ({
   headline: '',
   targetRole: 'Programmer',
   summary: '',
+  linkedIn: '',
+  gitHub: '',
+  website: '',
   links: [],
+  projects: [],
+  sections: [],
   experiences: [
     { id: 'e1', company: 'Babbage & Co', title: 'Analyst', location: 'London', start: { year: 1842, month: 1 }, end: { year: 1843, month: 9 }, current: false, bullets: ['Notes A-G'] },
   ],
   education: [
-    { id: 'd1', school: 'Home', degree: 'Mathematics', field: '', location: 'London', start: { year: 0, month: 0 }, end: { year: 0, month: 0 }, details: 'Tutored by De Morgan.' },
+    { id: 'd1', school: 'Home', degree: 'Mathematics', field: '', location: 'London', start: { year: 0, month: 0 }, end: { year: 0, month: 0 }, gpa: '', details: 'Tutored by De Morgan.' },
   ],
   skills: [{ category: 'Math', items: ['Calculus'] }],
 });

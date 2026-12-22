@@ -5,7 +5,8 @@ import { mergeDraft, replacesHistory } from './profileMerge';
 
 const empty = (): Profile => ({
   fullName: '', email: '', phone: '', location: '', headline: '', targetRole: '', summary: '',
-  links: [], experiences: [], education: [], skills: [],
+  linkedIn: '', gitHub: '', website: '',
+  links: [], experiences: [], education: [], projects: [], skills: [], sections: [],
 });
 
 const saved = (): Profile => ({
@@ -43,5 +44,44 @@ describe('R9/R7 merging a resume draft into a saved profile (gate CR1)', () => {
     expect(replacesHistory(saved(), draft())).toBe(true);
     expect(replacesHistory(empty(), draft())).toBe(false);
     expect(replacesHistory(saved(), { ...draft(), experiences: [] })).toBe(false);
+  });
+});
+
+describe('R59/R60 the new profile fields survive a merge', () => {
+  const project = { id: 'p1', name: 'Engine notes', description: '', technologies: ['Cards'], link: '', details: [] };
+  const section = { id: 's1', title: 'Awards', items: ['Royal Society guest'] };
+  const withNew = (): Profile => ({
+    ...saved(),
+    linkedIn: 'https://linkedin.com/in/ada-old',
+    website: 'https://ada.example',
+    links: [{ label: 'Talk', url: 'https://talks.example/ada' }],
+    projects: [project],
+    sections: [section],
+  });
+
+  it('keeps saved named links, projects and sections the draft lacks', () => {
+    const m = mergeDraft(withNew(), empty());
+    expect([m.linkedIn, m.gitHub, m.website]).toEqual(['https://linkedin.com/in/ada-old', '', 'https://ada.example']);
+    expect(m.links).toEqual([{ label: 'Talk', url: 'https://talks.example/ada' }]);
+    expect(m.projects).toEqual([project]);
+    expect(m.sections).toEqual([section]);
+  });
+
+  it('takes the draft\'s named links and drops other links now in a named field', () => {
+    const m = mergeDraft(withNew(), { ...draft(), linkedIn: 'https://linkedin.com/in/ada', gitHub: 'https://github.com/ada' });
+    expect([m.linkedIn, m.gitHub, m.website]).toEqual(['https://linkedin.com/in/ada', 'https://github.com/ada', 'https://ada.example']);
+    expect(m.links.map((l) => l.url)).toEqual(['https://talks.example/ada']);
+  });
+
+  it('takes the draft\'s projects and sections, and says that replaces saved ones', () => {
+    const other = { ...project, id: '', name: 'Bernoulli table' };
+    const extra = { ...section, id: '', title: 'Languages' };
+    const fromProjects = { ...empty(), projects: [other] };
+    const fromSections = { ...empty(), sections: [extra] };
+    expect(mergeDraft(withNew(), fromProjects).projects).toEqual([other]);
+    expect(mergeDraft(withNew(), fromSections).sections).toEqual([extra]);
+    expect(replacesHistory(withNew(), fromProjects)).toBe(true);
+    expect(replacesHistory(withNew(), fromSections)).toBe(true);
+    expect(replacesHistory(empty(), fromProjects)).toBe(false);
   });
 });

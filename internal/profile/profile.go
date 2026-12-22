@@ -1,6 +1,6 @@
-// Package profile stores the user's profile (R9): contact details, target
-// role, experience, education and skills. Letters and answers are grounded
-// in it (R21, R25).
+// Package profile stores the user's profile (R9): contact details, named
+// links (R59), target role, experience, education, projects, skills and
+// extra sections (R60). Letters and answers are grounded in it (R21, R25).
 //
 // The profile is one JSON document, saved whole. V1 rebuilt it field by
 // field and by list position, which crashed on a changed experience count
@@ -35,13 +35,18 @@ type Profile struct {
 	Headline    string       `json:"headline"`
 	TargetRole  string       `json:"targetRole"`
 	Summary     string       `json:"summary"`
-	Links       []Link       `json:"links"`
+	LinkedIn    string       `json:"linkedIn"` // "" or http(s), like Links
+	GitHub      string       `json:"gitHub"`
+	Website     string       `json:"website"` // portfolio or personal site
+	Links       []Link       `json:"links"`   // every other link
 	Experiences []Experience `json:"experiences"`
 	Education   []Education  `json:"education"`
+	Projects    []Project    `json:"projects"`
 	Skills      []SkillGroup `json:"skills"`
+	Sections    []Section    `json:"sections"` // certifications, awards and the like
 }
 
-// Link is a labelled URL (portfolio, LinkedIn, GitHub).
+// Link is a labelled URL other than the named ones.
 type Link struct {
 	Label string `json:"label"`
 	URL   string `json:"url"`
@@ -68,7 +73,25 @@ type Education struct {
 	Location string    `json:"location"`
 	Start    YearMonth `json:"start"`
 	End      YearMonth `json:"end"`
+	GPA      string    `json:"gpa"` // as written: "3.9/4.0", "First"
 	Details  string    `json:"details"`
+}
+
+// Project is one project, side or professional.
+type Project struct {
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	Description  string   `json:"description"`
+	Technologies []string `json:"technologies"`
+	Link         string   `json:"link"` // "" or http(s)
+	Details      []string `json:"details"`
+}
+
+// Section is an extra titled list: certifications, awards, languages.
+type Section struct {
+	ID    string   `json:"id"`
+	Title string   `json:"title"`
+	Items []string `json:"items"`
 }
 
 // SkillGroup is a named list of skills.
@@ -157,6 +180,9 @@ func (s *Service) Get(ctx context.Context) (Profile, error) {
 	if err := json.Unmarshal([]byte(data), &p); err != nil {
 		return Profile{}, apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't read your profile.")
 	}
+	if savedByV2(data) {
+		upgradeLinks(&p)
+	}
 	return normalize(p), nil
 }
 
@@ -201,6 +227,16 @@ func assignIDs(p *Profile) {
 	for i := range p.Education {
 		if p.Education[i].ID == "" {
 			p.Education[i].ID = newID()
+		}
+	}
+	for i := range p.Projects {
+		if p.Projects[i].ID == "" {
+			p.Projects[i].ID = newID()
+		}
+	}
+	for i := range p.Sections {
+		if p.Sections[i].ID == "" {
+			p.Sections[i].ID = newID()
 		}
 	}
 }

@@ -12,6 +12,7 @@
     location: '',
     start: { year: 0, month: 0 },
     end: { year: 0, month: 0 },
+    gpa: '',
     details: '',
   });
 

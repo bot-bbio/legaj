@@ -5,6 +5,7 @@
  */
 import * as AnswersAPI from '../../wailsjs/go/main/AnswersAPI';
 import * as App from '../../wailsjs/go/main/App';
+import * as FilesAPI from '../../wailsjs/go/main/FilesAPI';
 import * as FollowupsAPI from '../../wailsjs/go/main/FollowupsAPI';
 import * as InterviewsAPI from '../../wailsjs/go/main/InterviewsAPI';
 import * as LettersAPI from '../../wailsjs/go/main/LettersAPI';
@@ -84,6 +85,9 @@ export type SaveFolderPick = Plain<main.SaveFolderPick>;
 export type LetterFile = Plain<documents.LetterFile>;
 export type LocateResult = Plain<main.LocateResult>;
 export type LetterMove = Plain<documents.Migration>;
+export type FileEntry = Plain<savefolder.File>;
+export type FileListing = Plain<savefolder.Listing>;
+export type CopyResult = Plain<main.CopyResult>;
 export type Answer = Plain<answers.Answer>;
 export type Suggestion = Plain<answers.Suggestion>;
 export type DueView = Plain<main.DueView>;
@@ -133,6 +137,21 @@ export const api = {
   chooseSaveFolder: (path: string): Promise<SaveFolder> => SettingsAPI.ChooseSaveFolder(path),
   /** The latest move of the data folder's letters into the save folder: how many moved, and the ones that stayed (R56). */
   letterMove: (): Promise<LetterMove> => SettingsAPI.LetterMove(),
+
+  /** The save folder's files, newest first, with each letter's job (R58). */
+  listFiles: (): Promise<FileListing> => FilesAPI.ListFiles(),
+  /** The URL path the preview pane loads a PDF, text or Markdown file from. */
+  previewFile: (path: string): Promise<string> => FilesAPI.PreviewFile(path),
+  openFile: (path: string): Promise<void> => FilesAPI.OpenFile(path),
+  /** Opens the folder holding the file. */
+  showInExplorer: (path: string): Promise<void> => FilesAPI.ShowInExplorer(path),
+  /** Returns the new path; a letter or resume copy LeGaJ keeps stays known. */
+  renameFile: (path: string, name: string): Promise<string> => FilesAPI.RenameFile(path, name),
+  /** To the Recycle Bin; files.no_recycle_bin on a drive without one: ask, then deleteFilePermanently. */
+  deleteFile: (path: string): Promise<void> => FilesAPI.DeleteFile(path),
+  deleteFilePermanently: (path: string): Promise<void> => FilesAPI.DeleteFilePermanently(path),
+  /** Asks for a folder and copies the file there, beside any file with the same name. */
+  copyFileTo: (path: string): Promise<CopyResult> => FilesAPI.CopyFileTo(path),
 
   getProfile: (): Promise<Profile> => ProfileAPI.GetProfile(),
   saveProfile: (p: Profile): Promise<Profile> => ProfileAPI.SaveProfile(profile.Profile.createFrom(p)),

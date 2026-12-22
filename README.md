@@ -91,7 +91,7 @@ internal/
   ai/ (chain)        the next model when one runs out of quota or is retired
   secrets/ logx/     Credential Manager storage; logs with secrets redacted
   savefolder/        the folder your documents are saved to, and moving it
-  files/             rename, Recycle Bin delete and copy, only inside LeGaJ's folders
+  files/             list, preview, rename, Recycle Bin delete and copy, only inside LeGaJ's folders
   opener/ proc/      the only ways to open links/files or start processes
 ```
 

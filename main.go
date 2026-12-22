@@ -40,6 +40,8 @@ func run() error {
 		MinHeight: 600,
 		AssetServer: &assetserver.Options{
 			Assets: assets,
+			// The Files tab's previews; only the app's own window reaches it.
+			Handler: previewHandler{app: app},
 		},
 		OnStartup:  app.startup,
 		OnShutdown: app.shutdown,
@@ -65,5 +67,6 @@ func bindings(app *App) []any {
 		&AnswersAPI{app: app},
 		&FollowupsAPI{app: app},
 		&InterviewsAPI{app: app},
+		&FilesAPI{app: app},
 	}
 }

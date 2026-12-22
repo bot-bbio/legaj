@@ -80,6 +80,8 @@ type Core struct {
 	AI ai.Provider
 	// Opener is the only way to open a link or a file (R33).
 	Opener *opener.Opener
+	// Previews serves the Files tab's previews of save-folder files (R58).
+	Previews *files.Previews
 
 	opts      Options
 	mu        sync.Mutex
@@ -272,6 +274,7 @@ func Boot(ctx context.Context, opts Options) (*Core, store.Startup, error) {
 		opts.Launcher = opener.ShellExecute{}
 	}
 	c.Opener = opener.New(c.fileRoots, opts.Launcher)
+	c.Previews = files.NewPreviews(c.chosenSaveFolder, time.Now)
 	// Register a saved key with the log redactor right away (R4, R34).
 	if _, err := c.Secrets.Status(); err != nil {
 		c.Log.Warn("could not read the API key status", "err", err)
@@ -605,4 +608,15 @@ func (c *Core) moveLetters(ctx context.Context, docs *documents.Service) {
 	if m.Moved > 0 || len(m.Failed) > 0 {
 		c.Log.Info("moved letters into the save folder", "moved", m.Moved, "stayed", len(m.Failed))
 	}
+}
+
+// chosenSaveFolder is the save folder the Files tab previews from: none
+// until the database is ready.
+func (c *Core) chosenSaveFolder(ctx context.Context) (string, bool, error) {
+	svc, err := c.Ready()
+	if err != nil {
+		return "", false, nil
+	}
+	f, err := svc.SaveFolder.Current(ctx)
+	return f.Path, f.Chosen, err
 }

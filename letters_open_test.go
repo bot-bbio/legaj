@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/bot-bbio/legaj/internal/apperr"
+	"github.com/bot-bbio/legaj/internal/files"
 	"github.com/bot-bbio/legaj/internal/pdf"
 	"github.com/bot-bbio/legaj/internal/pipeline"
 )
@@ -39,7 +40,12 @@ func TestR22_OpenTheApprovedLetterAndItsFolder(t *testing.T) {
 	if err := api.ShowLetterFolder(res.ID); err != nil {
 		t.Fatal(err)
 	}
-	want := filepath.Join(c.Dir, filepath.FromSlash(v2.Path))
+	// The opener launches the resolved path, which is the long form when the
+	// temp folder has an 8.3 name (C:\Users\RUNNER~1 on CI).
+	want, err := files.Resolve(filepath.Join(c.Dir, filepath.FromSlash(v2.Path)))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(opened.targets) != 2 || opened.targets[0] != want || opened.targets[1] != filepath.Dir(want) {
 		t.Fatalf("opened %v; want the latest version %s, then its folder", opened.targets, want)
 	}

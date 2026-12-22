@@ -13,6 +13,7 @@ import (
 	"github.com/bot-bbio/legaj/internal/ai/aitest"
 	"github.com/bot-bbio/legaj/internal/core"
 	"github.com/bot-bbio/legaj/internal/events"
+	"github.com/bot-bbio/legaj/internal/files"
 	"github.com/bot-bbio/legaj/internal/pipeline"
 	"github.com/bot-bbio/legaj/internal/secrets"
 	"github.com/bot-bbio/legaj/internal/testenv"
@@ -187,7 +188,12 @@ func TestR10_OpenResumeOpensAppliedVersion(t *testing.T) {
 	if err := (&PipelineAPI{app: app}).OpenResume(res.ID); err != nil {
 		t.Fatal(err)
 	}
-	want := filepath.Join(c.Dir, filepath.FromSlash(v1.StoredPath))
+	// The opener launches the resolved path, which is the long form when the
+	// temp folder has an 8.3 name (C:\Users\RUNNER~1 on CI).
+	want, err := files.Resolve(filepath.Join(c.Dir, filepath.FromSlash(v1.StoredPath)))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(opened.targets) != 1 || opened.targets[0] != want {
 		t.Fatalf("opened %q, want the applied version %q", opened.targets, want)
 	}

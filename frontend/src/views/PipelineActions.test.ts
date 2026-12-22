@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ApplicationRow, DeleteResult, StageResult, StatsView, UndoResult } from '../lib/api';
+import type { ApplicationRow, DeleteResult, StageResult, UndoResult } from '../lib/api';
 
 vi.mock('../lib/events', () => ({ onEntityChanged: () => () => {} }));
 
@@ -11,22 +11,11 @@ const row = (id: number, company: string, stage: string): ApplicationRow => ({
   createdAt: '2026-11-01T09:00:00Z', appliedAt: '',
 });
 
-const stats: StatsView = {
-  counts: { lead: 2, ready: 0, applied: 1, interviewing: 0, offer: 0, rejected: 0, withdrawn: 0, ghosted: 0 },
-  total: 3,
-  recent: [
-    { id: 3, company: 'Initech', role: 'QA', stage: 'lead', createdAt: '2026-11-01T09:00:00Z' },
-    { id: 2, company: 'Globex', role: 'Analyst', stage: 'lead', createdAt: '2026-10-31T09:00:00Z' },
-  ],
-  nextInterview: { applicationId: 1, company: 'Acme', role: 'Dev', startsAt: '2026-11-03T14:00:00Z', zone: 'Europe/Warsaw', kind: 'video' },
-};
-
 const api = {
   listApplications: vi.fn<() => Promise<ApplicationRow[]>>(),
   setStage: vi.fn<(ids: number[], stage: string) => Promise<StageResult>>(),
   deleteApplications: vi.fn<(ids: number[]) => Promise<DeleteResult>>(),
   undoDelete: vi.fn<(id: string) => Promise<UndoResult>>(),
-  pipelineStats: vi.fn<() => Promise<StatsView>>(),
   openPosting: vi.fn<(id: number) => Promise<void>>(() => Promise.resolve()),
   openResume: vi.fn<(id: number) => Promise<void>>(() => Promise.reject('No resume has been uploaded yet.')),
 };
@@ -48,7 +37,6 @@ describe('R13 delete and undo', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.clearAllMocks();
     api.listApplications.mockResolvedValue([row(1, 'Acme', 'applied'), row(2, 'Globex', 'lead'), row(3, 'Initech', 'lead')]);
-    api.pipelineStats.mockResolvedValue(stats);
     api.deleteApplications.mockImplementation((ids) => Promise.resolve({ undoId: 'u1', ids: [...ids].sort() }));
     api.undoDelete.mockResolvedValue({ ids: [1, 3], skipped: [], mergedInto: [] });
   });
@@ -139,7 +127,6 @@ describe('R49 bulk moves to any stage, with no Reopen', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     api.listApplications.mockResolvedValue([row(1, 'Acme', 'rejected'), row(2, 'Globex', 'offer')]);
-    api.pipelineStats.mockResolvedValue(stats);
     api.setStage.mockResolvedValue({ changed: [1, 2], skipped: [] });
   });
 
@@ -161,7 +148,6 @@ describe('R12 bulk stage change', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     api.listApplications.mockResolvedValue([row(1, 'Acme', 'offer'), row(2, 'Globex', 'lead'), row(3, 'Initech', 'lead')]);
-    api.pipelineStats.mockResolvedValue(stats);
     api.setStage.mockResolvedValue({ changed: [2], skipped: [{ id: 1, reason: 'That application no longer exists.' }] });
   });
 
@@ -184,7 +170,6 @@ describe('R33/R10 row links', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     api.listApplications.mockResolvedValue([{ ...row(1, 'Acme', 'applied'), url: 'https://jobs.lever.co/acme/1' }, row(2, 'Globex', 'lead')]);
-    api.pipelineStats.mockResolvedValue(stats);
   });
 
   it('opens the posting through the backend, and only for rows that have one', async () => {
@@ -208,31 +193,5 @@ describe('R33/R10 row links', () => {
     await user.click(within(acme).getByRole('button', { name: /resume/i }));
     expect(api.openResume).toHaveBeenCalledWith(1);
     expect(await screen.findByRole('alert')).toHaveTextContent('No resume has been uploaded yet.');
-  });
-});
-
-describe('R14 stats header', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    api.listApplications.mockResolvedValue([row(1, 'Acme', 'applied')]);
-    api.pipelineStats.mockResolvedValue(stats);
-  });
-
-  it('shows per-stage counts, the newest applications and the next interview', async () => {
-    render(Pipeline);
-    const header = await screen.findByRole('region', { name: /pipeline summary/i });
-    expect(within(header).getByText(/lead/i).closest('li')).toHaveTextContent('2');
-    const recent = within(header).getByRole('list', { name: /recently added/i });
-    expect(within(recent).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      expect.stringContaining('Initech'),
-      expect.stringContaining('Globex'),
-    ]);
-    expect(within(header).getByText(/next interview/i).parentElement).toHaveTextContent(/Acme/);
-  });
-
-  it('says so when no interview is scheduled', async () => {
-    api.pipelineStats.mockResolvedValue({ counts: stats.counts, total: stats.total, recent: stats.recent });
-    render(Pipeline);
-    expect(await screen.findByText(/no interviews scheduled/i)).toBeInTheDocument();
   });
 });

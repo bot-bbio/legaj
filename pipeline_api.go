@@ -131,10 +131,12 @@ func (p *PipelineAPI) UndoDelete(undoID string) (pipeline.UndoResult, error) {
 	return res, p.app.public("PipelineAPI.UndoDelete", err)
 }
 
-// StatsView is the Pipeline header (R14), with times as RFC 3339 strings.
+// StatsView is Home's numbers (R45), with times as RFC 3339 strings.
 type StatsView struct {
-	Counts        map[string]int  `json:"counts"`
-	Total         int             `json:"total"`
+	Counts map[string]int `json:"counts"`
+	Total  int            `json:"total"`
+	// DraftsWaiting counts the live applications' letters awaiting review.
+	DraftsWaiting int             `json:"draftsWaiting"`
 	Recent        []RecentView    `json:"recent"`
 	NextInterview *InterviewBrief `json:"nextInterview"`
 }
@@ -158,7 +160,8 @@ type InterviewBrief struct {
 	Kind          string `json:"kind"`
 }
 
-// PipelineStats returns per-stage counts, the newest 5 and the next interview.
+// PipelineStats returns Home's numbers: a count for every stage, the letters
+// waiting for review, the newest 5 and the next interview.
 func (p *PipelineAPI) PipelineStats() (StatsView, error) {
 	_, svc, err := p.app.services()
 	if err != nil {
@@ -168,7 +171,11 @@ func (p *PipelineAPI) PipelineStats() (StatsView, error) {
 	if err != nil {
 		return StatsView{}, p.app.public("PipelineAPI.PipelineStats", err)
 	}
-	v := StatsView{Counts: map[string]int{}, Total: st.Total, Recent: []RecentView{}}
+	pending, err := svc.Letters.Pending(p.app.ctx)
+	if err != nil {
+		return StatsView{}, p.app.public("PipelineAPI.PipelineStats", err)
+	}
+	v := StatsView{Counts: map[string]int{}, Total: st.Total, DraftsWaiting: len(pending), Recent: []RecentView{}}
 	for k, n := range st.Counts {
 		v.Counts[string(k)] = n
 	}

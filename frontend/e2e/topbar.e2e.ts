@@ -88,7 +88,7 @@ for (const scheme of SCHEMES) {
     await page.emulateMedia({ colorScheme: scheme });
     await installFakeBackend(page, baseData(5));
     await page.goto('/');
-    await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: "Let's get a job!" })).toBeVisible();
     const accentColor = await accent(page);
     expectMarkedOnly(await tabStyles(page), 'Home', accentColor);
 
@@ -102,7 +102,7 @@ for (const scheme of SCHEMES) {
 test('R44: the bar runs across the top; there is no sidebar', async ({ page }) => {
   await installFakeBackend(page, baseData(5));
   await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: "Let's get a job!" })).toBeVisible();
   const bar = await page.getByRole('banner').boundingBox();
   const main = await page.getByRole('main').boundingBox();
   const width = page.viewportSize()?.width ?? 0;

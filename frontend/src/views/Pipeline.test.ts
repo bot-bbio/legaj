@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { get } from 'svelte/store';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ApplicationRow, PasteInput, PasteResult } from '../lib/api';
@@ -27,6 +28,8 @@ const api = {
 vi.mock('../lib/api', () => ({ api }));
 
 const { default: Pipeline } = await import('./Pipeline.svelte');
+const { openPipeline } = await import('../lib/stores/pipelineIntent');
+const { route } = await import('../lib/stores/route');
 
 function selectedIds(): number[] {
   return screen
@@ -146,5 +149,27 @@ describe('R17 Pipeline at scale', () => {
     await screen.findByText('Company 1');
     await userEvent.click(screen.getByRole('checkbox', { name: /select all shown/i }));
     expect(screen.getByText(/1000 selected/i)).toBeInTheDocument();
+  });
+});
+
+describe('R45 Pipeline opened from Home', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.listApplications.mockResolvedValue([row(1, 'Acme', 'applied'), row(2, 'Globex', 'lead'), row(3, 'Initech', 'applied')]);
+  });
+
+  it("a stage bar's stage filters the table, that one time", async () => {
+    openPipeline({ stage: 'applied' });
+    expect(get(route)).toBe('pipeline');
+    const first = render(Pipeline);
+    await screen.findByText('Acme');
+    expect(screen.queryByText('Globex')).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/stage/i)).toHaveValue('applied');
+    expect(screen.getByText(/2 of 3 shown/i)).toBeInTheDocument();
+    first.unmount();
+
+    render(Pipeline);
+    await screen.findByText('Globex');
+    expect(screen.getByLabelText(/stage/i)).toHaveValue('all');
   });
 });

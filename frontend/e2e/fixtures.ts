@@ -55,6 +55,7 @@ function statsFor(rows: ApplicationRow[]): StatsView {
   return {
     counts,
     total: rows.length,
+    draftsWaiting: 0,
     recent: rows.slice(0, 5).map((r) => ({ id: r.id, company: r.company, role: r.role, stage: r.stage, createdAt: r.createdAt })),
   };
 }

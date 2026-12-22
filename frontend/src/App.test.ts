@@ -49,7 +49,7 @@ describe('R44 navigation', () => {
     const nav = await mainNav();
     const current = within(nav).getByRole('button', { current: 'page' });
     expect(current).toHaveTextContent('Home');
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Home');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent("Let's get a job!");
   });
 
   it('the tabs sit in the bar at the top; there is no sidebar', async () => {

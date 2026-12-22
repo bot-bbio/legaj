@@ -61,6 +61,7 @@ const api = {
 vi.mock('../lib/api', () => ({ api }));
 
 const { default: Pipeline } = await import('./Pipeline.svelte');
+const { openPipeline } = await import('../lib/stores/pipelineIntent');
 const { route } = await import('../lib/stores/route');
 
 describe('R23/R43 generate and review inside Pipeline', () => {
@@ -196,5 +197,20 @@ describe('R22 open after approval', () => {
     expect(await within(panel).findByText(/pdf viewer/i)).toBeInTheDocument();
     await user.click(within(panel).getByRole('button', { name: /^open$/i }));
     expect(api.openLetter).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('R45 Review from Home', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.listApplications.mockResolvedValue([row(8, 'Globex', 'lead')]);
+    api.reviewQueue.mockResolvedValue([item(8, 'Globex', 'draft')]);
+  });
+
+  it('opens Pipeline with the Review panel showing the drafts', async () => {
+    openPipeline({ review: true });
+    render(Pipeline);
+    const panel = await screen.findByRole('complementary', { name: 'Review' });
+    expect(await within(panel).findByText(/globex/i)).toBeInTheDocument();
   });
 });

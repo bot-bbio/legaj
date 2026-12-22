@@ -5,7 +5,6 @@
   import MaterialsChoice from '../components/MaterialsChoice.svelte';
   import PasteJob from '../components/PasteJob.svelte';
   import ReviewPanel from '../components/ReviewPanel.svelte';
-  import StatsHeader from '../components/StatsHeader.svelte';
   import UndoToast from '../components/UndoToast.svelte';
   import VirtualTable from '../components/VirtualTable.svelte';
   import type { ApplicationRow, DeleteResult } from '../lib/api';
@@ -14,8 +13,11 @@
   import { errorMessage } from '../lib/errors';
   import { STAGES, stageLabel } from '../lib/stages';
   import { applicationsStore } from '../lib/stores/applications';
+  import { takePipelineIntent } from '../lib/stores/pipelineIntent';
 
-  let filter = $state<RowFilter>({ stage: 'all', query: '' });
+  // Home's stage bars and its Review button open Pipeline this way (R45).
+  const intent = takePipelineIntent();
+  let filter = $state<RowFilter>({ stage: intent?.stage ?? 'all', query: '' });
   let selected = $state<Set<number>>(new Set());
   // Every delete still inside its undo window keeps its own toast (gate C8).
   let deletes = $state<DeleteResult[]>([]);
@@ -39,7 +41,7 @@
 
   // One side panel at a time, beside the table: the Review queue or a row's answers.
   type Side = { kind: 'review' } | { kind: 'answers'; id: number };
-  let side = $state<Side | null>(null);
+  let side = $state<Side | null>(intent?.review ? { kind: 'review' } : null);
   const reviewing = $derived(side?.kind === 'review');
   const answersId = $derived(side?.kind === 'answers' ? side.id : null);
 
@@ -134,7 +136,6 @@
   <PasteJob onclose={() => (pasting = false)} onshow={show} />
 {/if}
 
-<StatsHeader />
 
 <div class="tabs" role="tablist" aria-label="Pipeline views">
   <button

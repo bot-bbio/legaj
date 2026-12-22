@@ -56,7 +56,7 @@ func TestR62_ImportListsWhatWasLeftOut(t *testing.T) {
 	if err := os.WriteFile(txt, []byte("Ada Lovelace\nada@example.com\nmailto:ada@example.com\ngithub.com/ada\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	app.pickFile = func(context.Context) (string, error) { return txt, nil }
+	app.pickFile = func(context.Context, fileDialog) (string, error) { return txt, nil }
 	onb := &OnboardingAPI{app: app}
 
 	out, err := onb.UploadResume()
@@ -78,7 +78,7 @@ func TestR62_ImportListsWhatWasLeftOut(t *testing.T) {
 	if err != nil || replaced.Cancelled || replaced.File.ID == 0 {
 		t.Fatalf("replace = %+v, %v", replaced, err)
 	}
-	app.pickFile = func(context.Context) (string, error) { return "", nil } // the user cancels
+	app.pickFile = func(context.Context, fileDialog) (string, error) { return "", nil } // the user cancels
 	cancelled, err := onb.UploadResume()
 	if err != nil || !cancelled.Cancelled {
 		t.Fatalf("cancel = %+v, %v", cancelled, err)

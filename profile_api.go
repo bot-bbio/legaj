@@ -89,26 +89,36 @@ func (p *ProfileAPI) OpenCurrentResume() error {
 // pickAndStoreResume shows the file dialog, reads the chosen file in Go
 // (its bytes never cross the JavaScript bridge) and stores it unchanged.
 func (a *App) pickAndStoreResume(r *resume.Service) (info resume.FileInfo, cancelled bool, err error) {
-	path, err := a.pickFile(a.ctx)
+	path, err := a.pickFile(a.ctx, resumeDialog)
 	if err != nil {
 		return resume.FileInfo{}, false, err
 	}
 	if path == "" {
 		return resume.FileInfo{}, true, nil
 	}
-	fi, err := os.Stat(path)
+	data, err := readUpload(path, "That file is too large. Resumes up to 10 MB are supported.")
 	if err != nil {
-		return resume.FileInfo{}, false, apperr.Wrap(err, apperr.CodeInvalid, "LeGaJ couldn't open that file.")
-	}
-	if fi.Size() > resume.MaxFileBytes {
-		return resume.FileInfo{}, false, apperr.New(apperr.CodeInvalid, "That file is too large. Resumes up to 10 MB are supported.")
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return resume.FileInfo{}, false, apperr.Wrap(err, apperr.CodeInvalid, "LeGaJ couldn't open that file.")
+		return resume.FileInfo{}, false, err
 	}
 	info, err = r.Store(a.ctx, filepath.Base(path), data)
 	return info, false, err
+}
+
+// readUpload reads a file the user picked, refusing one over the upload
+// limit before reading it.
+func readUpload(path, tooLarge string) ([]byte, error) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return nil, apperr.Wrap(err, apperr.CodeInvalid, "LeGaJ couldn't open that file.")
+	}
+	if fi.Size() > resume.MaxFileBytes {
+		return nil, apperr.New(apperr.CodeInvalid, tooLarge)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, apperr.Wrap(err, apperr.CodeInvalid, "LeGaJ couldn't open that file.")
+	}
+	return data, nil
 }
 
 // WritingReadiness says whether the profile is enough to write a letter

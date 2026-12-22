@@ -31,19 +31,25 @@ const MaxFileBytes = 10 << 20
 // Folder inside the data folder.
 const folder = "resumes"
 
-// MIME types of the supported formats (R8, R61).
+// MIME types of the supported formats (R8, R61). Uploaded letters use the
+// same ones (R71).
 const (
-	mimePDF      = "application/pdf"
+	MIMEPDF      = "application/pdf"
 	mimeDOCX     = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 	mimeText     = "text/plain"
 	mimeMarkdown = "text/markdown"
 )
 
+// wrongFormat is the message for a file that isn't a document LeGaJ
+// reads; kind names what was asked for ("resume", "letter").
+func wrongFormat(kind string) string {
+	return "Upload your " + kind + " as a PDF, Word (.docx), text (.txt) or Markdown (.md) file."
+}
+
 // User messages for files LeGaJ can't take.
 const (
-	wrongFormat = "Upload your resume as a PDF, Word (.docx), text (.txt) or Markdown (.md) file."
-	notUTF8     = "That text file isn't saved as UTF-8. In Notepad, choose File > Save as, set Encoding to UTF-8, and upload it again."
-	emptyFile   = "That file is empty."
+	notUTF8   = "That text file isn't saved as UTF-8. In Notepad, choose File > Save as, set Encoding to UTF-8, and upload it again."
+	emptyFile = "That file is empty."
 )
 
 // Markers around untrusted resume text in a prompt (R35).
@@ -85,9 +91,33 @@ func NewService(cfg Config) *Service {
 
 func invalidFile(msg string) error { return apperr.New(apperr.CodeInvalid, msg) }
 
+// Sniff identifies an uploaded document (a resume, or a letter for the
+// voice template) by its content and returns its MIME type; kind names it
+// in the message for a file of the wrong format.
+func Sniff(name string, data []byte, kind string) (string, error) {
+	mime, _, err := sniff(name, data, kind)
+	return mime, err
+}
+
+// Text returns the text of a Word, plain text or Markdown document that
+// Sniff identified. A PDF's text is left to the model.
+func Text(mime string, data []byte, kind string) (string, error) {
+	switch mime {
+	case mimeDOCX:
+		text, err := DOCXText(data)
+		if err != nil {
+			return "", apperr.Wrap(err, apperr.CodeInvalid, "LeGaJ couldn't read the text of that Word file.")
+		}
+		return text, nil
+	case mimeText, mimeMarkdown:
+		return docText(data, kind)
+	}
+	return "", invalidFile(wrongFormat(kind))
+}
+
 // sniff identifies a file by its content. The name only tells a Markdown
 // file from plain text, once the content has shown it is text.
-func sniff(name string, data []byte) (mime, ext string, err error) {
+func sniff(name string, data []byte, kind string) (mime, ext string, err error) {
 	switch {
 	case len(data) == 0:
 		return "", "", invalidFile(emptyFile)
@@ -99,11 +129,11 @@ func sniff(name string, data []byte) (mime, ext string, err error) {
 		if !pdfComplete(data) {
 			return "", "", invalidFile(damagedPDF)
 		}
-		return mimePDF, ".pdf", nil
+		return MIMEPDF, ".pdf", nil
 	case isDOCX(data):
 		return mimeDOCX, ".docx", nil
 	}
-	if _, err := resumeText(data); err != nil {
+	if _, err := docText(data, kind); err != nil {
 		return "", "", err
 	}
 	switch strings.ToLower(filepath.Ext(name)) {
@@ -113,16 +143,16 @@ func sniff(name string, data []byte) (mime, ext string, err error) {
 	return mimeText, ".txt", nil
 }
 
-// resumeText returns a text resume's content without its byte order mark
+// docText returns a text document's content without its byte order mark
 // (R61). Binary data is the wrong format; text in another encoding (UTF-16,
 // Windows-1252) gets a message saying how to save it as UTF-8.
-func resumeText(data []byte) (string, error) {
+func docText(data []byte, kind string) (string, error) {
 	if bytes.HasPrefix(data, []byte{0xFF, 0xFE}) || bytes.HasPrefix(data, []byte{0xFE, 0xFF}) {
 		return "", invalidFile(notUTF8) // UTF-16, as Notepad saves "Unicode"
 	}
 	for _, b := range data {
 		if (b < 0x20 && b != '\t' && b != '\n' && b != '\r' && b != '\f') || b == 0x7F {
-			return "", invalidFile(wrongFormat)
+			return "", invalidFile(wrongFormat(kind))
 		}
 	}
 	if !utf8.Valid(data) {
@@ -138,7 +168,7 @@ func resumeText(data []byte) (string, error) {
 // Store saves an uploaded resume unchanged and records it. Uploading the
 // same file again reuses its row and makes it the current resume.
 func (s *Service) Store(ctx context.Context, name string, data []byte) (FileInfo, error) {
-	mime, ext, err := sniff(name, data)
+	mime, ext, err := sniff(name, data, "resume")
 	if err != nil {
 		return FileInfo{}, err
 	}
@@ -344,22 +374,16 @@ func (s *Service) Parse(ctx context.Context, id int64) (Draft, error) {
 
 	var parts []ai.Part
 	switch info.MIMEType {
-	case mimePDF:
+	case MIMEPDF:
 		// Checked again here: the stored file may have been damaged after
 		// upload, or uploaded by V2, before Store checked it.
 		if !pdfComplete(data) {
 			return Draft{}, apperr.New(apperr.CodeInvalid, damagedPDF)
 		}
-		parts = []ai.Part{ai.Text("Extract the resume in the attached PDF."), ai.Inline(mimePDF, data)}
-	case mimeDOCX:
-		text, err := DOCXText(data)
-		if err != nil {
-			return Draft{}, apperr.Wrap(err, apperr.CodeInvalid, "LeGaJ couldn't read the text of that Word file.")
-		}
-		parts = delimited(text)
-	case mimeText, mimeMarkdown:
-		// Checked again, like a PDF: the file may have changed on disk.
-		text, err := resumeText(data)
+		parts = []ai.Part{ai.Text("Extract the resume in the attached PDF."), ai.Inline(MIMEPDF, data)}
+	case mimeDOCX, mimeText, mimeMarkdown:
+		// A text file is checked again, like a PDF: it may have changed on disk.
+		text, err := Text(info.MIMEType, data, "resume")
 		if err != nil {
 			return Draft{}, err
 		}
@@ -378,7 +402,7 @@ func (s *Service) Parse(ctx context.Context, id int64) (Draft, error) {
 	})
 	if err != nil {
 		// Blame the file only for what LeGaJ checked itself (R63).
-		if info.MIMEType == mimePDF && apperr.CodeOf(err) == apperr.CodeAIRequestRejected && pdfEncrypted(data) {
+		if info.MIMEType == MIMEPDF && apperr.CodeOf(err) == apperr.CodeAIRequestRejected && pdfEncrypted(data) {
 			return Draft{}, apperr.Wrap(err, apperr.CodeInvalid, "Gemini couldn't open this PDF, probably because it's password-protected. Save a copy without a password, or use the Word version.")
 		}
 		return Draft{}, err

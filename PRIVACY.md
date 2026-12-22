@@ -29,6 +29,8 @@ When you parse a resume, generate a cover letter, regenerate a paragraph, draft 
 - your profile: name, headline, target role, summary, experience, education and skills. Your **email, phone number, location and links are left out**;
 - for resume parsing, the resume file you chose.
 
+**Your own cover letter, to set your letter style.** When you give LeGaJ a letter you wrote (pasted or uploaded), it is sent to Gemini once, to turn it into a template. The letter itself is never saved, on disk or in the database: only the template you review and save is kept, after LeGaJ has replaced your name, email and phone number in it with placeholders. Choosing LeGaJ's built-in template sends nothing.
+
 **Clipping a job can also reach Gemini, without a further click.** The clipper hands the page only to LeGaJ on your computer. But if you have a key saved and LeGaJ can't find a clip's company or role, it then asks Gemini for them. That request contains the page's title and up to 20 KB of the description LeGaJ saved, with your email and phone number removed. LeGaJ adds nothing from your profile, but on a page it doesn't recognise, the description can be all the text it could read there, which can include your name, if the page shows it, and other people's names. To limit what's saved and sent, select the job description before you click the clipper.
 
 **Once a day, LeGaJ also asks Gemini which models your key can use**, so it can pick the newest one. That request carries your key and nothing else: no profile, resume or job text. LeGaJ keeps the list in its database for a day.

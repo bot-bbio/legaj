@@ -25,7 +25,7 @@ type App struct {
 	ctx    context.Context
 	booted chan struct{} // closed once startup has run
 	// pickFile shows the native open-file dialog; tests replace it.
-	pickFile func(ctx context.Context) (string, error)
+	pickFile func(ctx context.Context, d fileDialog) (string, error)
 	// updates asks GitHub for a newer release (R40); tests replace it, so
 	// no test ever reaches the network.
 	updates updateChecker
@@ -37,7 +37,7 @@ type App struct {
 
 // NewApp creates the bound app object.
 func NewApp() *App {
-	a := &App{booted: make(chan struct{}), pickFile: pickResumeFile}
+	a := &App{booted: make(chan struct{}), pickFile: openFileDialog}
 	a.updates = update.New(update.Config{Current: version, Enabled: a.updateEnabled})
 	return a
 }

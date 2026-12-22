@@ -71,6 +71,12 @@ export type ReviewItem = Plain<main.ReviewItem>;
 export type ReviewStatus = 'queued' | 'running' | 'draft' | 'failed';
 export type GenerateResult = Plain<main.GenerateResult>;
 export type ApproveAllResult = Plain<letters.ApproveAllResult>;
+export type LetterTemplate = Plain<letters.Template>;
+/** Where a letter template comes from (R71). */
+export type TemplateSource = 'builtin' | 'own';
+export type TemplateFlag = Plain<letters.TemplateFlag>;
+export type TemplateDraft = Plain<letters.TemplateDraft>;
+export type TemplateUpload = Plain<main.TemplateUpload>;
 export type Answer = Plain<answers.Answer>;
 export type Suggestion = Plain<answers.Suggestion>;
 export type DueView = Plain<main.DueView>;
@@ -157,6 +163,19 @@ export const api = {
   approveAll: (appIds: number[]): Promise<ApproveAllResult> => LettersAPI.ApproveAll(appIds),
   reviewQueue: (): Promise<ReviewItem[]> => LettersAPI.ReviewQueue(),
   dismissJob: (appId: number): Promise<void> => LettersAPI.Dismiss(appId),
+  /** The template letters follow: the saved one, or the built-in one (R71). */
+  letterTemplate: (): Promise<LetterTemplate> => LettersAPI.LetterTemplate(),
+  /** LeGaJ's built-in template; no AI call. */
+  builtInLetterTemplate: (): Promise<LetterTemplate> => LettersAPI.BuiltInLetterTemplate(),
+  /** The lines of a template that break the letter rules (R72). */
+  checkLetterTemplate: (text: string): Promise<TemplateFlag[]> => LettersAPI.CheckLetterTemplate(text),
+  /** Turns a pasted letter into a template for review. Saves nothing. */
+  templateFromLetterText: (text: string): Promise<TemplateDraft> => LettersAPI.TemplateFromLetterText(text),
+  /** Opens the file dialog and turns the chosen letter into a template. Saves nothing. */
+  templateFromLetterFile: (): Promise<TemplateUpload> => LettersAPI.TemplateFromLetterFile(),
+  /** Saves the template; refused while it has flagged lines. */
+  saveLetterTemplate: (t: LetterTemplate): Promise<LetterTemplate> =>
+    LettersAPI.SaveLetterTemplate(letters.Template.createFrom(t)),
   setMaterials: (id: number, materials: Materials): Promise<ApplicationRow> => PipelineAPI.SetMaterials(id, materials),
 
   generateAnswers: (appId: number, question: string): Promise<Answer> => AnswersAPI.Generate(appId, question),

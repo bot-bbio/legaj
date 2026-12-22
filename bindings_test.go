@@ -66,7 +66,7 @@ func newTestAppWithLaunches(t *testing.T) (*App, *secrets.Memory, *launches) {
 	app := NewApp()
 	app.ctx = context.Background()
 	// Never open a real Windows dialog from a test: "user cancelled".
-	app.pickFile = func(context.Context) (string, error) { return "", nil }
+	app.pickFile = func(context.Context, fileDialog) (string, error) { return "", nil }
 	// Never reach GitHub from a test.
 	app.updates = noUpdates{}
 	app.setStartup(c, toStartupView(st))
@@ -129,7 +129,7 @@ func TestR10_ProfileReplacesResumeWithoutParsing(t *testing.T) {
 	if err := os.WriteFile(pdf, []byte("%PDF-1.7 new\n%%EOF\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	app.pickFile = func(context.Context) (string, error) { return pdf, nil }
+	app.pickFile = func(context.Context, fileDialog) (string, error) { return pdf, nil }
 	api := &ProfileAPI{app: app}
 
 	before, err := api.CurrentResume()
@@ -199,7 +199,7 @@ func TestR8_UploadResumeStoresFileAndReportsParseFailure(t *testing.T) {
 	if err := os.WriteFile(pdf, []byte("%PDF-1.7\n%%EOF\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	app.pickFile = func(context.Context) (string, error) { return pdf, nil }
+	app.pickFile = func(context.Context, fileDialog) (string, error) { return pdf, nil }
 
 	// The test core's fake AI has no reply queued, so parsing fails.
 	res, err := (&OnboardingAPI{app: app}).UploadResume()

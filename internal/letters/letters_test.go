@@ -33,7 +33,15 @@ type fixture struct {
 	db   *store.DB
 	dir  string
 	prof *profile.Service
+	cfg  letters.Config
 	skip atomic.Bool // the Skip-review setting (R23)
+}
+
+// withAI is the fixture's service with another provider.
+func (f *fixture) withAI(p ai.Provider) *letters.Service {
+	cfg := f.cfg
+	cfg.AI = p
+	return letters.NewService(cfg)
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -60,12 +68,13 @@ func newFixture(t *testing.T) *fixture {
 		_, err := machine.CheckReady(ctx, tx, appID)
 		return err
 	})
-	f.svc = letters.NewService(letters.Config{
+	f.cfg = letters.Config{
 		DB: db, Bus: bus, AI: f.ai, Profile: prof, Now: time.Now,
 		Documents:  docs,
 		Model:      func(context.Context) string { return "gemini-test" },
 		SkipReview: func(context.Context) bool { return f.skip.Load() },
-	})
+	}
+	f.svc = letters.NewService(f.cfg)
 	return f
 }
 

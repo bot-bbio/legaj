@@ -108,7 +108,7 @@ func TestR4_R34_SentinelScan(t *testing.T) {
 	app.ctx = context.Background()
 	app.updates = noUpdates{}
 	docx := scanDOCX(t, sentinelResume)
-	app.pickFile = func(context.Context) (string, error) { return docx, nil }
+	app.pickFile = func(context.Context, fileDialog) (string, error) { return docx, nil }
 	app.setStartup(c, toStartupView(st))
 	close(app.booted)
 

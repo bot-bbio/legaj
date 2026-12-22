@@ -19,7 +19,7 @@ const (
 	EndJD        = "<<<END_JOB_DESCRIPTION>>>"
 )
 
-var markers = []string{BeginProfile, EndProfile, BeginJD, EndJD}
+var markers = []string{BeginProfile, EndProfile, BeginJD, EndJD, BeginLetter, EndLetter}
 
 // RetryNote starts the correction sent with the one retry (R21).
 const RetryNote = "Your previous answer was rejected:"

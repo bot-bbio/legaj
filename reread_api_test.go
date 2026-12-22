@@ -48,7 +48,7 @@ func newRereadApp(t *testing.T) (*App, *core.Core) {
 	app := NewApp()
 	app.ctx = context.Background()
 	app.updates = noUpdates{}
-	app.pickFile = func(context.Context) (string, error) { return "", nil }
+	app.pickFile = func(context.Context, fileDialog) (string, error) { return "", nil }
 	app.setStartup(c, toStartupView(st))
 	close(app.booted)
 	return app, c

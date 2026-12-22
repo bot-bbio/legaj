@@ -100,11 +100,16 @@ func (s *Service) MoveToSaveFolder(ctx context.Context) (Migration, error) {
 }
 
 // LastMove is the outcome of the latest MoveToSaveFolder, for Settings to
-// list the letters that stayed.
+// list the letters that stayed. None stayed is an empty list, never nil:
+// the UI reads its length.
 func (s *Service) LastMove() Migration {
 	s.lastMu.Lock()
 	defer s.lastMu.Unlock()
-	return s.last
+	m := s.last
+	if m.Failed == nil {
+		m.Failed = []Unmoved{}
+	}
+	return m
 }
 
 func (s *Service) v2Letters(ctx context.Context) ([]v2Letter, error) {

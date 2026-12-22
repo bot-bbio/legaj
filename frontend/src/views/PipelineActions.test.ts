@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ApplicationRow, DeleteResult, LetterFile, StageResult, UndoResult } from '../lib/api';
+import type { ApplicationRow, DeleteResult, LetterFile, SaveFolder, StageResult, UndoResult } from '../lib/api';
 
 vi.mock('../lib/events', () => ({ onEntityChanged: () => () => {} }));
 
@@ -19,6 +19,10 @@ const api = {
   openPosting: vi.fn<(id: number) => Promise<void>>(() => Promise.resolve()),
   openResume: vi.fn<(id: number) => Promise<void>>(() => Promise.reject('No resume has been uploaded yet.')),
   letterFile: vi.fn<(id: number) => Promise<LetterFile>>(),
+  // Windows ignores case, and a folder may end in a backslash.
+  saveFolder: vi.fn<() => Promise<SaveFolder>>(() =>
+    Promise.resolve({ path: 'C:\\Users\\ME\\Documents\\LeGaJ\\', chosen: true, synced: '' }),
+  ),
 };
 vi.mock('../lib/api', () => ({ api }));
 
@@ -194,6 +198,20 @@ describe('R33/R10 row links', () => {
     if (!(globex instanceof HTMLElement)) throw new Error('row missing');
     await user.click(within(globex).getByRole('button', { name: 'Actions for Globex' }));
     expect(within(screen.getByRole('group', { name: 'Actions for Globex' })).queryByRole('button', { name: 'Show in Files' })).not.toBeInTheDocument();
+  });
+
+  it('Show in Files says so for a letter still in LeGaJ’s data folder, which Files doesn’t list', async () => {
+    const user = userEvent.setup();
+    api.letterFile.mockResolvedValue({
+      documentId: 7, path: 'C:\\Users\\me\\AppData\\Local\\LeGaJ\\documents\\1_Acme\\letter_v2.pdf', missing: false,
+    });
+    render(Pipeline);
+    const acme = (await screen.findByRole('checkbox', { name: /select acme/i })).closest('[role="row"]');
+    if (!(acme instanceof HTMLElement)) throw new Error('row missing');
+    await user.click(within(acme).getByRole('button', { name: 'Actions for Acme' }));
+    await user.click(within(screen.getByRole('group', { name: 'Actions for Acme' })).getByRole('button', { name: 'Show in Files' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/still in LeGaJ’s data folder/);
+    expect(takeFilesIntent()).toBeNull();
   });
 
   it('Show in Files says so when the letter file is missing, and stays put', async () => {

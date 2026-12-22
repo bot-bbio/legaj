@@ -191,10 +191,21 @@
 
   const MISSING_LETTER = 'The letter’s file isn’t in your save folder any more. Its job page can locate it.';
 
-  /** Show in Files (R48): the Files tab, with the newest letter selected. */
+  const DATA_LETTER = 'That letter is still in LeGaJ’s data folder, so Files doesn’t list it. Open letter opens it.';
+
+  // Whether path lies inside dir; Windows compares paths without case.
+  const inside = (path: string, dir: string): boolean =>
+    path.toLowerCase().startsWith(`${dir.replace(/[\\/]+$/, '').toLowerCase()}\\`);
+
+  /**
+   * Show in Files (R48): the Files tab, with the newest letter selected.
+   * Files lists the save folder only, so a letter still in the data folder
+   * (R56) is explained instead.
+   */
   async function showInFiles(id: number): Promise<void> {
-    const f = await api.letterFile(id);
+    const [f, folder] = await Promise.all([api.letterFile(id), api.saveFolder()]);
     if (f.missing) throw new Error(MISSING_LETTER);
+    if (!folder.chosen || !inside(f.path, folder.path)) throw new Error(DATA_LETTER);
     openFiles({ select: f.path });
   }
 

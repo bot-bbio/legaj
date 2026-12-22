@@ -1,0 +1,168 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/bot-bbio/legaj/internal/ai"
+	"github.com/bot-bbio/legaj/internal/ai/aitest"
+	"github.com/bot-bbio/legaj/internal/apperr"
+	"github.com/bot-bbio/legaj/internal/core"
+	"github.com/bot-bbio/legaj/internal/events"
+	"github.com/bot-bbio/legaj/internal/profile"
+	"github.com/bot-bbio/legaj/internal/resume"
+	"github.com/bot-bbio/legaj/internal/secrets"
+	"github.com/bot-bbio/legaj/internal/testenv"
+)
+
+// rereadReply reads every resume as the same newer profile.
+func rereadReply(ai.Request) (string, error) {
+	b, err := json.Marshal(map[string]any{
+		"fullName": "Ada King", "email": "ada@king.example", "phone": "", "location": "Ockham",
+		"headline": "Countess", "summary": "First programmer.",
+		"links": []any{map[string]any{"label": "Code", "url": "https://github.com/ada"}},
+		"experiences": []any{map[string]any{"company": "Royal Society", "title": "Guest", "location": "",
+			"start": "1843", "end": "", "current": false, "bullets": []any{}}},
+		"education": []any{}, "projects": []any{}, "skills": []any{}, "sections": []any{},
+	})
+	return string(b), err
+}
+
+func newRereadApp(t *testing.T) (*App, *core.Core) {
+	t.Helper()
+	c, st, err := core.Boot(context.Background(), core.Options{
+		Dir: testenv.Isolate(t), Now: time.Now, Emitter: &events.Recorder{},
+		Secrets: secrets.NewMemory(), Autostart: noAutostart{}, AI: &aitest.Fake{Respond: rereadReply},
+		KeyTester: func(context.Context, string) error { return nil },
+		Exe:       func() (string, error) { return `C:\LeGaJ\legaj.exe`, nil },
+		Launcher:  &launches{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	app := NewApp()
+	app.ctx = context.Background()
+	app.updates = noUpdates{}
+	app.pickFile = func(context.Context) (string, error) { return "", nil }
+	app.setStartup(c, toStartupView(st))
+	close(app.booted)
+	return app, c
+}
+
+// TestR64_ReReadThroughTheBindings: a re-read compares, a merge goes to
+// the review step without saving anything, and saving from the read
+// records the baseline, so the next re-read sees no hand edits.
+func TestR64_ReReadThroughTheBindings(t *testing.T) {
+	app, _ := newRereadApp(t)
+	api := &ProfileAPI{app: app}
+	if _, err := api.ReReadResume(); apperr.UserMessage(err) != "Upload a resume first." {
+		t.Fatalf("no resume: err = %v", err)
+	}
+	_, svc, err := app.services()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Resume.Store(app.ctx, "cv.txt", []byte("Ada King\nRoyal Society guest, 1843\n")); err != nil {
+		t.Fatal(err)
+	}
+
+	// An empty profile: the review step opens directly.
+	first, err := api.ReReadResume()
+	if err != nil || !first.Empty || first.Draft == nil || first.Draft.FullName != "Ada King" {
+		t.Fatalf("first read = %+v, %v", first, err)
+	}
+
+	// A profile saved by hand (as every V2 profile was): no baseline, so
+	// the filled sections are ✎ and default to now.
+	handmade := profile.Profile{FullName: "Ada Lovelace", Experiences: []profile.Experience{{Company: "Babbage & Co", Title: "Analyst"}}}
+	before, err := api.SaveProfile(handmade)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rr, err := api.ReReadResume()
+	if err != nil || rr.Empty || len(rr.Sections) != len(profile.SectionIDs) {
+		t.Fatalf("re-read = %+v, %v", rr, err)
+	}
+	for _, c := range rr.Sections {
+		filled := c.ID == profile.SectionAbout || c.ID == profile.SectionExperience
+		if c.Edited != filled || (c.Default == profile.ChoiceNow) != (filled || c.Same) {
+			t.Errorf("%s: %+v", c.ID, c)
+		}
+	}
+
+	// Applying returns the merge and saves nothing (Cancel changes nothing).
+	merged, err := api.ApplyReRead(*rr.Draft, map[string]string{"about": "now", "links": "new", "experience": "both"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if merged.FullName != "Ada Lovelace" || merged.GitHub != "https://github.com/ada" || len(merged.Experiences) != 2 {
+		t.Fatalf("merged = %+v", merged)
+	}
+	if now, _ := api.GetProfile(); !reflect.DeepEqual(now, before) {
+		t.Fatal("ApplyReRead saved something")
+	}
+	if last, _ := svc.Profile.LastRead(app.ctx); last != nil {
+		t.Fatal("ApplyReRead recorded a baseline")
+	}
+	if _, err := api.ApplyReRead(*rr.Draft, map[string]string{"about": "both"}); apperr.CodeOf(err) != apperr.CodeInvalid {
+		t.Fatalf("both on about: err = %v", err)
+	}
+
+	// Saving from the read records its baseline: nothing counts as edited.
+	if _, err := api.SaveReadProfile(merged, *rr.Draft); err != nil {
+		t.Fatal(err)
+	}
+	again, err := api.ReReadResume()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range again.Sections {
+		if c.ID != profile.SectionAbout && c.ID != profile.SectionExperience && c.Edited {
+			t.Errorf("%s counts as edited after saving from the read", c.ID)
+		}
+	}
+	// About you and Experience were kept or merged, not taken as read: they
+	// differ from the baseline, so they stay protected.
+	for _, id := range []profile.SectionID{profile.SectionAbout, profile.SectionExperience} {
+		for _, c := range again.Sections {
+			if c.ID == id && (!c.Edited || c.Default != profile.ChoiceNow) {
+				t.Errorf("%s: %+v", id, c)
+			}
+		}
+	}
+}
+
+// TestR64_ReReadFailureIsReported: a failed read reports why and compares
+// nothing.
+func TestR64_ReReadFailureIsReported(t *testing.T) {
+	app, _ := newRereadApp(t)
+	_, svc, err := app.services()
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := svc.Resume.Store(app.ctx, "cv.pdf", []byte("%PDF-1.7\n%%EOF\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeOver(svc.Resume.Path, info, []byte("%PDF-1.7 cut short")); err != nil {
+		t.Fatal(err)
+	}
+	rr, err := (&ProfileAPI{app: app}).ReReadResume()
+	if err != nil || rr.ParseError == "" || rr.Draft != nil || rr.Sections == nil || len(rr.Sections) != 0 || rr.Issues == nil {
+		t.Fatalf("re-read = %+v, %v", rr, err)
+	}
+}
+
+// writeOver replaces a stored resume file on disk, as damage after upload.
+func writeOver(path func(resume.FileInfo) (string, error), info resume.FileInfo, data []byte) error {
+	p, err := path(info)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(p, data, 0o600)
+}

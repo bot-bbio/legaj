@@ -1,0 +1,309 @@
+package profile
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"strings"
+
+	"github.com/bot-bbio/legaj/internal/apperr"
+)
+
+// SectionID names a part of the profile that a re-read compares as one
+// (R64).
+type SectionID string
+
+// The sections, in the order the review shows them.
+const (
+	SectionAbout      SectionID = "about" // name, contact details, headline, summary
+	SectionLinks      SectionID = "links" // LinkedIn, GitHub, Website and other links
+	SectionExperience SectionID = "experience"
+	SectionEducation  SectionID = "education"
+	SectionProjects   SectionID = "projects"
+	SectionSkills     SectionID = "skills"
+	SectionExtra      SectionID = "sections" // the extra titled sections
+)
+
+// SectionIDs lists every section in display order.
+var SectionIDs = []SectionID{SectionAbout, SectionLinks, SectionExperience, SectionEducation, SectionProjects, SectionSkills, SectionExtra}
+
+// Choice is what a re-read does with one section.
+type Choice string
+
+const (
+	ChoiceNow  Choice = "now"  // keep what is saved
+	ChoiceNew  Choice = "new"  // take the new read
+	ChoiceBoth Choice = "both" // keep what is saved and add the read's new entries (lists only)
+)
+
+// Baseline holds a hash of each section as the last resume read gave it.
+// A section whose hash differs now was edited by hand since (✎).
+type Baseline map[SectionID]string
+
+// SectionCompare is one section of a re-read comparison.
+type SectionCompare struct {
+	ID      SectionID `json:"id"`
+	List    bool      `json:"list"`    // "both" is offered
+	Edited  bool      `json:"edited"`  // ✎ changed by hand since the last read
+	Same    bool      `json:"same"`    // the read gives back what is saved
+	Default Choice    `json:"default"` // the preselected choice
+}
+
+// sectionOf returns one section's content without IDs, which saving
+// assigns and which are not part of what a resume says.
+func sectionOf(p Profile, id SectionID) any {
+	switch id {
+	case SectionAbout:
+		return []string{p.FullName, p.Email, p.Phone, p.Location, p.Headline, p.Summary}
+	case SectionLinks:
+		return struct {
+			Named []string
+			Links []Link
+		}{[]string{p.LinkedIn, p.GitHub, p.Website}, p.Links}
+	case SectionExperience:
+		out := make([]Experience, len(p.Experiences))
+		for i, e := range p.Experiences {
+			e.ID = ""
+			out[i] = e
+		}
+		return out
+	case SectionEducation:
+		out := make([]Education, len(p.Education))
+		for i, e := range p.Education {
+			e.ID = ""
+			out[i] = e
+		}
+		return out
+	case SectionProjects:
+		out := make([]Project, len(p.Projects))
+		for i, e := range p.Projects {
+			e.ID = ""
+			out[i] = e
+		}
+		return out
+	case SectionSkills:
+		return p.Skills
+	default:
+		out := make([]Section, len(p.Sections))
+		for i, e := range p.Sections {
+			e.ID = ""
+			out[i] = e
+		}
+		return out
+	}
+}
+
+func hashOf(p Profile, id SectionID) string {
+	b, _ := json.Marshal(sectionOf(p, id)) // plain structs: never fails
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// emptyHashes is each section's hash in an empty profile.
+var emptyHashes = Hashes(Profile{})
+
+// Hashes returns the baseline of p: a hash of each section, after
+// normalizing, so spacing and blank entries don't count.
+func Hashes(p Profile) Baseline {
+	p = normalize(p)
+	out := Baseline{}
+	for _, id := range SectionIDs {
+		out[id] = hashOf(p, id)
+	}
+	return out
+}
+
+// Compare sets up a re-read of read against the saved profile now (R64).
+// last is the baseline of the last read, or nil when there is none (every
+// V2 profile), in which case every non-empty section counts as edited
+// (P-F8). An edited section defaults to now, the others to new; a section
+// the read has nothing for, or gives back unchanged, defaults to now
+// (D67), so a re-read never empties a section by default.
+func Compare(now, read Profile, last Baseline) []SectionCompare {
+	nowH, readH := Hashes(now), Hashes(read)
+	out := make([]SectionCompare, 0, len(SectionIDs))
+	for _, id := range SectionIDs {
+		c := SectionCompare{ID: id, List: id != SectionAbout, Same: nowH[id] == readH[id]}
+		if base, ok := last[id]; ok {
+			c.Edited = nowH[id] != base
+		} else {
+			c.Edited = nowH[id] != emptyHashes[id]
+		}
+		c.Default = ChoiceNew
+		if c.Edited || c.Same || readH[id] == emptyHashes[id] {
+			c.Default = ChoiceNow
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// Merge applies a re-read's choices and returns the profile for the
+// review step; nothing is saved. A section without a choice keeps what is
+// saved. The target role is the user's own words and always stays (U1).
+func Merge(now, read Profile, choices map[SectionID]Choice) (Profile, error) {
+	now, read = normalize(now), normalize(read)
+	for id, c := range choices {
+		if !knownSection(id) {
+			return Profile{}, invalid("LeGaJ doesn't know the section %q.", string(id))
+		}
+		switch c {
+		case ChoiceNow, ChoiceNew:
+		case ChoiceBoth:
+			if id == SectionAbout {
+				return Profile{}, invalid("About you can't keep both: choose now or new.")
+			}
+		default:
+			return Profile{}, invalid("Choose now, new or both for %s.", sectionName(id))
+		}
+	}
+	out := now
+	for _, id := range SectionIDs {
+		switch choices[id] {
+		case ChoiceNew:
+			take(&out, read, id)
+		case ChoiceBoth:
+			both(&out, read, id)
+		}
+		if err := Validate(out); err != nil {
+			return Profile{}, invalid("Keeping %s that way doesn't fit: %s Choose now or new for %s.", sectionName(id), apperr.UserMessage(err), sectionName(id))
+		}
+	}
+	return out, nil
+}
+
+func knownSection(id SectionID) bool {
+	for _, s := range SectionIDs {
+		if s == id {
+			return true
+		}
+	}
+	return false
+}
+
+func sectionName(id SectionID) string {
+	switch id {
+	case SectionAbout:
+		return "About you"
+	case SectionLinks:
+		return "Links"
+	case SectionExperience:
+		return "Experience"
+	case SectionEducation:
+		return "Education"
+	case SectionProjects:
+		return "Projects"
+	case SectionSkills:
+		return "Skills"
+	default:
+		return "Extra sections"
+	}
+}
+
+// take replaces one section of p with read's.
+func take(p *Profile, read Profile, id SectionID) {
+	switch id {
+	case SectionAbout:
+		p.FullName, p.Email, p.Phone, p.Location, p.Headline, p.Summary = read.FullName, read.Email, read.Phone, read.Location, read.Headline, read.Summary
+	case SectionLinks:
+		p.LinkedIn, p.GitHub, p.Website, p.Links = read.LinkedIn, read.GitHub, read.Website, read.Links
+	case SectionExperience:
+		p.Experiences = read.Experiences
+	case SectionEducation:
+		p.Education = read.Education
+	case SectionProjects:
+		p.Projects = read.Projects
+	case SectionSkills:
+		p.Skills = read.Skills
+	case SectionExtra:
+		p.Sections = read.Sections
+	}
+}
+
+// key normalizes text for matching entries: case and spacing don't count.
+func key(parts ...string) string {
+	for i, s := range parts {
+		parts[i] = strings.Join(strings.Fields(strings.ToLower(s)), " ")
+	}
+	return strings.Join(parts, "\x1f")
+}
+
+// appendNew appends the entries of read whose key is not in have.
+func appendNew[T any](have, read []T, keyOf func(T) string) []T {
+	seen := map[string]bool{}
+	for _, x := range have {
+		seen[keyOf(x)] = true
+	}
+	out := append([]T{}, have...)
+	for _, x := range read {
+		if k := keyOf(x); !seen[k] {
+			seen[k] = true
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// mergeItems adds the items of read not already in have, by key.
+func mergeItems(have, read []string) []string {
+	return appendNew(have, read, func(s string) string { return key(s) })
+}
+
+// both keeps one section of p and adds read's entries that aren't there.
+func both(p *Profile, read Profile, id SectionID) {
+	switch id {
+	case SectionLinks:
+		if p.LinkedIn == "" {
+			p.LinkedIn = read.LinkedIn
+		}
+		if p.GitHub == "" {
+			p.GitHub = read.GitHub
+		}
+		if p.Website == "" {
+			p.Website = read.Website
+		}
+		named := map[string]bool{key(p.LinkedIn): true, key(p.GitHub): true, key(p.Website): true}
+		var others []Link
+		for _, l := range read.Links {
+			if !named[key(l.URL)] {
+				others = append(others, l)
+			}
+		}
+		p.Links = appendNew(p.Links, others, func(l Link) string { return key(l.URL) })
+	case SectionExperience:
+		p.Experiences = appendNew(p.Experiences, read.Experiences, func(e Experience) string { return key(e.Company, e.Title, e.Start.String()) })
+	case SectionEducation:
+		p.Education = appendNew(p.Education, read.Education, func(e Education) string { return key(e.School, e.Degree) })
+	case SectionProjects:
+		p.Projects = appendNew(p.Projects, read.Projects, func(e Project) string { return key(e.Name) })
+	case SectionSkills:
+		groups := append([]SkillGroup{}, p.Skills...)
+		for _, g := range read.Skills {
+			if i := indexOf(groups, func(h SkillGroup) bool { return key(h.Category) == key(g.Category) }); i >= 0 {
+				groups[i].Items = mergeItems(groups[i].Items, g.Items)
+			} else {
+				groups = append(groups, g)
+			}
+		}
+		p.Skills = groups
+	case SectionExtra:
+		sections := append([]Section{}, p.Sections...)
+		for _, s := range read.Sections {
+			if i := indexOf(sections, func(h Section) bool { return key(h.Title) == key(s.Title) }); i >= 0 {
+				sections[i].Items = mergeItems(sections[i].Items, s.Items)
+			} else {
+				sections = append(sections, s)
+			}
+		}
+		p.Sections = sections
+	}
+}
+
+func indexOf[T any](xs []T, match func(T) bool) int {
+	for i, x := range xs {
+		if match(x) {
+			return i
+		}
+	}
+	return -1
+}

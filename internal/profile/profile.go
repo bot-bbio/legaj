@@ -187,8 +187,15 @@ func (s *Service) Get(ctx context.Context) (Profile, error) {
 }
 
 // Save normalizes, validates and stores the whole profile, then emits a
-// profile change. It returns what was stored.
+// profile change. It returns what was stored. The baseline of the last
+// resume read is kept (R64).
 func (s *Service) Save(ctx context.Context, in Profile) (Profile, error) {
+	return s.save(ctx, in, nil)
+}
+
+// save is Save; with base set it also records base as the baseline of the
+// last resume read, in the same transaction.
+func (s *Service) save(ctx context.Context, in Profile, base *Baseline) (Profile, error) {
 	p := normalize(in)
 	if err := Validate(p); err != nil {
 		return Profile{}, err
@@ -198,10 +205,23 @@ func (s *Service) Save(ctx context.Context, in Profile) (Profile, error) {
 	if err != nil {
 		return Profile{}, apperr.Wrap(err, apperr.CodeInternal, apperr.GenericMessage)
 	}
+	var last []byte
+	if base != nil {
+		if last, err = json.Marshal(*base); err != nil {
+			return Profile{}, apperr.Wrap(err, apperr.CodeInternal, apperr.GenericMessage)
+		}
+	}
 	err = events.Mutate(ctx, s.db, s.bus, events.Change(events.EntityProfile), func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO profile (id, data, updated_at) VALUES (1, ?, ?)
-			ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`,
-			string(data), store.FormatTime(s.now()))
+		at := store.FormatTime(s.now())
+		if base == nil {
+			_, err := tx.ExecContext(ctx, `INSERT INTO profile (id, data, updated_at) VALUES (1, ?, ?)
+				ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`,
+				string(data), at)
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO profile (id, data, updated_at, last_read) VALUES (1, ?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, last_read = excluded.last_read`,
+			string(data), at, string(last))
 		return err
 	})
 	if err != nil {

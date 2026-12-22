@@ -23,6 +23,7 @@ import {
   type main,
   type onboarding,
   type pipeline,
+  type resume,
   type settings,
   type store,
   type update,
@@ -50,6 +51,11 @@ export type YearMonth = Plain<profile.YearMonth>;
 export type OnboardingState = Plain<onboarding.State>;
 export type KeyResult = Plain<onboarding.KeyResult>;
 export type ResumeImport = Plain<main.ResumeImport>;
+export type ResumeIssue = Plain<resume.Issue>;
+export type ReRead = Plain<main.ReRead>;
+export type SectionCompare = Plain<profile.SectionCompare>;
+/** A re-read's choice for one section (R64); "both" only for lists. */
+export type SectionChoice = 'now' | 'new' | 'both';
 export type StepID = 'key' | 'resume' | 'profile' | 'clipper';
 export type ApplicationRow = Plain<main.ApplicationRow>;
 export type StageResult = Plain<pipeline.StageResult>;
@@ -109,6 +115,14 @@ export const api = {
   currentResume: (): Promise<ResumeFileView> => ProfileAPI.CurrentResume(),
   uploadNewResume: (): Promise<ResumeImport> => ProfileAPI.UploadNewResume(),
   openCurrentResume: (): Promise<void> => ProfileAPI.OpenCurrentResume(),
+  /** Reads the current resume again and compares it with the saved profile (R64). Saves nothing. */
+  reReadResume: (): Promise<ReRead> => ProfileAPI.ReReadResume(),
+  /** Merges a re-read by section choice; returns the profile for review. Saves nothing. */
+  applyReRead: (draft: Profile, choices: Record<string, SectionChoice>): Promise<Profile> =>
+    ProfileAPI.ApplyReRead(profile.Profile.createFrom(draft), choices),
+  /** Saves the reviewed profile and records read as the last read's baseline (R64). */
+  saveReadProfile: (p: Profile, read: Profile): Promise<Profile> =>
+    ProfileAPI.SaveReadProfile(profile.Profile.createFrom(p), profile.Profile.createFrom(read)),
 
   onboardingState: (): Promise<OnboardingState> => OnboardingAPI.OnboardingState(),
   saveKeyAndTest: (key: string): Promise<KeyResult> => OnboardingAPI.SaveKey(key),

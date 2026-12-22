@@ -11,6 +11,7 @@
   import { errorMessage } from '../lib/errors';
   import { createValidity } from '../lib/formValidity';
   import { profileStore } from '../lib/stores/profile';
+  import ReRead from './Profile/ReRead.svelte';
 
   // The form edits a draft that follows the store until the user changes
   // something (R3). Saving sends the whole profile (R9).
@@ -20,6 +21,8 @@
   let saved = $state(false);
   let saveError = $state('');
   const invalid = createValidity();
+  // Re-read my resume shows its comparison in place of the form (R64).
+  let rereading = $state(false);
 
   // Replace the draft only when the stored profile actually changed: a
   // refresh with identical data must not re-mount inputs and steal focus.
@@ -60,9 +63,11 @@
 
 <h1>Profile</h1>
 
-<ResumeCard />
+<ResumeCard onreread={rereading ? undefined : () => (rereading = true)} rereadBlocked={dirty} />
 
-{#if $profileStore.status === 'loading'}
+{#if rereading}
+  <ReRead onclose={() => (rereading = false)} />
+{:else if $profileStore.status === 'loading'}
   <p class="muted">Loading…</p>
 {:else if $profileStore.status === 'error'}
   <p class="error">{$profileStore.message}</p>

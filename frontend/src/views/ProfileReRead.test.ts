@@ -1,0 +1,262 @@
+import { render, screen, within } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { Answer, Profile, ReRead, ResumeFileView, ResumeImport, SectionChoice, SectionCompare } from '../lib/api';
+
+vi.mock('../lib/events', () => ({ onEntityChanged: () => () => {} }));
+
+const blank = (): Profile => ({
+  fullName: '',
+  email: '',
+  phone: '',
+  location: '',
+  headline: '',
+  targetRole: '',
+  summary: '',
+  linkedIn: '',
+  gitHub: '',
+  website: '',
+  links: [],
+  experiences: [],
+  education: [],
+  projects: [],
+  skills: [],
+  sections: [],
+});
+
+const saved = (): Profile => ({
+  ...blank(),
+  fullName: 'Ada Lovelace',
+  headline: 'Analyst (my words)',
+  targetRole: 'Programmer',
+  experiences: [
+    { id: 'e1', company: 'Babbage & Co', title: 'Analyst', location: '', start: { year: 1842, month: 1 }, end: { year: 1843, month: 9 }, current: false, bullets: [] },
+  ],
+  skills: [{ category: 'Math', items: ['Calculus'] }],
+});
+
+const read = (): Profile => ({
+  ...blank(),
+  fullName: 'Ada Lovelace',
+  headline: 'Analyst',
+  experiences: [
+    { id: '', company: 'Royal Society', title: 'Correspondent', location: '', start: { year: 1844, month: 0 }, end: { year: 0, month: 0 }, current: true, bullets: [] },
+  ],
+  skills: [{ category: 'Math', items: ['Calculus', 'Algebra'] }],
+});
+
+const section = (id: string, d: SectionChoice, extra: Partial<SectionCompare> = {}): SectionCompare => ({
+  id,
+  list: id !== 'about',
+  edited: false,
+  same: false,
+  default: d,
+  ...extra,
+});
+
+const comparison = (): ReRead => ({
+  file: { id: 1, fileName: 'cv.pdf', sizeBytes: 2048, uploadedAt: '2026-10-01T09:00:00Z' },
+  parseError: '',
+  draft: read(),
+  issues: [],
+  empty: false,
+  sections: [
+    section('about', 'now', { edited: true }),
+    section('links', 'now', { same: true }),
+    section('experience', 'new'),
+    section('education', 'now', { same: true }),
+    section('projects', 'now', { same: true }),
+    section('skills', 'new'),
+    section('sections', 'now', { same: true }),
+  ],
+});
+
+const cv: ResumeFileView = { id: 1, fileName: 'cv.pdf', sizeBytes: 2048, uploadedAt: '2026-10-01T09:00:00Z' };
+const api = {
+  getProfile: vi.fn<() => Promise<Profile>>(),
+  saveProfile: vi.fn<(p: Profile) => Promise<Profile>>(),
+  currentResume: vi.fn<() => Promise<ResumeFileView>>(() => Promise.resolve(cv)),
+  uploadNewResume: vi.fn<() => Promise<ResumeImport>>(),
+  openCurrentResume: vi.fn<() => Promise<void>>(() => Promise.resolve()),
+  answerBank: vi.fn<() => Promise<Answer[]>>(() => Promise.resolve([])),
+  removeFromBank: vi.fn<(id: number) => Promise<void>>(() => Promise.resolve()),
+  copyText: vi.fn<(text: string) => Promise<void>>(() => Promise.resolve()),
+  reReadResume: vi.fn<() => Promise<ReRead>>(),
+  applyReRead: vi.fn<(draft: Profile, choices: Record<string, SectionChoice>) => Promise<Profile>>(),
+  saveReadProfile: vi.fn<(p: Profile, read: Profile) => Promise<Profile>>(),
+};
+vi.mock('../lib/api', () => ({ api }));
+
+const { default: ProfileView } = await import('./Profile.svelte');
+
+async function startReRead(user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> {
+  render(ProfileView);
+  await screen.findByDisplayValue('Babbage & Co');
+  await user.click(screen.getByRole('button', { name: 'Re-read my resume' }));
+  return screen.findByRole('region', { name: 'Re-read my resume' });
+}
+
+const group = (screenOrPanel: HTMLElement, label: string): HTMLElement =>
+  within(screenOrPanel).getByRole('radiogroup', { name: `${label}: keep` });
+
+const checkedIn = (g: HTMLElement): string | undefined =>
+  within(g)
+    .getAllByRole('radio')
+    .find((r) => r instanceof HTMLInputElement && r.checked)
+    ?.getAttribute('value') ?? undefined;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  api.getProfile.mockResolvedValue(saved());
+  api.reReadResume.mockResolvedValue(comparison());
+  api.applyReRead.mockImplementation((draft) => Promise.resolve({ ...saved(), experiences: [...saved().experiences, ...draft.experiences] }));
+  api.saveReadProfile.mockImplementation((p) => Promise.resolve(p));
+});
+
+describe('R64 Re-read my resume', () => {
+  it('compares each section, starting on the backend’s choice; ✎ marks a hand edit', async () => {
+    const user = userEvent.setup();
+    const panel = await startReRead(user);
+    expect(await within(panel).findByRole('radiogroup', { name: 'About you: keep' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /save profile/i })).not.toBeInTheDocument();
+
+    expect(checkedIn(group(panel, 'About you'))).toBe('now');
+    expect(checkedIn(group(panel, 'Experience'))).toBe('new');
+    expect(checkedIn(group(panel, 'Skills'))).toBe('new');
+    expect(checkedIn(group(panel, 'Education'))).toBe('now');
+
+    const about = group(panel, 'About you').closest('fieldset');
+    if (!about) throw new Error('About you has no fieldset');
+    expect(about).toHaveTextContent('✎ edited by hand since the last read');
+    const experience = group(panel, 'Experience').closest('fieldset');
+    if (!experience) throw new Error('Experience has no fieldset');
+    expect(experience).not.toHaveTextContent('✎');
+    // Now beside New.
+    expect(experience).toHaveTextContent('Analyst, Babbage & Co');
+    expect(experience).toHaveTextContent('Correspondent, Royal Society, 1844 to now');
+  });
+
+  it('“Both” is offered for lists only', async () => {
+    const user = userEvent.setup();
+    const panel = await startReRead(user);
+    await within(panel).findByRole('radiogroup', { name: 'About you: keep' });
+    expect(within(group(panel, 'About you')).getAllByRole('radio').map((r) => r.getAttribute('value'))).toEqual(['now', 'new']);
+    expect(within(group(panel, 'Experience')).getAllByRole('radio').map((r) => r.getAttribute('value'))).toEqual([
+      'now',
+      'new',
+      'both',
+    ]);
+  });
+
+  it('Apply goes through the check, then saves with this read as the baseline', async () => {
+    const user = userEvent.setup();
+    const panel = await startReRead(user);
+    await within(panel).findByRole('radiogroup', { name: 'Experience: keep' });
+    await user.click(within(group(panel, 'Experience')).getByRole('radio', { name: /^Both/ }));
+    await user.click(within(panel).getByRole('button', { name: 'Check the result' }));
+
+    expect(api.applyReRead).toHaveBeenCalledWith(read(), {
+      about: 'now',
+      links: 'now',
+      experience: 'both',
+      education: 'now',
+      projects: 'now',
+      skills: 'new',
+      sections: 'now',
+    });
+    const result = await within(panel).findByRole('region', { name: 'Result: Experience' });
+    expect(result).toHaveTextContent('Analyst, Babbage & Co');
+    expect(result).toHaveTextContent('Correspondent, Royal Society');
+    expect(api.saveReadProfile).not.toHaveBeenCalled();
+
+    await user.click(within(panel).getByRole('button', { name: 'Save to profile' }));
+    expect(api.saveReadProfile).toHaveBeenCalledWith(
+      expect.objectContaining({ experiences: [...saved().experiences, ...read().experiences] }),
+      read(),
+    );
+    expect(api.saveProfile).not.toHaveBeenCalled();
+    expect(await screen.findByRole('button', { name: /save profile/i })).toBeInTheDocument();
+  });
+
+  it('Back returns to the comparison with the choices kept', async () => {
+    const user = userEvent.setup();
+    const panel = await startReRead(user);
+    await within(panel).findByRole('radiogroup', { name: 'Skills: keep' });
+    await user.click(within(group(panel, 'Skills')).getByRole('radio', { name: /^Now/ }));
+    await user.click(within(panel).getByRole('button', { name: 'Check the result' }));
+    await user.click(await within(panel).findByRole('button', { name: 'Back' }));
+    expect(checkedIn(group(panel, 'Skills'))).toBe('now');
+  });
+
+  it('Cancel changes nothing, at the comparison or at the check', async () => {
+    const user = userEvent.setup();
+    let panel = await startReRead(user);
+    await within(panel).findByRole('radiogroup', { name: 'About you: keep' });
+    await user.click(within(panel).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('region', { name: 'Re-read my resume' })).not.toBeInTheDocument();
+    expect(await screen.findByDisplayValue('Babbage & Co')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Re-read my resume' }));
+    panel = await screen.findByRole('region', { name: 'Re-read my resume' });
+    await user.click(await within(panel).findByRole('button', { name: 'Check the result' }));
+    await user.click(await within(panel).findByRole('button', { name: 'Cancel' }));
+    expect(api.saveReadProfile).not.toHaveBeenCalled();
+    expect(api.saveProfile).not.toHaveBeenCalled();
+  });
+
+  it('with an empty profile, the check opens at once', async () => {
+    api.getProfile.mockResolvedValue(blank());
+    api.reReadResume.mockResolvedValue({ ...comparison(), empty: true });
+    const user = userEvent.setup();
+    render(ProfileView);
+    await user.click(await screen.findByRole('button', { name: 'Re-read my resume' }));
+    const panel = await screen.findByRole('region', { name: 'Re-read my resume' });
+    expect(await within(panel).findByRole('region', { name: 'Result: Experience' })).toHaveTextContent('Correspondent');
+    expect(within(panel).queryByRole('radiogroup')).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
+    await user.click(within(panel).getByRole('button', { name: 'Save to profile' }));
+    expect(api.saveReadProfile).toHaveBeenCalledWith(read(), read());
+    expect(api.applyReRead).not.toHaveBeenCalled();
+  });
+
+  it('lists what the new read left out', async () => {
+    api.reReadResume.mockResolvedValue({
+      ...comparison(),
+      issues: [{ section: 'Experience', item: 'Intern, AT&T', what: 'The start date was left blank: it wasn’t a real date.' }],
+    });
+    const user = userEvent.setup();
+    const panel = await startReRead(user);
+    const note = await within(panel).findByRole('note');
+    expect(note).toHaveTextContent('Experience (Intern, AT&T): The start date was left blank: it wasn’t a real date.');
+  });
+
+  it('a failed read says why and can be tried again', async () => {
+    api.reReadResume.mockResolvedValueOnce({ ...comparison(), parseError: 'Gemini is busy. Try again in a minute.' });
+    const user = userEvent.setup();
+    const panel = await startReRead(user);
+    expect(await within(panel).findByRole('alert')).toHaveTextContent('Gemini is busy. Try again in a minute.');
+    await user.click(within(panel).getByRole('button', { name: 'Try again' }));
+    expect(await within(panel).findByRole('radiogroup', { name: 'About you: keep' })).toBeInTheDocument();
+  });
+
+  it('a new upload offers the re-read', async () => {
+    api.uploadNewResume.mockResolvedValue({ cancelled: false, issues: [], file: { ...cv, id: 2, fileName: 'cv-2026.pdf' }, parseError: '' });
+    const user = userEvent.setup();
+    render(ProfileView);
+    await screen.findByDisplayValue('Babbage & Co');
+    await user.click(screen.getByRole('button', { name: 'Upload a new version' }));
+    await user.click(await screen.findByRole('button', { name: 'Re-read it into your profile' }));
+    expect(api.reReadResume).toHaveBeenCalled();
+    expect(await screen.findByRole('region', { name: 'Re-read my resume' })).toBeInTheDocument();
+  });
+
+  it('waits while the profile has unsaved changes', async () => {
+    const user = userEvent.setup();
+    render(ProfileView);
+    const name = await screen.findByDisplayValue('Ada Lovelace');
+    await user.type(name, ' King');
+    expect(screen.getByRole('button', { name: 'Re-read my resume' })).toBeDisabled();
+    expect(screen.getByText('Save your profile changes first to re-read your resume.')).toBeInTheDocument();
+  });
+});

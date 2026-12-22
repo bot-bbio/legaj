@@ -2,24 +2,32 @@
   /**
    * The resume LeGaJ uses (R10, gate C5). Uploading a new version only stores
    * the file: the profile isn't touched, and applications already marked
-   * Applied keep the version they were sent with.
+   * Applied keep the version they were sent with. Re-read my resume reads it
+   * into the profile through a comparison (R64), and a new upload offers it.
+   * It waits while the profile form has unsaved changes, which the re-read
+   * would otherwise race.
    */
   import { api } from '../lib/api';
   import { errorMessage } from '../lib/errors';
   import { resumeStore } from '../lib/stores/resume';
 
+  let { onreread, rereadBlocked = false }: { onreread?: (() => void) | undefined; rereadBlocked?: boolean } = $props();
+
   let busy = $state(false);
   let note = $state('');
+  let uploaded = $state(false);
   let failure = $state('');
 
   async function upload(): Promise<void> {
     busy = true;
     note = '';
+    uploaded = false;
     failure = '';
     try {
       const r = await api.uploadNewResume();
       if (!r.cancelled) {
         note = `Saved ${r.file.fileName}. New applications will use it; applications already marked Applied keep the version they were sent with.`;
+        uploaded = true;
         void resumeStore.refresh();
       }
     } catch (err) {
@@ -48,7 +56,11 @@
       <span><b>{$resumeStore.data.fileName}</b> <span class="muted">· uploaded {when($resumeStore.data.uploadedAt)}</span></span>
       <button type="button" class="secondary" onclick={open}>Open</button>
       <button type="button" disabled={busy} onclick={upload}>Upload a new version</button>
+      {#if onreread}
+        <button type="button" class="secondary" disabled={busy || rereadBlocked} onclick={onreread}>Re-read my resume</button>
+      {/if}
     </p>
+    {#if onreread && rereadBlocked}<p class="muted">Save your profile changes first to re-read your resume.</p>{/if}
   {:else if $resumeStore.status === 'error'}
     <p class="error">{$resumeStore.message}</p>
     <p class="cols">
@@ -62,5 +74,10 @@
     </p>
   {/if}
   {#if note}<p class="muted" role="status">{note}</p>{/if}
+  {#if uploaded && onreread}
+    <p>
+      <button type="button" disabled={rereadBlocked} onclick={onreread}>Re-read it into your profile</button>
+    </p>
+  {/if}
   {#if failure}<p class="error" role="alert">{failure}</p>{/if}
 </section>

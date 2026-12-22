@@ -1,4 +1,4 @@
-; LeGaJ V2 installer (R38). Compile with Inno Setup 6:
+; LeGaJ installer (R38, R82). Compile with Inno Setup 6:
 ;
 ;   ISCC.exe /DMyAppVersion=2.0.0 /DWebView2Bootstrapper=<path> packaging\legaj.iss
 ;
@@ -9,6 +9,7 @@
 ;   without it.
 ; - The uninstaller asks "Keep your applications and documents?" (default
 ;   Yes). Data lives in %LOCALAPPDATA%\LeGaJ, outside the install folder.
+;   No deletes only LeGaJ's own files there (R82), never the save folder.
 
 #ifndef MyAppVersion
   #define MyAppVersion "0.0.0-dev"
@@ -94,6 +95,23 @@ begin
     or HasWebView2Version(HKCU, 'Software\{#WebView2ClientKey}'));
 end;
 
+// LeGaJ's own entries in its data folder (R82): the database with what it
+// sets aside (legaj.db-wal, -shm, .corrupt-*, .replaced-*, .orphan-*,
+// .restore.tmp), and the folders the app writes. A file LeGaJ didn't make
+// stays, and so does the folder then. The save folder is elsewhere and is
+// never touched.
+procedure DeleteOwnData(Dir: String);
+begin
+  DelTree(Dir + '\legaj.db*', False, True, False);
+  DelTree(Dir + '\backups', True, True, True);
+  DelTree(Dir + '\logs', True, True, True);
+  DelTree(Dir + '\resumes', True, True, True);
+  DelTree(Dir + '\documents', True, True, True);
+  DelTree(Dir + '\exports', True, True, True);
+  // Removed only if nothing else is left in it.
+  RemoveDir(Dir);
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Keep: Boolean;
@@ -109,11 +127,13 @@ begin
   if not UninstallSilent() then
     Keep := MsgBox('Keep your applications and documents?' + #13#10 + #13#10 +
       'Yes keeps them in ' + ExpandConstant('{localappdata}\{#MyAppName}') +
-      ' for a later reinstall. No deletes them, your saved Gemini key and LeGaJ''s browser data.',
+      ' for a later reinstall. No deletes LeGaJ''s files there, your saved Gemini key and LeGaJ''s' +
+      ' browser data; files LeGaJ didn''t make stay.' + #13#10 + #13#10 +
+      'Either way, your save folder and the documents in it are kept.',
       mbConfirmation, MB_YESNO or MB_DEFBUTTON1) = IDYES;
   if Keep then
     Exit;
-  DelTree(ExpandConstant('{localappdata}\{#MyAppName}'), True, True, True);
+  DeleteOwnData(ExpandConstant('{localappdata}\{#MyAppName}'));
   // WebView2's data for legaj.exe (Wails' default location).
   DelTree(ExpandConstant('{userappdata}\{#MyAppExeName}'), True, True, True);
   // The Gemini key in Windows Credential Manager (internal/secrets).

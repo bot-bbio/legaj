@@ -52,4 +52,6 @@ When a new version is out, LeGaJ shows a banner with **Download** (unless you tu
 Open **Settings › Apps › Installed apps**, find **LeGaJ** and choose **Uninstall**. It asks **"Keep your applications and documents?"**:
 
 - **Yes** (the default) keeps your data in `%LOCALAPPDATA%\LeGaJ`, ready for a reinstall.
-- **No** deletes that folder, LeGaJ's browser data and your saved Gemini key.
+- **No** deletes LeGaJ's own files in that folder (its database, backups, logs, resumes, documents and calendar files), LeGaJ's browser data and your saved Gemini key. Files LeGaJ didn't make stay there.
+
+Either way, your save folder and the documents in it are kept.

@@ -57,4 +57,4 @@ LeGaJ never sends email. For a follow-up it opens a draft in Gmail, Outlook or y
 
 - Delete an application in Pipeline and, after the 10-second undo window, it is removed with its letters, interview rounds and their calendar files, follow-ups and draft answers. Letter PDFs in your save folder go to the Recycle Bin, so you can restore them; a letter you located yourself, or changed after LeGaJ saved it, is never deleted, and on a drive without a Recycle Bin (a network or USB drive, Google Drive) LeGaJ leaves its letters there. Answers you approved stay in your answer bank until you remove them there.
 - **Remove** in Settings deletes the Gemini key from Credential Manager.
-- When you uninstall, LeGaJ asks **"Keep your applications and documents?"**. **No** deletes `%LOCALAPPDATA%\LeGaJ`, the WebView2 profile and the saved key. Your save folder is never deleted.
+- When you uninstall, LeGaJ asks **"Keep your applications and documents?"**. **No** deletes LeGaJ's own files in `%LOCALAPPDATA%\LeGaJ` (a file LeGaJ didn't make stays), the WebView2 profile and the saved key. Your save folder is never deleted.

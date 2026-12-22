@@ -111,7 +111,7 @@ export async function installFakeBackend(page: Page, data: FakeData): Promise<vo
         }),
       },
       InterviewsAPI: { Lists: () => d.rounds },
-      FilesAPI: { ListFiles: () => d.files },
+      FilesAPI: { ListFiles: () => d.files, PreviewFile: () => 'about:blank' },
     };
     const unhandled: string[] = [];
     const binding = (api: string): unknown =>

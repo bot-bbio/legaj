@@ -19,6 +19,8 @@
     onscrolled?: () => void;
     /** A click, or Enter, on a row (R47): the handler decides what its target means. */
     onrowclick?: (row: T, target: EventTarget | null) => void;
+    /** The row shown as chosen (R58's Files): it has aria-selected, the others say they aren't. */
+    selectedId?: number | null;
     /** Where the table opens scrolled to; with onscrolltop, a view that comes back returns there (R50). */
     initialScrollTop?: number;
     onscrolltop?: (top: number) => void;
@@ -35,6 +37,7 @@
     scrollToId = null,
     onscrolled,
     onrowclick,
+    selectedId = null,
     initialScrollTop = 0,
     onscrolltop,
   }: Props = $props();
@@ -99,6 +102,7 @@
           aria-rowindex={start + i + 2}
           class="grid-row body-row"
           class:clickable={onrowclick !== undefined}
+          aria-selected={selectedId === null ? undefined : item.id === selectedId}
           tabindex={onrowclick ? 0 : undefined}
           style:top="{(start + i) * rowHeight}px"
           style:height="{rowHeight}px"

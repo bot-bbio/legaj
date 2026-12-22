@@ -1,21 +1,21 @@
 <script lang="ts">
   /**
-   * Form answers for one application (R25), in Pipeline's side panel.
-   * Typing a question first shows banked answers to similar questions;
-   * Generate drafts three options; an option (edited or not) is approved
-   * into the answer bank. Every answer has a Copy button for pasting into
-   * the application form.
+   * Form answers for one job (R25, R74), at full width on its job page; it
+   * replaces V2's Answers side panel. Typing a question first shows banked
+   * answers to similar questions; Generate drafts three options; an option
+   * (edited or not) is approved into the answer bank, which lives in
+   * Profile. Every answer has a Copy button for pasting into the form.
    */
   import { onDestroy, untrack } from 'svelte';
 
-  import { api, type Answer, type ApplicationRow, type Suggestion } from '../lib/api';
-  import { errorMessage } from '../lib/errors';
-  import { entityStore } from '../lib/stores/entity';
+  import { api, type Answer, type ApplicationRow, type Suggestion } from '../../lib/api';
+  import { errorMessage } from '../../lib/errors';
+  import { entityStore } from '../../lib/stores/entity';
 
-  let { row, onclose }: { row: ApplicationRow; onclose: () => void } = $props();
+  let { row }: { row: ApplicationRow } = $props();
 
-  // The parent re-creates this panel per application ({#key}), so reading
-  // the ID once is intended: the store below belongs to this one row.
+  // The job page re-creates this section per application ({#key}), so
+  // reading the ID once is intended: the store below belongs to this one row.
   const appId = untrack(() => row.id);
   const answers = entityStore(['answer'], () => api.listAnswers(appId));
   const list = $derived($answers.status === 'ready' ? $answers.data : []);
@@ -29,8 +29,6 @@
   // Regenerating a question updates the same answer, so its new options
   // (a new updated time) never show an edit typed over the old ones.
   let edits = $state<Record<string, string>>({});
-
-  const name = $derived(row.company || row.role || 'this application');
 
   // Banked answers to similar questions are offered before generating.
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -89,7 +87,7 @@
   const approve = (a: Answer, i: number): Promise<void> =>
     run(async () => {
       await api.approveAnswer(a.id, optionText(a, i));
-      message = 'Approved and saved to your answer bank.';
+      message = 'Approved and saved to your answer bank in Profile.';
       await answers.refresh();
     });
 
@@ -100,12 +98,7 @@
     });
 </script>
 
-<div class="card answers" role="complementary" aria-label="Answers for {name}">
-  <div class="head">
-    <h2>Answers: {name}</h2>
-    <button type="button" class="secondary" onclick={onclose}>Close</button>
-  </div>
-
+<div class="answers">
   <label class="field">
     <span>Question (leave empty for “Why this company?”)</span>
     <textarea autocomplete="off" rows="2" bind:value={question} oninput={questionChanged} disabled={busy}></textarea>
@@ -136,7 +129,7 @@
   {:else if $answers.status === 'error'}
     <p class="error">{$answers.message}</p>
   {:else if list.length === 0}
-    <p class="muted">No answers yet for this application.</p>
+    <p class="muted">No answers yet for this job.</p>
   {:else}
     {#each list as a (a.id)}
       <article aria-label={a.question}>
@@ -150,7 +143,8 @@
         {:else}
           {#each a.options, i (i)}
             <div class="option">
-              <textarea autocomplete="off"
+              <textarea
+                autocomplete="off"
                 rows="5"
                 aria-label="Option {i + 1}"
                 value={optionText(a, i)}
@@ -177,16 +171,7 @@
     display: grid;
     gap: 0.6rem;
     align-content: start;
-    max-height: calc(100vh - 6rem);
-    overflow-y: auto;
-  }
-  .head {
-    display: flex;
-    gap: 0.5rem;
-    align-items: center;
-  }
-  .head h2 {
-    margin: 0 auto 0 0;
+    max-width: 60rem;
   }
   h3 {
     margin: 0.25rem 0;
@@ -212,11 +197,13 @@
   }
   .option textarea {
     width: 100%;
+    box-sizing: border-box;
   }
   .actions {
     display: flex;
     gap: 0.5rem;
     align-items: center;
+    flex-wrap: wrap;
   }
   .badge {
     padding: 0.1rem 0.45rem;

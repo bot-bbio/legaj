@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Profile, ResumeFileView, ResumeImport } from '../lib/api';
+import type { Answer, Profile, ResumeFileView, ResumeImport } from '../lib/api';
 
 vi.mock('../lib/events', () => ({ onEntityChanged: () => () => {} }));
 
@@ -36,6 +36,9 @@ const api = {
   currentResume: vi.fn<() => Promise<ResumeFileView>>(() => Promise.resolve(cv)),
   uploadNewResume: vi.fn<() => Promise<ResumeImport>>(),
   openCurrentResume: vi.fn<() => Promise<void>>(() => Promise.resolve()),
+  answerBank: vi.fn<() => Promise<Answer[]>>(() => Promise.resolve([])),
+  removeFromBank: vi.fn<(id: number) => Promise<void>>(() => Promise.resolve()),
+  copyText: vi.fn<(text: string) => Promise<void>>(() => Promise.resolve()),
 };
 vi.mock('../lib/api', () => ({ api }));
 
@@ -148,5 +151,39 @@ describe('R9 profile view', () => {
     await userEvent.type(bullets, '{Enter}Built the first program');
     await userEvent.click(screen.getByRole('button', { name: /save profile/i }));
     expect(lastSaved().experiences[0]?.bullets).toEqual(['Notes A-G', 'Built the first program']);
+  });
+});
+
+describe('R74 the Answer bank is a Profile section', () => {
+  const banked: Answer = {
+    id: 3,
+    appId: 0,
+    question: 'Why do you want to join Globex?',
+    answer: 'A banked answer from before.',
+    options: [],
+    status: 'approved',
+    inBank: true,
+    updated: '2026-11-02T09:00:00Z',
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.getProfile.mockResolvedValue(stored());
+    api.answerBank.mockResolvedValue([banked]);
+  });
+
+  it('lists every banked answer, outside the profile form, and copies or removes one', async () => {
+    const user = userEvent.setup();
+    render(ProfileView);
+    const bank = await screen.findByRole('region', { name: 'Answer bank' });
+    const entry = await within(bank).findByRole('article', { name: 'Why do you want to join Globex?' });
+    expect(within(entry).getByText('A banked answer from before.')).toBeInTheDocument();
+    expect(bank.closest('form')).toBeNull();
+
+    await user.click(within(entry).getByRole('button', { name: 'Copy' }));
+    expect(api.copyText).toHaveBeenCalledWith('A banked answer from before.');
+    await user.click(within(entry).getByRole('button', { name: 'Remove from bank' }));
+    expect(api.removeFromBank).toHaveBeenCalledWith(3);
+    expect(api.saveProfile).not.toHaveBeenCalled();
   });
 });

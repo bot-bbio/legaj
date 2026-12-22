@@ -187,7 +187,10 @@ describe('R48 the Actions column', () => {
     render(Pipeline);
     await user.click(await screen.findByRole('button', { name: 'Write answers for Initech' }));
     expect(get(jobRoute)).toEqual({ id: 3, section: 'answers' });
-    expect(await screen.findByRole('complementary', { name: /answers for initech/i })).toBeInTheDocument();
+    // The job page's Answers section, not V2's side panel (R74).
+    const panel = await screen.findByRole('tabpanel', { name: 'Answers' });
+    expect(within(panel).getByRole('textbox', { name: /^Question/ })).toBeInTheDocument();
+    expect(screen.queryByRole('complementary')).toBeNull();
   });
 
   it('Open posting opens it through the backend', async () => {
@@ -234,7 +237,10 @@ describe('R48 the Actions column', () => {
     expect(api.openResume).toHaveBeenCalledWith(5);
     await pick('Globex', 'Answers');
     expect(get(jobRoute)).toEqual({ id: 2, section: 'answers' });
-    expect(await screen.findByRole('complementary', { name: /answers for globex/i })).toBeInTheDocument();
+    // The job page's Answers section, not V2's side panel (R74).
+    const panel = await screen.findByRole('tabpanel', { name: 'Answers' });
+    expect(within(panel).getByRole('textbox', { name: /^Question/ })).toBeInTheDocument();
+    expect(screen.queryByRole('complementary')).toBeNull();
   });
 
   it('Delete deletes that row alone, with Undo, and leaves the selection be', async () => {

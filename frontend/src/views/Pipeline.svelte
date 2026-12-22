@@ -1,5 +1,4 @@
 <script lang="ts">
-  import AnswerBank from '../components/AnswerBank.svelte';
   import BulkBar from '../components/BulkBar.svelte';
   import PasteJob from '../components/PasteJob.svelte';
   import RowActions from '../components/RowActions.svelte';
@@ -49,9 +48,6 @@
 
   let pasting = $state(false);
   let openError = $state('');
-
-  // Pipeline's sub-views (R43): the table or the answer bank, never a nav section.
-  let tab = $state<'applications' | 'bank'>('applications');
 
   /**
    * The bulk bar's Generate letters: queue them, and say where they show.
@@ -269,36 +265,7 @@
 {/if}
 
 
-<div class="tabs" role="tablist" aria-label="Pipeline views">
-  <button
-    type="button"
-    role="tab"
-    id="pipeline-tab-applications"
-    aria-selected={tab === 'applications'}
-    aria-controls="pipeline-panel-applications"
-    onclick={() => (tab = 'applications')}>Applications</button
-  >
-  <button
-    type="button"
-    role="tab"
-    id="pipeline-tab-bank"
-    aria-selected={tab === 'bank'}
-    aria-controls="pipeline-panel-bank"
-    onclick={() => (tab = 'bank')}>Answer bank</button
-  >
-</div>
-
-{#if tab === 'bank'}
-  <div role="tabpanel" id="pipeline-panel-bank" aria-labelledby="pipeline-tab-bank">
-    <AnswerBank />
-  </div>
-{:else}
-<div
-  class="layout"
-  role="tabpanel"
-  id="pipeline-panel-applications"
-  aria-labelledby="pipeline-tab-applications"
->
+<div class="layout">
   <div class="main">
 {#if $applicationsStore.status === 'loading'}
   <p class="muted">Loading…</p>
@@ -396,7 +363,6 @@
 {/if}
   </div>
 </div>
-{/if}
 
 {/if}
 
@@ -427,24 +393,6 @@
   .title-actions {
     display: flex;
     gap: 0.5rem;
-  }
-  .tabs {
-    display: flex;
-    gap: 0.25rem;
-    margin-bottom: 0.75rem;
-    border-bottom: 1px solid var(--border);
-  }
-  .tabs [role='tab'] {
-    border: 0;
-    border-bottom: 2px solid transparent;
-    border-radius: 0;
-    background: none;
-    color: var(--muted);
-    padding: 0.4rem 0.75rem;
-  }
-  .tabs [role='tab'][aria-selected='true'] {
-    border-bottom-color: var(--accent);
-    color: inherit;
   }
   .main {
     min-width: 0;

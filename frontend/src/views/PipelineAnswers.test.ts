@@ -53,10 +53,10 @@ const { closeJob } = await import('../lib/stores/route');
 async function openAnswers(user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> {
   render(Pipeline);
   await user.click(await screen.findByRole('button', { name: 'Write answers for Acme' }));
-  return screen.findByRole('complementary', { name: /answers for acme/i });
+  return screen.findByRole('tabpanel', { name: 'Answers' });
 }
 
-describe('R25 answers inside Pipeline', () => {
+describe('R25/R74 answers on the job page', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     closeJob();
@@ -74,7 +74,7 @@ describe('R25 answers inside Pipeline', () => {
     expect(await within(panel).findByText(/copied/i)).toBeInTheDocument();
   });
 
-  it('approve, then the bank shows the answer', async () => {
+  it('approve, and the answer goes to the bank in Profile', async () => {
     const user = userEvent.setup();
     const approved: Answer = { ...draft, answer: 'Option two about Acme.', status: 'approved', inBank: true };
     api.approveAnswer.mockImplementation(() => {
@@ -85,12 +85,21 @@ describe('R25 answers inside Pipeline', () => {
     await user.click(await within(panel).findByRole('button', { name: /approve option 2/i }));
     expect(api.approveAnswer).toHaveBeenCalledWith(11, 'Option two about Acme.');
 
-    // The answers are on the job page; the bank is beside the table (item 31 moves it to Profile).
+    expect(await within(panel).findByText('Approved and saved to your answer bank in Profile.')).toBeInTheDocument();
+
+    // Pipeline has no sub-tabs any more: the bank is a Profile section (R74).
     await user.click(screen.getByRole('button', { name: '← Back to Pipeline' }));
-    await user.click(await screen.findByRole('tab', { name: /answer bank/i }));
-    const bank = await screen.findByRole('tabpanel', { name: /answer bank/i });
-    expect(await within(bank).findByText('Option two about Acme.')).toBeInTheDocument();
-    expect(within(bank).getByText('Why do you want to work at Acme?')).toBeInTheDocument();
+    expect(await screen.findByRole('table', { name: 'Applications' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /answer bank/i })).toBeNull();
+    expect(screen.queryByRole('tablist', { name: 'Pipeline views' })).toBeNull();
+  });
+
+  it('the answers fill the job page; no panel sits beside anything', async () => {
+    const user = userEvent.setup();
+    const panel = await openAnswers(user);
+    expect(within(panel).getByRole('textbox', { name: /^question/i })).toBeInTheDocument();
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
   });
 
   it('an edited option is approved as edited', async () => {
@@ -133,6 +142,10 @@ describe('R25 answers inside Pipeline', () => {
     const panel = await openAnswers(user);
     await user.click(within(panel).getByRole('button', { name: /generate answers/i }));
     expect(api.generateAnswers).toHaveBeenCalledWith(7, '');
+
+    await user.type(within(panel).getByRole('textbox', { name: /^question/i }), '  What is your notice period? ');
+    await user.click(within(panel).getByRole('button', { name: /generate answers/i }));
+    expect(api.generateAnswers).toHaveBeenLastCalledWith(7, 'What is your notice period?');
   });
 
   it('R43 the Answer bank never becomes a tab', () => {

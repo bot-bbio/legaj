@@ -2,13 +2,13 @@
   /**
    * One job, at full width inside the Pipeline tab (R50): Back to Pipeline,
    * company · role, the stage control, and the sections Details, Letter,
-   * Answers, Interviews and Files. Later items grow the sections: Answers
-   * (31), Files (32) and Interviews with the follow-up composer (33).
+   * Answers, Interviews and Files. Later items grow the sections: Files
+   * (32) and Interviews with the follow-up composer (33).
    */
-  import AnswersPanel from '../../components/AnswersPanel.svelte';
   import StageControl from '../../components/StageControl.svelte';
   import type { ApplicationRow } from '../../lib/api';
   import { JOB_SECTIONS, openJob, type JobRoute, type JobSection } from '../../lib/stores/route';
+  import Answers from './Answers.svelte';
   import Details from './Details.svelte';
   import Files from './Files.svelte';
   import Interviews from './Interviews.svelte';
@@ -70,7 +70,7 @@
         <Letter {row} {next} />
       {:else if route.section === 'answers'}
         {#key row.id}
-          <AnswersPanel {row} onclose={() => show('details')} />
+          <Answers {row} />
         {/key}
       {:else if route.section === 'interviews'}
         <Interviews {row} />

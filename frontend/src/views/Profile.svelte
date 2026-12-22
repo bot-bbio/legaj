@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AnswerBank from '../components/AnswerBank.svelte';
   import EducationList from '../components/EducationList.svelte';
   import ExperienceList from '../components/ExperienceList.svelte';
   import ResumeCard from '../components/ResumeCard.svelte';
@@ -122,12 +123,22 @@
   </form>
 {/if}
 
+<section class="card bank" aria-labelledby="answer-bank-title">
+  <h2 id="answer-bank-title">Answer bank</h2>
+  <p class="muted">Every answer you approve in a job's Answers section, kept even after the job is deleted.</p>
+  <AnswerBank />
+</section>
+
 <style>
   form {
     max-width: 56rem;
   }
   .grow {
     flex: 1;
+  }
+  .bank {
+    max-width: 56rem;
+    margin-top: 1.5rem;
   }
   .bar {
     position: sticky;

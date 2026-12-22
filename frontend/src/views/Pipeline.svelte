@@ -104,6 +104,8 @@
     rows.reduce<Record<string, number>>((acc, r) => ((acc[r.stage] = (acc[r.stage] ?? 0) + 1), acc), {}),
   );
   const waitingCount = $derived(rows.filter((r) => r.draftWaiting).length);
+  // The bulk bar's rows, in table order (R12).
+  const selectedRows = $derived(rows.filter((r) => selected.has(r.id)));
 
   // Applications with a follow-up due now (R28): Follow up is their primary action.
   const followUpDue = $derived(
@@ -270,7 +272,7 @@
   />
 
   {#if selected.size > 0}
-    <BulkBar ids={[...selected]} ondeleted={deleted} ongenerate={generate} />
+    <BulkBar rows={selectedRows} ondeleted={deleted} ongenerate={generate} />
   {/if}
   {#if openError}<p class="error" role="alert">{openError}</p>{/if}
   {#if generateNote}<p class="muted" role="status">{generateNote}</p>{/if}

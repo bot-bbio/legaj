@@ -108,6 +108,28 @@ test.describe('R46 the row actions', () => {
   });
 });
 
+for (const width of [1280, 1000]) {
+  test.describe(`R53 the bulk bar at ${width}px wide`, () => {
+    test.use({ viewport: { width, height: 720 } });
+
+    test('R53: with every row selected, the bar fits the window and shows each action', async ({ page }) => {
+      await openPipeline(page, 1000);
+      await page.getByRole('checkbox', { name: 'Select all shown' }).check();
+      const bar = page.getByRole('toolbar', { name: 'Selected applications' });
+      await expect(bar.getByText('1000 selected')).toBeVisible();
+      for (const name of ['Move', 'Generate letters', /^Approve all \(\d+\)$/, 'Open postings', 'Delete']) {
+        await expect(bar.getByRole('button', { name, exact: true })).toBeVisible();
+      }
+      await bar.getByRole('button', { name: 'Open postings', exact: true }).click();
+      await expect(page.getByRole('group', { name: 'Open postings' })).toContainText('Open 1000 postings in your browser?');
+      expect(await horizontalOverflow(page)).toEqual([]);
+      expect(await headerMisalignment(page, 'Applications')).toEqual([]);
+      await page.getByRole('group', { name: 'Open postings' }).getByRole('button', { name: 'Cancel' }).click();
+      await expectAllHandled(page);
+    });
+  });
+}
+
 test.describe('R76 the stage control', () => {
   test.use({ viewport: VIEWPORTS[2] });
 

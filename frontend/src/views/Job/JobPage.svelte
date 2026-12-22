@@ -2,14 +2,14 @@
   /**
    * One job, at full width inside the Pipeline tab (R50): Back to Pipeline,
    * company · role, the stage control, and the sections Details, Letter,
-   * Answers, Interviews and Files. Later items grow the sections: Details
-   * editing (item 29), the Letter's Approve & next (30), Answers (31),
-   * Files (32) and Interviews with the follow-up composer (33).
+   * Answers, Interviews and Files. Later items grow the sections: the
+   * Letter's Approve & next (item 30), Answers (31), Files (32) and
+   * Interviews with the follow-up composer (33).
    */
   import AnswersPanel from '../../components/AnswersPanel.svelte';
   import StageControl from '../../components/StageControl.svelte';
   import type { ApplicationRow } from '../../lib/api';
-  import { JOB_SECTIONS, jobRoute, type JobRoute, type JobSection } from '../../lib/stores/route';
+  import { JOB_SECTIONS, openJob, type JobRoute, type JobSection } from '../../lib/stores/route';
   import Details from './Details.svelte';
   import Files from './Files.svelte';
   import Interviews from './Interviews.svelte';
@@ -29,7 +29,7 @@
 
   function show(section: JobSection): void {
     error = '';
-    jobRoute.set({ id: route.id, section });
+    openJob(route.id, section);
   }
 
   const title = $derived(row ? `${row.company || 'Needs company'} · ${row.role || 'No role'}` : 'Application');
@@ -64,7 +64,7 @@
 
     <div role="tabpanel" id="job-panel" aria-labelledby="job-tab-{route.section}">
       {#if route.section === 'details'}
-        <Details id={row.id} focus={route.focus} />
+        <Details {row} focus={route.focus} onerror={(m) => (error = m)} />
       {:else if route.section === 'letter'}
         <Letter {row} />
       {:else if route.section === 'answers'}

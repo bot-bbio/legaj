@@ -1,4 +1,4 @@
-import { writable } from 'svelte/store';
+import { get, writable } from 'svelte/store';
 
 import { DEFAULT_SECTION, type SectionId } from '../nav';
 
@@ -34,19 +34,64 @@ export interface JobRoute {
 /** The job page in view, or null for the Pipeline table. */
 export const jobRoute = writable<JobRoute | null>(null);
 
+// ---- Leaving with unsaved changes asks first (R51)
+
+let unsaved: (() => boolean) | null = null;
+
+/**
+ * A move waiting for the user's answer: Discard runs it, Keep editing
+ * drops it. The view that holds the edits shows the question.
+ */
+export const pendingLeave = writable<(() => void) | null>(null);
+
+/** Registers the view whose edits a move would lose; returns the release. */
+export function guardLeave(hasUnsaved: () => boolean): () => void {
+  unsaved = hasUnsaved;
+  return () => {
+    if (unsaved === hasUnsaved) unsaved = null;
+    pendingLeave.set(null);
+  };
+}
+
+function leave(move: () => void): void {
+  if (unsaved?.()) {
+    pendingLeave.set(move);
+    return;
+  }
+  move();
+}
+
+/** Discard the edits and make the move that was waiting. */
+export function discardAndLeave(): void {
+  const move = get(pendingLeave);
+  pendingLeave.set(null);
+  move?.();
+}
+
+/** Stay, with the edits. */
+export function keepEditing(): void {
+  pendingLeave.set(null);
+}
+
+// ---- Moves
+
 /** Shows a tab. A tab always opens on its own main view, so a job page closes. */
 export function navigate(section: SectionId): void {
-  jobRoute.set(null);
-  route.set(section);
+  leave(() => {
+    jobRoute.set(null);
+    route.set(section);
+  });
 }
 
 /** Opens a job's page inside the Pipeline tab (R50), on one of its sections. */
 export function openJob(id: number, section: JobSection = 'details', focus?: DetailsField): void {
-  route.set('pipeline');
-  jobRoute.set(focus === undefined ? { id, section } : { id, section, focus });
+  leave(() => {
+    route.set('pipeline');
+    jobRoute.set(focus === undefined ? { id, section } : { id, section, focus });
+  });
 }
 
 /** Back to the Pipeline table, as it was left. */
 export function closeJob(): void {
-  jobRoute.set(null);
+  leave(() => jobRoute.set(null));
 }

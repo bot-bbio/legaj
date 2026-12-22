@@ -1,7 +1,18 @@
 import { get } from 'svelte/store';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { closeJob, isDetailsField, jobRoute, navigate, openJob, route } from './route';
+import {
+  closeJob,
+  discardAndLeave,
+  guardLeave,
+  isDetailsField,
+  jobRoute,
+  keepEditing,
+  navigate,
+  openJob,
+  pendingLeave,
+  route,
+} from './route';
 
 describe('R50 the job route', () => {
   beforeEach(() => {
@@ -46,5 +57,46 @@ describe('R50 the job route', () => {
       false,
       false,
     ]);
+  });
+});
+
+describe('R51 a move that would lose edits waits for the answer', () => {
+  beforeEach(() => {
+    navigate('home');
+  });
+
+  it('waits; Keep editing drops it; Discard changes makes it', () => {
+    const release = guardLeave(() => true);
+    openJob(4);
+    expect(get(route)).toBe('home');
+    expect(get(pendingLeave)).not.toBeNull();
+    keepEditing();
+    expect(get(pendingLeave)).toBeNull();
+    expect(get(route)).toBe('home');
+
+    openJob(4);
+    discardAndLeave();
+    expect(get(route)).toBe('pipeline');
+    expect(get(jobRoute)).toEqual({ id: 4, section: 'details' });
+    // The guard stays: the next job's edits are protected too.
+    closeJob();
+    expect(get(pendingLeave)).not.toBeNull();
+    release();
+  });
+
+  it('moves at once when nothing would be lost', () => {
+    const release = guardLeave(() => false);
+    openJob(5, 'files');
+    expect(get(jobRoute)).toEqual({ id: 5, section: 'files' });
+    release();
+  });
+
+  it('the release ends the guard and drops a waiting move', () => {
+    const release = guardLeave(() => true);
+    navigate('files');
+    release();
+    expect(get(pendingLeave)).toBeNull();
+    navigate('files');
+    expect(get(route)).toBe('files');
   });
 });

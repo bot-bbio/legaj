@@ -1,19 +1,61 @@
 <script lang="ts">
   /**
    * The job's details (R51): company, role, location, link, date added,
-   * description and notes. Read-only here; item 29 makes them editable with
-   * Save. A click on a table cell lands in its field (D63).
+   * description and notes, saved together on Save. A click on a table cell
+   * lands in its field, ready to type (D63). Leaving with unsaved changes
+   * asks first. A link must be http(s); one another job already has offers
+   * that job instead (R15). The saved job shows everywhere at once (R3).
+   *
+   * The materials choice (R26) lives here too (D69). Like the stage control
+   * it saves as soon as it's picked, so it's outside Save and never counts
+   * as an unsaved change (D71).
    */
   import { tick } from 'svelte';
 
-  import { api, type ApplicationDetail } from '../../lib/api';
+  import MaterialsChoice from '../../components/MaterialsChoice.svelte';
+  import { api, type ApplicationDetail, type ApplicationRow, type JobEdit } from '../../lib/api';
   import { errorMessage } from '../../lib/errors';
-  import type { DetailsField } from '../../lib/stores/route';
+  import {
+    discardAndLeave,
+    guardLeave,
+    keepEditing,
+    openJob,
+    pendingLeave,
+    type DetailsField,
+  } from '../../lib/stores/route';
 
-  let { id, focus }: { id: number; focus?: DetailsField | undefined } = $props();
+  interface Props {
+    /** The job's live row: the materials choice shows its stored value. */
+    row: ApplicationRow;
+    focus?: DetailsField | undefined;
+    onerror: (message: string) => void;
+  }
 
-  let detail = $state<ApplicationDetail | null>(null);
+  let { row, focus, onerror }: Props = $props();
+
+  const id = $derived(row.id);
+
+  /** Notes can be up to 10,000 characters (R51). */
+  const MAX_NOTES = 10_000;
+
+  interface Form {
+    company: string;
+    role: string;
+    location: string;
+    url: string;
+    /** yyyy-mm-dd, the local day. */
+    added: string;
+    description: string;
+    notes: string;
+  }
+
+  let saved = $state<ApplicationDetail | null>(null);
+  let form = $state<Form | null>(null);
   let failure = $state('');
+  let message = $state('');
+  let busy = $state(false);
+  // The live row that already has the edited link (R15), and its name.
+  let duplicate = $state<{ id: number; name: string } | null>(null);
 
   let company = $state<HTMLInputElement | null>(null);
   let role = $state<HTMLInputElement | null>(null);
@@ -23,19 +65,54 @@
   const fieldOf = (f: DetailsField): HTMLInputElement | HTMLTextAreaElement | null =>
     ({ company, role, location, notes })[f];
 
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  function localDay(iso: string): string {
+    const d = new Date(iso);
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+
+  function formOf(d: ApplicationDetail): Form {
+    return {
+      company: d.row.company,
+      role: d.row.role,
+      location: d.row.location,
+      url: d.row.url,
+      added: localDay(d.row.createdAt),
+      description: d.description,
+      notes: d.notes,
+    };
+  }
+
+  const changed = $derived.by((): (keyof Form)[] => {
+    if (!saved || !form) return [];
+    const base = formOf(saved);
+    const now = form;
+    return (Object.keys(base) as (keyof Form)[]).filter((k) => base[k] !== now[k]);
+  });
+  const dirty = $derived(changed.length > 0);
+
+  // Any move away (Back, another section, another tab) asks first.
+  $effect(() => guardLeave(() => dirty));
+
   $effect(() => {
     const target = id;
     let stale = false;
-    detail = null;
+    saved = null;
+    form = null;
     failure = '';
     api
       .getApplication(target)
       .then(async (d) => {
         if (stale) return;
-        detail = d;
+        saved = d;
+        form = formOf(d);
         await tick();
-        // Only on opening: the field the user clicked, ready for the cursor.
-        if (!stale && focus) fieldOf(focus)?.focus();
+        // Only on opening: the field the user clicked, the cursor at its end.
+        const el = !stale && focus ? fieldOf(focus) : null;
+        if (el) {
+          el.focus();
+          el.setSelectionRange(el.value.length, el.value.length);
+        }
       })
       .catch((e: unknown) => {
         if (!stale) failure = errorMessage(e);
@@ -45,47 +122,165 @@
     };
   });
 
-  const added = (iso: string): string => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
+  // The question takes the focus, on its safe answer.
+  let keep = $state<HTMLButtonElement | null>(null);
+  $effect(() => {
+    if ($pendingLeave && keep) keep.focus();
+  });
+
+  const isWebLink = (s: string): boolean => /^https?:\/\/\S+$/i.test(s);
+  const linkProblem = $derived(
+    form && form.url.trim() !== '' && !isWebLink(form.url.trim()) ? 'A link must start with http:// or https://.' : '',
+  );
+
+  async function save(): Promise<void> {
+    if (!form || !saved || linkProblem) return;
+    busy = true;
+    message = '';
+    failure = '';
+    duplicate = null;
+    const edit: JobEdit = {
+      company: form.company,
+      role: form.role,
+      location: form.location,
+      url: form.url,
+      // Noon, so the day is the same in every time zone.
+      createdAt: changed.includes('added') ? new Date(`${form.added}T12:00:00`).toISOString() : '',
+      notes: form.notes,
+    };
+    // Sent only when edited: the backend keeps it otherwise (A9).
+    if (changed.includes('description')) edit.description = form.description;
+    try {
+      const v = await api.updateApplication(id, edit);
+      if (v.duplicateOf !== 0) {
+        const other = await api.getApplication(v.duplicateOf).catch(() => null);
+        const name = other ? `${other.row.company || 'Needs company'} · ${other.row.role || 'No role'}` : 'another job';
+        duplicate = { id: v.duplicateOf, name };
+        return;
+      }
+      saved = v.detail;
+      form = formOf(v.detail);
+      message = 'Saved.';
+    } catch (err) {
+      failure = errorMessage(err);
+    } finally {
+      busy = false;
+    }
+  }
+
+  function revert(): void {
+    if (saved) form = formOf(saved);
+    duplicate = null;
+    failure = '';
+  }
 </script>
 
-{#if failure}
+{#if !form && failure}
   <p class="error" role="alert">{failure}</p>
-{:else if !detail}
+{:else if !form}
   <p class="muted">Loading…</p>
 {:else}
-  <form class="details" autocomplete="off" onsubmit={(e) => e.preventDefault()}>
+  <div class="materials">
+    <span class="materials-label">Materials</span>
+    <MaterialsChoice {row} {onerror} />
+    <span class="muted">What must be approved before a Lead moves to Ready. Saved as soon as you choose.</span>
+  </div>
+  <form
+    class="details"
+    autocomplete="off"
+    onsubmit={(e) => {
+      e.preventDefault();
+      void save();
+    }}
+    oninput={() => (message = '')}
+  >
     <label class="field">
       <span>Company</span>
-      <input bind:this={company} type="text" autocomplete="off" readonly value={detail.row.company} />
+      <input bind:this={company} type="text" autocomplete="off" maxlength="200" bind:value={form.company} />
     </label>
     <label class="field">
       <span>Role</span>
-      <input bind:this={role} type="text" autocomplete="off" readonly value={detail.row.role} />
+      <input bind:this={role} type="text" autocomplete="off" maxlength="200" bind:value={form.role} />
     </label>
     <label class="field">
       <span>Location</span>
-      <input bind:this={location} type="text" autocomplete="off" readonly value={detail.row.location} />
+      <input bind:this={location} type="text" autocomplete="off" maxlength="200" bind:value={form.location} />
     </label>
+    <div class="stack">
+      <label class="field">
+        <span>Link</span>
+        <input
+          type="url"
+          autocomplete="off"
+          bind:value={form.url}
+          aria-invalid={linkProblem !== ''}
+          aria-describedby={linkProblem ? 'details-link-problem' : undefined}
+        />
+      </label>
+      {#if linkProblem}<span id="details-link-problem" class="error">{linkProblem}</span>{/if}
+    </div>
     <label class="field">
-      <span>Link</span>
-      <input type="url" autocomplete="off" readonly value={detail.row.url} />
-    </label>
-    <label class="field">
-      <span>Added</span>
-      <input type="text" autocomplete="off" readonly value={added(detail.row.createdAt)} />
+      <span>Date added</span>
+      <input type="date" autocomplete="off" min="2000-01-01" required bind:value={form.added} />
     </label>
     <label class="field wide">
       <span>Description</span>
-      <textarea autocomplete="off" readonly rows="8" value={detail.description}></textarea>
+      <textarea autocomplete="off" rows="8" bind:value={form.description}></textarea>
     </label>
-    <label class="field wide">
-      <span>Notes</span>
-      <textarea bind:this={notes} autocomplete="off" readonly rows="5" value={detail.notes}></textarea>
-    </label>
+    <div class="stack wide">
+      <label class="field">
+        <span>Notes</span>
+        <textarea bind:this={notes} autocomplete="off" rows="5" maxlength={MAX_NOTES} bind:value={form.notes}></textarea>
+      </label>
+      <span class="muted count">{form.notes.length.toLocaleString('en-US')} / {MAX_NOTES.toLocaleString('en-US')}</span>
+    </div>
+
+    <div class="actions wide">
+      <button type="submit" disabled={busy || !dirty || linkProblem !== ''}>Save</button>
+      <button type="button" class="secondary" disabled={busy || !dirty} onclick={revert}>Undo changes</button>
+      {#if message}<span class="muted" role="status">{message}</span>{/if}
+    </div>
+    {#if duplicate}
+      <div class="wide notice" role="alert">
+        <span>{duplicate.name} already has this link, so nothing was saved.</span>
+        <button
+          type="button"
+          class="secondary"
+          onclick={() => {
+            if (duplicate) openJob(duplicate.id, 'details');
+          }}>Open that job</button
+        >
+      </div>
+    {/if}
+    {#if failure}<p class="wide error" role="alert">{failure}</p>{/if}
   </form>
 {/if}
 
+{#if $pendingLeave}
+  <div class="leave" role="alertdialog" aria-modal="true" aria-labelledby="leave-title">
+    <div class="leave-box">
+      <p id="leave-title"><strong>You have unsaved changes.</strong></p>
+      <p class="muted">Leave without saving them?</p>
+      <div class="actions">
+        <button type="button" class="danger" onclick={discardAndLeave}>Discard changes</button>
+        <button type="button" class="secondary" bind:this={keep} onclick={keepEditing}>Keep editing</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
 <style>
+  .materials {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    flex-wrap: wrap;
+    max-width: 60rem;
+    margin-bottom: 1rem;
+  }
+  .materials-label {
+    font-weight: 600;
+  }
   .details {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
@@ -99,5 +294,42 @@
   .details textarea {
     width: 100%;
     box-sizing: border-box;
+  }
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+  .count {
+    align-self: flex-end;
+    font-size: 0.85em;
+    font-variant-numeric: tabular-nums;
+  }
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+  }
+  .notice {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+  }
+  .leave {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    display: grid;
+    place-items: center;
+    background: color-mix(in srgb, var(--scrim) 40%, transparent);
+  }
+  .leave-box {
+    max-width: 26rem;
+    padding: 1.25rem 1.5rem;
+    border-radius: 10px;
+    background: var(--surface);
+    box-shadow: 0 10px 30px rgb(0 0 0 / 0.25);
   }
 </style>

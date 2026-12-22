@@ -18,6 +18,9 @@
   --hover: light-dark(#eef1f5, #252c36);
   --accent-soft: light-dark(#e4edfb, #1f2d44);
   --border: light-dark(#e1e5eb, #2d343e);
+  /* The page dimmed behind a question that needs an answer, never text:
+     Ink (black when dark), laid on through color-mix at 40 %. */
+  --scrim: light-dark(#1c2430, #000000);
   /* Text */
   --text: light-dark(#1c2430, #e6e9ee);
   --muted: light-dark(#5d6878, #9aa4b2);
@@ -125,6 +128,7 @@ input[type='tel'],
 input[type='url'],
 input[type='number'],
 input[type='password'],
+input[type='date'],
 select,
 textarea {
   font: inherit;

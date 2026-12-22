@@ -3,20 +3,18 @@
    * A row's other actions behind one ⋯ button, so the Actions column fits
    * the window (R46, R48). The panel is fixed to the window, so the table's
    * clipping never cuts it off; it closes on Escape, a click elsewhere, a
-   * scroll, or once an action runs. The materials choice (R26) sits here
-   * until the job page's Details takes it (item 29, D69).
+   * scroll, or once an action runs. The materials choice (R26) is on the
+   * job page's Details (D69).
    */
   import type { ApplicationRow } from '../lib/api';
   import type { RowAction } from '../lib/actions';
-  import MaterialsChoice from './MaterialsChoice.svelte';
 
   interface Props {
     row: ApplicationRow;
     actions: readonly RowAction[];
-    onerror: (message: string) => void;
   }
 
-  let { row, actions, onerror }: Props = $props();
+  let { row, actions }: Props = $props();
 
   let open = $state(false);
   let trigger = $state<HTMLButtonElement | null>(null);
@@ -92,10 +90,6 @@
     {#each actions as action (action.label)}
       <button type="button" onclick={() => run(action)}>{action.label}</button>
     {/each}
-    <label class="materials">
-      <span>Materials</span>
-      <MaterialsChoice {row} {onerror} />
-    </label>
   </div>
 {/if}
 
@@ -140,15 +134,5 @@
   }
   .panel button:hover {
     background: var(--hover);
-  }
-  .materials {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    margin-top: 0.25rem;
-    padding: 0.4rem 0.6rem 0.2rem;
-    border-top: 1px solid var(--border);
-    color: var(--muted);
   }
 </style>

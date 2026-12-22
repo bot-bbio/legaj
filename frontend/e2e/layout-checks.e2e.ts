@@ -6,7 +6,7 @@
  */
 import { expect, test } from '@playwright/test';
 
-import { cellOverflow, headerMisalignment, horizontalOverflow, sideColumns } from './layout';
+import { cellOverflow, headerMisalignment, horizontalOverflow, sideColumns, unstyledFields } from './layout';
 
 const grid = 'display:grid;grid-template-columns:200px 300px 200px';
 
@@ -142,4 +142,22 @@ test('R50: a full-width region in a centred column is not a side column', async 
     </main>`);
   await page.setViewportSize({ width: 1400, height: 800 });
   expect(await sideColumns(page)).toEqual([]);
+});
+
+test("R50: a field the app's style doesn't reach is bare; a styled one, a checkbox and a hidden field are not", async ({ page }) => {
+  await page.setContent(`
+    <style>
+      body { font-family: Georgia, serif; }
+      input[type='text'], select { font: inherit; border-radius: 6px; }
+    </style>
+    <label><span>Company</span><input value="Acme" /></label>
+    <label><span>Role</span><input type="text" value="Analyst" /></label>
+    <label><span>Added</span><input type="date" /></label>
+    <select aria-label="Stage"><option>Lead</option></select>
+    <input type="checkbox" aria-label="Pick" />
+    <input type="text" aria-label="Gone" style="display:none" />`);
+  expect(await unstyledFields(page)).toEqual([
+    '"Company" (type none) has the browser\'s bare style',
+    '"Added" (type date) has the browser\'s bare style',
+  ]);
 });

@@ -2,10 +2,7 @@ import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ApplicationRow, Materials } from '../lib/api';
-
-const api = { setMaterials: vi.fn<(id: number, m: Materials) => Promise<ApplicationRow>>() };
-vi.mock('../lib/api', () => ({ api }));
+import type { ApplicationRow } from '../lib/api';
 
 const { default: RowActions } = await import('./RowActions.svelte');
 
@@ -34,7 +31,6 @@ function setup(): { posting: ReturnType<typeof vi.fn>; answers: ReturnType<typeo
       { label: 'Open posting', run: posting },
       { label: 'Answers', run: answers },
     ],
-    onerror: () => {},
   });
   return { posting, answers };
 }
@@ -56,7 +52,8 @@ describe('R48 a row’s actions', () => {
     const open = panel();
     if (!open) throw new Error('no panel');
     expect(within(open).getAllByRole('button').map((b) => b.textContent)).toEqual(['Open posting', 'Answers']);
-    expect(within(open).getByRole('combobox', { name: 'Materials for Acme' })).toHaveValue('letter');
+    // The materials choice is on the job page's Details (D69).
+    expect(within(open).queryByRole('combobox')).toBeNull();
   });
 
   it('run the chosen action and close', async () => {
@@ -86,16 +83,5 @@ describe('R48 a row’s actions', () => {
     await userEvent.click(trigger());
     await userEvent.click(trigger());
     expect(panel()).toBeNull();
-  });
-
-  it('stay open while the materials choice is changed (R26)', async () => {
-    api.setMaterials.mockResolvedValue({ ...acme, materials: 'both' });
-    setup();
-    await userEvent.click(trigger());
-    const open = panel();
-    if (!open) throw new Error('no panel');
-    await userEvent.selectOptions(within(open).getByRole('combobox', { name: 'Materials for Acme' }), 'both');
-    expect(api.setMaterials).toHaveBeenCalledWith(7, 'both');
-    expect(panel()).not.toBeNull();
   });
 });

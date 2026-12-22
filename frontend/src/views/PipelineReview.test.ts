@@ -163,17 +163,6 @@ describe('R23/R43 generate and review inside Pipeline', () => {
     expect(api.dismissJob).toHaveBeenCalledWith(8);
   });
 
-  it('R26 the materials choice is set per row', async () => {
-    const user = userEvent.setup();
-    api.setMaterials.mockResolvedValue(row(7, 'Acme', 'lead', 'both'));
-    render(Pipeline);
-    await user.click(await screen.findByRole('button', { name: 'Actions for Acme' }));
-    const choice = within(screen.getByRole('group', { name: 'Actions for Acme' })).getByRole('combobox', { name: /materials for acme/i });
-    expect(choice).toHaveValue('letter');
-    await user.selectOptions(choice, 'both');
-    expect(api.setMaterials).toHaveBeenCalledWith(7, 'both');
-  });
-
   it('R22 an approved letter can be opened from its row and right after approval', async () => {
     const user = userEvent.setup();
     api.listApplications.mockResolvedValue([{ ...row(7, 'Acme', 'ready'), letterVersion: 2 }, row(8, 'Globex', 'lead')]);

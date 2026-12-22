@@ -7,7 +7,9 @@ import type {
   ApplicationDetail,
   ApplicationRow,
   DueView,
+  EditView,
   GenerateResult,
+  JobEdit,
   ReviewItem,
   RoundLists,
   StageResult,
@@ -59,6 +61,7 @@ const api = {
   interviewLists: vi.fn<() => Promise<RoundLists>>(),
   openPosting: vi.fn<(id: number) => Promise<void>>(() => Promise.resolve()),
   setMaterials: vi.fn<(id: number, m: string) => Promise<ApplicationRow>>(),
+  updateApplication: vi.fn<(id: number, e: JobEdit) => Promise<EditView>>(),
 };
 vi.mock('../lib/api', () => ({ api }));
 
@@ -143,7 +146,6 @@ describe('R47 a click on a row opens its job page', () => {
     await user.click(within(acme).getByRole('button', { name: 'Actions for Acme' }));
     const panel = screen.getByRole('group', { name: 'Actions for Acme' });
     await user.click(panel);
-    await user.click(within(panel).getByRole('combobox'));
     expect(api.setStage).toHaveBeenCalledWith([1], 'ready');
     expect(get(jobRoute)).toBeNull();
     expect(screen.getByRole('table', { name: 'Applications' })).toBeInTheDocument();
@@ -245,5 +247,127 @@ describe('R50 the job page', () => {
     expect(await screen.findByText('This application no longer exists.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '← Back to Pipeline' }));
     expect(await screen.findByRole('table', { name: 'Applications' })).toBeInTheDocument();
+  });
+});
+
+describe('R51 leaving with unsaved changes asks first', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    listeners.clear();
+    navigate('pipeline');
+    api.listApplications.mockResolvedValue(rows);
+    api.followupsDue.mockResolvedValue([]);
+    api.reviewQueue.mockResolvedValue([]);
+    api.getApplication.mockImplementation((id) => {
+      const r = rows.find((x) => x.id === id);
+      return r ? Promise.resolve({ row: r, description: 'Build things.', notes: r.notes }) : Promise.reject('Not found.');
+    });
+  });
+
+  async function editAcme(user: ReturnType<typeof userEvent.setup>): Promise<void> {
+    await user.click(cell(await rowOf('Acme'), ADDED));
+    await user.type(await screen.findByLabelText('Company'), ' Corp');
+  }
+
+  const question = (): HTMLElement => screen.getByRole('alertdialog', { name: 'You have unsaved changes.' });
+
+  it('Back asks; Keep editing stays with the edits; Discard changes goes back', async () => {
+    const user = userEvent.setup();
+    render(Pipeline);
+    await editAcme(user);
+    await user.click(screen.getByRole('button', { name: '← Back to Pipeline' }));
+    expect(within(question()).getByRole('button', { name: 'Keep editing' })).toHaveFocus();
+    await user.click(within(question()).getByRole('button', { name: 'Keep editing' }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Company')).toHaveValue('Acme Corp');
+
+    await user.click(screen.getByRole('button', { name: '← Back to Pipeline' }));
+    await user.click(within(question()).getByRole('button', { name: 'Discard changes' }));
+    expect(await screen.findByRole('table', { name: 'Applications' })).toBeInTheDocument();
+  });
+
+  it('another section asks too', async () => {
+    const user = userEvent.setup();
+    render(Pipeline);
+    await editAcme(user);
+    await user.click(screen.getByRole('tab', { name: 'Letter' }));
+    expect(screen.getByRole('tab', { name: 'Details', selected: true })).toBeInTheDocument();
+    await user.click(within(question()).getByRole('button', { name: 'Discard changes' }));
+    expect(await screen.findByRole('tabpanel', { name: 'Letter' })).toBeInTheDocument();
+  });
+
+  it('a tab in the top bar asks too', async () => {
+    const user = userEvent.setup();
+    render(Pipeline);
+    await editAcme(user);
+    navigate('home');
+    expect(get(route)).toBe('pipeline');
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Discard changes' }));
+    expect(get(route)).toBe('home');
+  });
+
+  it('with nothing changed, or once saved, it leaves without asking', async () => {
+    api.updateApplication.mockImplementation((_id, e) => {
+      const acme = rows[0];
+      if (!acme) throw new Error('no Acme');
+      return Promise.resolve({ detail: { row: { ...acme, company: e.company }, description: 'Build things.', notes: e.notes }, duplicateOf: 0 });
+    });
+    const user = userEvent.setup();
+    render(Pipeline);
+    await user.click(cell(await rowOf('Acme'), ADDED));
+    await screen.findByLabelText('Company');
+    await user.click(screen.getByRole('button', { name: '← Back to Pipeline' }));
+    expect(await screen.findByRole('table', { name: 'Applications' })).toBeInTheDocument();
+
+    await editAcme(user);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Saved.');
+    await user.click(screen.getByRole('button', { name: '← Back to Pipeline' }));
+    expect(await screen.findByRole('table', { name: 'Applications' })).toBeInTheDocument();
+  });
+});
+
+describe('R26 the materials choice is set on the job page (D69)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    listeners.clear();
+    navigate('pipeline');
+    api.listApplications.mockResolvedValue(rows);
+    api.followupsDue.mockResolvedValue([]);
+    api.reviewQueue.mockResolvedValue([]);
+    api.getApplication.mockImplementation((id) => {
+      const r = rows.find((x) => x.id === id);
+      return r ? Promise.resolve({ row: r, description: 'Build things.', notes: r.notes }) : Promise.reject('Not found.');
+    });
+  });
+
+  it('Details shows the stored choice, follows a change made elsewhere, and saves a new one', async () => {
+    const acme = rows[0];
+    if (!acme) throw new Error('no Acme');
+    api.setMaterials.mockResolvedValue({ ...acme, materials: 'both' });
+    const user = userEvent.setup();
+    render(Pipeline);
+    await user.click(cell(await rowOf('Acme'), ADDED));
+    const choice = (): HTMLElement => screen.getByRole('combobox', { name: 'Materials for Acme' });
+    await waitFor(() => expect(choice()).toHaveValue('letter'));
+
+    // Changed elsewhere (another view, a bulk action): the live row brings it.
+    api.listApplications.mockResolvedValue([{ ...acme, materials: 'answers' }, ...rows.slice(1)]);
+    emit({ entity: 'application', ids: [1] });
+    await waitFor(() => expect(choice()).toHaveValue('answers'));
+
+    await user.selectOptions(choice(), 'both');
+    expect(api.setMaterials).toHaveBeenCalledWith(1, 'both');
+  });
+
+  it('a failed save puts it back and says why on the job page', async () => {
+    api.setMaterials.mockRejectedValue('Choose at least one of letter or answers.');
+    const user = userEvent.setup();
+    render(Pipeline);
+    await user.click(cell(await rowOf('Acme'), ADDED));
+    const choice = await screen.findByRole('combobox', { name: 'Materials for Acme' });
+    await user.selectOptions(choice, 'answers');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Choose at least one of letter or answers.');
+    expect(choice).toHaveValue('letter');
   });
 });

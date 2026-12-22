@@ -164,6 +164,30 @@ export async function sideColumns(page: Page): Promise<string[]> {
   });
 }
 
+/**
+ * Text fields that missed the app's field style and show the browser's bare
+ * default: its own font and square corners. The style picks fields by type,
+ * so an input with no type, or a type the list doesn't name, slips through
+ * (item 28's Details did).
+ */
+export async function unstyledFields(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const font = getComputedStyle(document.body).fontFamily;
+    const notText = new Set(['checkbox', 'radio', 'hidden', 'file', 'range', 'color', 'button', 'submit', 'reset', 'image']);
+    const out: string[] = [];
+    for (const el of Array.from(document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('input, select, textarea'))) {
+      if (el instanceof HTMLInputElement && notText.has(el.type)) continue;
+      if (el.getBoundingClientRect().width === 0) continue;
+      const s = getComputedStyle(el);
+      if (s.fontFamily === font && parseFloat(s.borderTopLeftRadius) > 0) continue;
+      const name = el.getAttribute('aria-label') ?? el.labels?.[0]?.textContent?.trim() ?? el.tagName.toLowerCase();
+      const type = el instanceof HTMLInputElement ? ` (type ${el.getAttribute('type') ?? 'none'})` : '';
+      out.push(`"${name}"${type} has the browser's bare style`);
+    }
+    return out.slice(0, 10);
+  });
+}
+
 /** Saves a screenshot for the gate's visual review (R70). */
 export async function snapshot(page: Page, name: string, scheme: string): Promise<void> {
   const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };

@@ -15,7 +15,16 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { expectAllHandled, installFakeBackend } from './fake-backend';
 import { baseData } from './fixtures';
-import { SCHEMES, VIEWPORTS, cellOverflow, headerMisalignment, horizontalOverflow, sideColumns, snapshot } from './layout';
+import {
+  SCHEMES,
+  VIEWPORTS,
+  cellOverflow,
+  headerMisalignment,
+  horizontalOverflow,
+  sideColumns,
+  snapshot,
+  unstyledFields,
+} from './layout';
 
 async function openSection(page: Page, section: 'Pipeline' | 'Profile', rows = 60): Promise<void> {
   await installFakeBackend(page, baseData(rows));
@@ -164,6 +173,7 @@ test.describe('R47 and R50 the job page', () => {
       await expect(page.getByRole('tabpanel', { name })).toBeVisible();
       expect(await horizontalOverflow(page), name).toEqual([]);
       expect(await sideColumns(page), name).toEqual([]);
+      expect(await unstyledFields(page), name).toEqual([]);
       await snapshot(page, `job-${name.toLowerCase()}`, 'light');
     }
     await expect(page.getByRole('button', { name: 'Approve letter' })).toHaveCount(0);

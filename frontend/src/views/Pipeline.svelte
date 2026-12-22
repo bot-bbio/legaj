@@ -370,7 +370,7 @@
               onclick={() => runPrimary(primary, r)}>{PRIMARY_LABELS[primary]}</button
             >
           {/if}
-          <RowActions row={r} actions={actionsFor(r, primary)} onerror={(m) => (openError = m)} />
+          <RowActions row={r} actions={actionsFor(r, primary)} />
         </span>
       {/snippet}
     </VirtualTable>

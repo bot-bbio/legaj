@@ -30,6 +30,7 @@ type fixture struct {
 	svc *documents.Service
 	db  *store.DB
 	dir string
+	rec *events.Recorder
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -40,7 +41,8 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatalf("open: %v %+v", err, st)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	return &fixture{svc: documents.NewService(db, events.NewBus(&events.Recorder{}), dir, time.Now), db: db, dir: dir}
+	rec := &events.Recorder{}
+	return &fixture{svc: documents.NewService(db, events.NewBus(rec), dir, time.Now), db: db, dir: dir, rec: rec}
 }
 
 func (f *fixture) app(t *testing.T, company, role string) int64 {

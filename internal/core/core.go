@@ -345,6 +345,8 @@ func (c *Core) open(ctx context.Context) (store.Startup, error) {
 		return f.Path, f.Chosen, err
 	})
 	svc.Documents.UseFiles(svc.Files)
+	// Choosing a save folder moves the data folder's letters into it (R56).
+	svc.SaveFolder.AfterChoose(func(ctx context.Context) { c.moveLetters(ctx, svc.Documents) })
 	// Approving a letter applies the Ready rule in the same transaction (R26).
 	svc.Documents.OnApproved(func(ctx context.Context, tx *sql.Tx, appID int64) error {
 		_, err := svc.Stages.CheckReady(ctx, tx, appID)
@@ -397,6 +399,9 @@ func (c *Core) open(ctx context.Context) (store.Startup, error) {
 	} else if n > 0 {
 		c.Log.Info("purged deleted applications", "count", n)
 	}
+	// Letters still in the data folder (V2's, or ones that couldn't move
+	// last time) move into the save folder once one is chosen (R56).
+	c.moveLetters(ctx, svc.Documents)
 	// Make the Run entry match the saved setting, healing any save that
 	// changed one but not the other (R37).
 	if err := svc.Settings.Reconcile(ctx); err != nil {
@@ -587,4 +592,17 @@ func (c *Core) Close() error {
 		errs = append(errs, c.logFile.Close())
 	}
 	return errors.Join(errs...)
+}
+
+// moveLetters moves the data folder's letters into the save folder (R56)
+// and logs how many moved and stayed (counts only: no names).
+func (c *Core) moveLetters(ctx context.Context, docs *documents.Service) {
+	m, err := docs.MoveToSaveFolder(ctx)
+	if err != nil {
+		c.Log.Warn("moving letters into the save folder failed", "err", err)
+		return
+	}
+	if m.Moved > 0 || len(m.Failed) > 0 {
+		c.Log.Info("moved letters into the save folder", "moved", m.Moved, "stayed", len(m.Failed))
+	}
 }

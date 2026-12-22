@@ -1,6 +1,9 @@
 package main
 
-import "github.com/bot-bbio/legaj/internal/savefolder"
+import (
+	"github.com/bot-bbio/legaj/internal/documents"
+	"github.com/bot-bbio/legaj/internal/savefolder"
+)
 
 // SaveFolderPick is a folder picked in the dialog, checked; Cancelled
 // means the dialog was closed.
@@ -55,4 +58,14 @@ func (s *SettingsAPI) ChooseSaveFolder(path string) (savefolder.Folder, error) {
 	}
 	f, err := svc.SaveFolder.Choose(s.app.ctx, path)
 	return f, s.app.public("SettingsAPI.ChooseSaveFolder", err)
+}
+
+// LetterMove is the latest move of the data folder's letters into the
+// save folder (R56): how many moved, and the ones that stayed, with why.
+func (s *SettingsAPI) LetterMove() (documents.Migration, error) {
+	_, svc, err := s.app.services()
+	if err != nil {
+		return documents.Migration{}, err
+	}
+	return svc.Documents.LastMove(), nil
 }

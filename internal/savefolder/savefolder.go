@@ -80,7 +80,14 @@ type Config struct {
 }
 
 // Service manages the save folder.
-type Service struct{ cfg Config }
+type Service struct {
+	cfg         Config
+	afterChoose func(ctx context.Context)
+}
+
+// AfterChoose sets what runs once a folder is chosen: the data folder's
+// letters move into it (R56). Call it while wiring the app.
+func (s *Service) AfterChoose(f func(ctx context.Context)) { s.afterChoose = f }
 
 // New returns the service.
 func New(cfg Config) *Service { return &Service{cfg: cfg} }
@@ -278,6 +285,9 @@ func (s *Service) Choose(ctx context.Context, path string) (Folder, error) {
 	if err != nil {
 		done.revert()
 		return Folder{}, err
+	}
+	if s.afterChoose != nil {
+		s.afterChoose(ctx)
 	}
 	return Folder{Path: c.Path, Chosen: true, Synced: c.Synced}, nil
 }

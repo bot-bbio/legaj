@@ -161,34 +161,13 @@ func TestR54_ChoosingMakesFoldersAndCopiesTheResume(t *testing.T) {
 	}
 }
 
-// denyNewFiles stops anyone creating files in dir, until the test ends.
-func denyNewFiles(t *testing.T, dir string) {
-	t.Helper()
-	set := func(sddl string) {
-		sd, err := windows.SecurityDescriptorFromString(sddl)
-		if err != nil {
-			t.Fatal(err)
-		}
-		dacl, _, err := sd.DACL()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT,
-			windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil); err != nil {
-			t.Fatal(err)
-		}
-	}
-	set("D:P(D;;0x2;;;WD)(A;OICI;FA;;;WD)") // deny FILE_ADD_FILE to Everyone
-	t.Cleanup(func() { set("D:P(A;OICI;FA;;;WD)") })
-}
-
 // TestR54_FoldersLeGaJCantUseAreRefused: a folder LeGaJ can't write, a
 // file, a relative path, a missing drive, or one overlapping the data
 // folder is refused with the reason, and nothing is recorded.
 func TestR54_FoldersLeGaJCantUseAreRefused(t *testing.T) {
 	f := newFixture(t)
 	locked := t.TempDir()
-	denyNewFiles(t, locked)
+	testenv.DenyNewFiles(t, locked)
 	file := filepath.Join(t.TempDir(), "notes.txt")
 	write(t, file, "x")
 	toData := filepath.Join(t.TempDir(), "Jobs")

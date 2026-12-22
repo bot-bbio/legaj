@@ -21,6 +21,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bot-bbio/legaj/internal/apperr"
@@ -55,6 +56,10 @@ type Service struct {
 	onApproved ApprovedHook
 	saveFolder SaveFolder
 	files      Binner
+
+	moving sync.Mutex // one MoveToSaveFolder at a time (R56)
+	lastMu sync.Mutex
+	last   Migration
 }
 
 // NewService creates the service. dir is the data folder.

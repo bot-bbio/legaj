@@ -83,6 +83,7 @@ export type SaveFolderCheck = Plain<savefolder.Check>;
 export type SaveFolderPick = Plain<main.SaveFolderPick>;
 export type LetterFile = Plain<documents.LetterFile>;
 export type LocateResult = Plain<main.LocateResult>;
+export type LetterMove = Plain<documents.Migration>;
 export type Answer = Plain<answers.Answer>;
 export type Suggestion = Plain<answers.Suggestion>;
 export type DueView = Plain<main.DueView>;
@@ -130,6 +131,8 @@ export const api = {
   pickSaveFolder: (): Promise<SaveFolderPick> => SettingsAPI.PickSaveFolder(),
   /** Makes the folder, moves LeGaJ's files there, copies the resume. */
   chooseSaveFolder: (path: string): Promise<SaveFolder> => SettingsAPI.ChooseSaveFolder(path),
+  /** The latest move of the data folder's letters into the save folder: how many moved, and the ones that stayed (R56). */
+  letterMove: (): Promise<LetterMove> => SettingsAPI.LetterMove(),
 
   getProfile: (): Promise<Profile> => ProfileAPI.GetProfile(),
   saveProfile: (p: Profile): Promise<Profile> => ProfileAPI.SaveProfile(profile.Profile.createFrom(p)),

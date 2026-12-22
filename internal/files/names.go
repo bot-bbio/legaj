@@ -1,9 +1,12 @@
-package savefolder
+package files
 
 import (
 	"path/filepath"
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
+
+	"github.com/bot-bbio/legaj/internal/apperr"
 )
 
 // maxName bounds a saved file's name, in characters: with the save
@@ -54,3 +57,29 @@ func SafeName(name string) string {
 // trimStem drops the spaces around a name and the dots and spaces at its
 // end, which Windows would drop itself.
 func trimStem(s string) string { return strings.TrimLeft(strings.TrimRight(s, ". "), " ") }
+
+// maxComponent is the longest name NTFS takes, in UTF-16 code units.
+const maxComponent = 255
+
+// ValidName checks a name the user typed for a file (R57): one name, not a
+// path, that Windows takes as it is. Unlike SafeName it changes nothing:
+// it says what's wrong, so the user can fix it.
+func ValidName(name string) error {
+	invalid := func(msg string) error { return apperr.New(apperr.CodeInvalid, msg) }
+	switch {
+	case strings.TrimSpace(name) == "":
+		return invalid("Type a name for the file.")
+	case strings.ContainsAny(name, `\/`) || name == "." || name == "..":
+		return invalid(`A name can't contain \ or /, or be "." or "..": the file stays in its folder.`)
+	case strings.ContainsAny(name, `<>:"|?*`) || strings.IndexFunc(name, func(r rune) bool { return r < 0x20 }) >= 0:
+		return invalid(`A name can't contain < > : " | ? * or control characters.`)
+	case strings.HasSuffix(name, ".") || strings.HasSuffix(name, " "):
+		return invalid("A name can't end with a dot or a space.")
+	case len(utf16.Encode([]rune(name))) > maxComponent:
+		return invalid("That name is too long. Choose a shorter one.")
+	}
+	if device, _, _ := strings.Cut(name, "."); reserved[strings.ToLower(strings.TrimRight(device, " "))] {
+		return invalid("Windows keeps that name for a device. Choose another one.")
+	}
+	return nil
+}

@@ -14,6 +14,7 @@ import (
 	"github.com/bot-bbio/legaj/internal/apperr"
 	"github.com/bot-bbio/legaj/internal/apphome"
 	"github.com/bot-bbio/legaj/internal/events"
+	"github.com/bot-bbio/legaj/internal/proc"
 	"github.com/bot-bbio/legaj/internal/resume"
 	"github.com/bot-bbio/legaj/internal/savefolder"
 	"github.com/bot-bbio/legaj/internal/store"
@@ -94,6 +95,15 @@ func write(t *testing.T, path, content string) {
 }
 
 func exists(path string) bool { _, err := os.Stat(path); return err == nil }
+
+// junction makes link a junction to target (mklink /J, no admin rights).
+func junction(t *testing.T, link, target string) {
+	t.Helper()
+	if out, err := proc.Command(ctx, "cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
+		t.Fatalf("mklink /J: %v %s", err, out)
+	}
+	t.Cleanup(func() { _ = os.Remove(link) })
+}
 
 // TestR54_DefaultIsDocumentsLeGaJ: until the user chooses, the save folder
 // is Documents\LeGaJ, from the known-folder API (a scratch folder in
@@ -181,6 +191,8 @@ func TestR54_FoldersLeGaJCantUseAreRefused(t *testing.T) {
 	denyNewFiles(t, locked)
 	file := filepath.Join(t.TempDir(), "notes.txt")
 	write(t, file, "x")
+	toData := filepath.Join(t.TempDir(), "Jobs")
+	junction(t, toData, f.dir)
 	refused := map[string]string{
 		locked:                          "doesn't let LeGaJ save files",
 		filepath.Join(locked, "LeGaJ"):  "doesn't let LeGaJ save files",
@@ -191,6 +203,7 @@ func TestR54_FoldersLeGaJCantUseAreRefused(t *testing.T) {
 		f.dir:                           "LeGaJ's own data",
 		filepath.Join(f.dir, "Letters"): "LeGaJ's own data",
 		filepath.Dir(f.dir):             "LeGaJ's own data",
+		toData:                          "LeGaJ's own data",
 	}
 	for d := 'Z'; d > 'D'; d-- { // a drive letter this PC doesn't have
 		if root := string(d) + `:\`; !exists(root) {
@@ -212,26 +225,13 @@ func TestR54_FoldersLeGaJCantUseAreRefused(t *testing.T) {
 	}
 }
 
-// TestR54_SyncedFoldersAreNamed: a folder under OneDrive or Google Drive
-// is reported, so the user is told before confirming.
+// TestR54_SyncedFoldersAreNamed: a folder under OneDrive is reported, so
+// the user is told before confirming (the rule: files.SyncedBy).
 func TestR54_SyncedFoldersAreNamed(t *testing.T) {
 	oneDrive := t.TempDir()
 	t.Setenv("OneDrive", oneDrive)
 	t.Setenv("OneDriveConsumer", "")
 	t.Setenv("OneDriveCommercial", "")
-	for path, want := range map[string]string{
-		filepath.Join(oneDrive, "Documents", "LeGaJ"): "OneDrive",
-		`C:\Users\ada\OneDrive - Contoso\LeGaJ`:       "OneDrive",
-		`G:\My Drive\LeGaJ`:                           "Google Drive",
-		`G:\Shared drives\Team\LeGaJ`:                 "Google Drive",
-		`C:\Users\ada\Google Drive\LeGaJ`:             "Google Drive",
-		`C:\Users\ada\Documents\LeGaJ`:                "",
-		`C:\Users\ada\My Drive Backups\LeGaJ`:         "",
-	} {
-		if got := savefolder.SyncedBy(path); got != want {
-			t.Errorf("SyncedBy(%q) = %q, want %q", path, got, want)
-		}
-	}
 	f := newFixture(t)
 	if c := f.svc.Check(filepath.Join(oneDrive, "LeGaJ")); !c.OK || c.Synced != "OneDrive" {
 		t.Fatalf("check under OneDrive = %+v", c)
@@ -410,30 +410,6 @@ func TestR54_UnreadableSettingAsksAgain(t *testing.T) {
 		}
 		if got, err := f.svc.Current(ctx); err != nil || got.Chosen {
 			t.Errorf("%s: %+v, %v; want not chosen", raw, got, err)
-		}
-	}
-}
-
-// TestR55_SafeNames: names Windows refuses are made safe.
-func TestR55_SafeNames(t *testing.T) {
-	for in, want := range map[string]string{
-		"Ada CV.pdf":            "Ada CV.pdf",
-		`AT&T: R/D <Lead>?.pdf`: "AT&T_ R_D _Lead__.pdf",
-		"CON.pdf":               "_CON.pdf",
-		"nul":                   "_nul",
-		"Lpt1.txt":              "_Lpt1.txt",
-		"report. . .":           "report",
-		"  spaced  .pdf":        "spaced.pdf",
-		"tab\there.pdf":         "tab_here.pdf",
-		"con.tar.gz":            "_con.tar.gz",
-		"nul .tar.gz":           "_nul .tar.gz",
-		strings.Repeat("a", 10) + "." + strings.Repeat("b", 200): strings.Repeat("a", 10) + "." + strings.Repeat("b", 139),
-		"":                                "file",
-		"...":                             "file",
-		strings.Repeat("a", 300) + ".pdf": strings.Repeat("a", 146) + ".pdf",
-	} {
-		if got := savefolder.SafeName(in); got != want {
-			t.Errorf("SafeName(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

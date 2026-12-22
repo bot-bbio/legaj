@@ -22,6 +22,7 @@ import (
 	"github.com/bot-bbio/legaj/internal/clip"
 	"github.com/bot-bbio/legaj/internal/documents"
 	"github.com/bot-bbio/legaj/internal/events"
+	"github.com/bot-bbio/legaj/internal/files"
 	"github.com/bot-bbio/legaj/internal/followups"
 	"github.com/bot-bbio/legaj/internal/interviews"
 	"github.com/bot-bbio/legaj/internal/jobs"
@@ -108,7 +109,10 @@ type Services struct {
 	Documents  *documents.Service
 	// SaveFolder is where the user's documents are saved (R54).
 	SaveFolder *savefolder.Service
-	Letters    *letters.Service
+	// Files renames, deletes and copies files in the save and data
+	// folders, and nowhere else (R57).
+	Files   *files.Ops
+	Letters *letters.Service
 	// Jobs runs letter generation in the background (R23).
 	Jobs *jobs.Queue
 	// Answers drafts form answers and keeps the answer bank (R25).
@@ -202,6 +206,22 @@ func (c *Core) Ready() (*Services, error) {
 	return c.svc, nil
 }
 
+// fileRoots are the folders LeGaJ opens, renames, deletes and copies files
+// in (R33, R57): its data folder and, once the user has chosen it, the save
+// folder. Until the database is ready, or if the setting can't be read,
+// only the data folder.
+func (c *Core) fileRoots(ctx context.Context) ([]string, error) {
+	roots := []string{c.Dir}
+	svc, err := c.Ready()
+	if err != nil {
+		return roots, nil
+	}
+	if f, err := svc.SaveFolder.Current(ctx); err == nil && f.Chosen {
+		roots = append(roots, f.Path)
+	}
+	return roots, nil
+}
+
 // DB returns the open database, or nil while the startup state isn't ready.
 func (c *Core) DB() *store.DB {
 	s, err := c.Ready()
@@ -245,7 +265,7 @@ func Boot(ctx context.Context, opts Options) (*Core, store.Startup, error) {
 	if opts.Launcher == nil {
 		opts.Launcher = opener.ShellExecute{}
 	}
-	c.Opener = opener.New(opts.Dir, opts.Launcher)
+	c.Opener = opener.New(c.fileRoots, opts.Launcher)
 	// Register a saved key with the log redactor right away (R4, R34).
 	if _, err := c.Secrets.Status(); err != nil {
 		c.Log.Warn("could not read the API key status", "err", err)
@@ -292,6 +312,7 @@ func (c *Core) open(ctx context.Context) (store.Startup, error) {
 		DB: db, Bus: c.Bus, Dir: c.Dir, AI: svc.AI, Now: c.Now,
 		Model: svc.model,
 	})
+	svc.Files = files.New(c.fileRoots)
 	svc.SaveFolder = savefolder.New(savefolder.Config{DB: db, Bus: c.Bus, DataDir: c.Dir, Resume: svc.Resume.CurrentFile})
 	tester := c.opts.KeyTester
 	if tester == nil {

@@ -39,6 +39,9 @@ const (
 	// CodeProfileIncomplete: the profile is too empty to write a letter or
 	// answers from; nothing was sent to the model (R66).
 	CodeProfileIncomplete Code = "profile.incomplete"
+	// CodeNoRecycleBin: the file's drive has no Recycle Bin, so nothing was
+	// deleted; the user is asked before a permanent delete (R57).
+	CodeNoRecycleBin Code = "files.no_recycle_bin"
 )
 
 // GenericMessage is shown for any error that isn't an *Error.

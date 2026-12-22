@@ -1,12 +1,16 @@
 package opener_test
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/bot-bbio/legaj/internal/apperr"
+	"github.com/bot-bbio/legaj/internal/files"
 	"github.com/bot-bbio/legaj/internal/opener"
+	"github.com/bot-bbio/legaj/internal/proc"
 	"github.com/bot-bbio/legaj/internal/testenv"
 )
 
@@ -24,7 +28,17 @@ func newOpener(t *testing.T) (*opener.Opener, *recorder, string) {
 	t.Helper()
 	dir := testenv.Isolate(t)
 	rec := &recorder{}
-	return opener.New(dir, rec), rec, dir
+	return opener.New(func(context.Context) ([]string, error) { return []string{dir}, nil }, rec), rec, dir
+}
+
+// final is what Windows calls path: what the opener launches.
+func final(t *testing.T, path string) string {
+	t.Helper()
+	p, err := files.FinalPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
 }
 
 func TestR33_RejectsFileAmpersandAndJavascript(t *testing.T) {
@@ -93,7 +107,7 @@ func TestR33_AllowsDataDirFiles(t *testing.T) {
 	if err := o.OpenFile(pdf); err != nil {
 		t.Fatal(err)
 	}
-	if len(rec.launched) != 1 || rec.launched[0] != pdf {
+	if len(rec.launched) != 1 || rec.launched[0] != final(t, pdf) {
 		t.Fatalf("launched %q, want the absolute path (an & in a name is just a character)", rec.launched)
 	}
 }
@@ -152,7 +166,53 @@ func TestR33_OpenFolderOnlyInsideTheDataDir(t *testing.T) {
 			t.Errorf("OpenFolder(%q) accepted", bad)
 		}
 	}
-	if len(rec.launched) != 1 || rec.launched[0] != filepath.Clean(inside) {
+	if len(rec.launched) != 1 || rec.launched[0] != final(t, inside) {
 		t.Fatalf("launched %v", rec.launched)
+	}
+}
+
+// TestR57_OpenerReachesTheSaveFolderOnly: files and folders in the save
+// folder open too, as resolved paths; a junction in it that leads
+// elsewhere doesn't, and neither do the roots themselves. A roots error
+// opens nothing.
+func TestR57_OpenerReachesTheSaveFolderOnly(t *testing.T) {
+	data, save, elsewhere := testenv.Isolate(t), t.TempDir(), t.TempDir()
+	rec := &recorder{}
+	o := opener.New(func(context.Context) ([]string, error) { return []string{data, save}, nil }, rec)
+	notes := filepath.Join(save, "Resumes", "cv.md")
+	if err := os.MkdirAll(filepath.Dir(notes), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(notes, []byte("# CV"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(elsewhere, "theirs.pdf"), []byte("%PDF"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(save, "Cover Letters")
+	if out, err := proc.Command(context.Background(), "cmd", "/c", "mklink", "/J", link, elsewhere).CombinedOutput(); err != nil {
+		t.Fatalf("mklink /J: %v %s", err, out)
+	}
+	t.Cleanup(func() { _ = os.Remove(link) })
+	if err := o.OpenFile(filepath.Dir(notes) + `\..\Resumes\cv.md`); err != nil {
+		t.Fatalf("a Markdown file in the save folder: %v", err)
+	}
+	if err := o.OpenFolder(filepath.Dir(notes) + `\..\Resumes`); err != nil {
+		t.Fatalf("a folder in the save folder: %v", err)
+	}
+	for _, bad := range []string{filepath.Join(link, "theirs.pdf"), save, link} {
+		if err := o.OpenFile(bad); err == nil {
+			t.Errorf("OpenFile(%q) allowed", bad)
+		}
+		if err := o.OpenFolder(bad); err == nil {
+			t.Errorf("OpenFolder(%q) allowed", bad)
+		}
+	}
+	if len(rec.launched) != 2 || rec.launched[0] != final(t, notes) || rec.launched[1] != final(t, filepath.Dir(notes)) {
+		t.Fatalf("launched %q", rec.launched)
+	}
+	broken := opener.New(func(context.Context) ([]string, error) { return nil, errors.New("no roots") }, rec)
+	if err := broken.OpenFile(notes); err == nil {
+		t.Fatal("opened with no roots")
 	}
 }

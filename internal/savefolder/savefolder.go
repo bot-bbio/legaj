@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -19,6 +18,7 @@ import (
 	"github.com/bot-bbio/legaj/internal/apperr"
 	"github.com/bot-bbio/legaj/internal/apphome"
 	"github.com/bot-bbio/legaj/internal/events"
+	"github.com/bot-bbio/legaj/internal/files"
 	"github.com/bot-bbio/legaj/internal/store"
 )
 
@@ -106,7 +106,7 @@ func (s *Service) Current(ctx context.Context) (Folder, error) {
 			return Folder{}, apperr.Wrap(err, apperr.CodeInternal, "LeGaJ couldn't find your Documents folder.")
 		}
 	}
-	return Folder{Path: path, Chosen: chosen, Synced: SyncedBy(path)}, nil
+	return Folder{Path: path, Chosen: chosen, Synced: files.SyncedBy(path)}, nil
 }
 
 type querier interface {
@@ -139,7 +139,7 @@ func (s *Service) Check(path string) Check {
 		c.Reason = apperr.UserMessage(err)
 		return c
 	}
-	c.Path, c.Synced = clean, SyncedBy(clean)
+	c.Path, c.Synced = clean, files.SyncedBy(clean)
 	probeIn := clean
 	for {
 		fi, err := os.Stat(probeIn)
@@ -167,14 +167,15 @@ func (s *Service) Check(path string) Check {
 }
 
 // validPath cleans a candidate and refuses one that isn't a full path or
-// that overlaps LeGaJ's data folder (uninstalling can delete that one).
+// that overlaps LeGaJ's data folder (uninstalling can delete that one),
+// even through a junction.
 func (s *Service) validPath(path string) (string, error) {
 	path = strings.TrimSpace(path)
 	if path == "" || !filepath.IsAbs(path) || strings.HasPrefix(path, `\\?\`) {
 		return "", apperr.New(apperr.CodeInvalid, "Choose a folder by its full path, such as C:\\Users\\you\\Documents\\LeGaJ.")
 	}
 	clean := filepath.Clean(path)
-	if apphome.Within(clean, s.cfg.DataDir) || apphome.Within(s.cfg.DataDir, clean) {
+	if files.Overlap(clean, s.cfg.DataDir) {
 		return "", apperr.New(apperr.CodeInvalid, "That folder holds LeGaJ's own data. Choose a folder of yours, such as Documents\\LeGaJ.")
 	}
 	return clean, nil
@@ -196,28 +197,6 @@ func probe(dir string) error {
 		return apperr.Wrap(err, apperr.CodeInvalid, "LeGaJ could save a file in that folder but not delete it. Choose another one.")
 	}
 	return nil
-}
-
-// SyncedBy names the cloud service a folder syncs to: one under OneDrive's
-// folders (the OneDrive environment variables, or a folder named OneDrive
-// or "OneDrive - <organisation>"), or under Google Drive's ("My Drive",
-// "Shared drives" or "Google Drive"). It does no I/O.
-func SyncedBy(path string) string {
-	for _, env := range []string{"OneDrive", "OneDriveConsumer", "OneDriveCommercial"} {
-		if root := strings.TrimSpace(os.Getenv(env)); root != "" && filepath.IsAbs(root) && apphome.Within(path, root) {
-			return "OneDrive"
-		}
-	}
-	for _, part := range strings.FieldsFunc(filepath.Clean(path), func(r rune) bool { return r == '\\' || r == '/' }) {
-		lower := strings.ToLower(part)
-		switch {
-		case lower == "onedrive" || strings.HasPrefix(lower, "onedrive - "):
-			return "OneDrive"
-		case lower == "my drive" || lower == "shared drives" || lower == "google drive":
-			return "Google Drive"
-		}
-	}
-	return ""
 }
 
 // tracked is one file LeGaJ keeps in the save folder.
@@ -269,7 +248,7 @@ func (s *Service) Choose(ctx context.Context, path string) (Folder, error) {
 		if err != nil {
 			return err
 		}
-		if wasChosen && !sameFolder(old, c.Path) {
+		if wasChosen && !files.Same(old, c.Path) {
 			if err := s.move(ctx, tx, old, c.Path, &done); err != nil {
 				return err
 			}
@@ -294,9 +273,6 @@ func (s *Service) Choose(ctx context.Context, path string) (Folder, error) {
 	return Folder{Path: c.Path, Chosen: true, Synced: c.Synced}, nil
 }
 
-// sameFolder reports whether a and b are one folder, however written.
-func sameFolder(a, b string) bool { return apphome.Within(a, b) && apphome.Within(b, a) }
-
 // undo is what puts back the files a change moved or copied, newest first.
 type undo []func()
 
@@ -314,11 +290,11 @@ func (u undo) revert() {
 // flow, and a record pointing outside the folder is never followed. Each
 // move is added to done, so a failure can put the files back.
 func (s *Service) move(ctx context.Context, tx *sql.Tx, from, to string, done *undo) error {
-	files, err := trackedFiles(ctx, tx)
+	list, err := trackedFiles(ctx, tx)
 	if err != nil {
 		return apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't list its files.")
 	}
-	for _, f := range files {
+	for _, f := range list {
 		if !filepath.IsLocal(f.rel) {
 			continue
 		}
@@ -329,12 +305,12 @@ func (s *Service) move(ctx context.Context, tx *sql.Tx, from, to string, done *u
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(to, f.rel)), 0o700); err != nil {
 			return apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't create its folders there.")
 		}
-		rel, err := freeName(to, f.rel, func(dst string) error { return moveNoReplace(src, dst) })
+		rel, err := files.FreeName(to, f.rel, func(dst string) error { return files.MoveNoReplace(src, dst) })
 		if err != nil {
 			return apperr.Wrap(err, apperr.CodeStorage, fmt.Sprintf("LeGaJ couldn't move %s. If it's open in another program, close it and try again. Nothing was moved.", filepath.Base(f.rel)))
 		}
 		dst := filepath.Join(to, rel)
-		done.add(func() { _ = moveNoReplace(dst, src) })
+		done.add(func() { _ = files.MoveNoReplace(dst, src) })
 		if rel != f.rel {
 			if _, err := tx.ExecContext(ctx, `UPDATE `+f.table+` SET saved_path = ? WHERE id = ?`, rel, f.id); err != nil {
 				return apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't record where its files went. Nothing was moved.")
@@ -361,7 +337,7 @@ func (s *Service) copyResume(ctx context.Context, tx *sql.Tx, folder string, don
 	if have.Valid {
 		return nil
 	}
-	rel, err := freeName(folder, filepath.Join(Resumes, SafeName(name)), func(dst string) error { return copyNew(src, dst) })
+	rel, err := files.FreeName(folder, filepath.Join(Resumes, files.SafeName(name)), func(dst string) error { return files.CopyNew(src, dst) })
 	if err != nil {
 		return apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't copy your resume into the Resumes folder.")
 	}
@@ -371,55 +347,4 @@ func (s *Service) copyResume(ctx context.Context, tx *sql.Tx, folder string, don
 		return apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't record your resume's copy.")
 	}
 	return nil
-}
-
-// maxCounter bounds the counted names tried for a taken name.
-const maxCounter = 999
-
-// freeName runs create on folder\rel, then on "name (2).ext", "name
-// (3).ext" and so on while the name is taken (R55: no write ever replaces
-// a file), and returns the relative path that worked.
-func freeName(folder, rel string, create func(dst string) error) (string, error) {
-	ext := filepath.Ext(rel)
-	stem := strings.TrimSuffix(rel, ext)
-	for n := 1; n <= maxCounter; n++ {
-		try := rel
-		if n > 1 {
-			try = fmt.Sprintf("%s (%d)%s", stem, n, ext)
-		}
-		err := create(filepath.Join(folder, try))
-		if err == nil {
-			return try, nil
-		}
-		if !errors.Is(err, fs.ErrExist) {
-			return "", err
-		}
-	}
-	return "", fmt.Errorf("no free name for %s", rel)
-}
-
-// copyNew copies src to dst, which must not exist yet (exclusive create),
-// and flushes it to disk. A failed copy leaves nothing behind.
-func copyNew(src, dst string) (err error) {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if cerr := out.Close(); err == nil {
-			err = cerr
-		}
-		if err != nil {
-			_ = os.Remove(dst)
-		}
-	}()
-	if _, err = io.Copy(out, in); err != nil {
-		return err
-	}
-	return out.Sync()
 }

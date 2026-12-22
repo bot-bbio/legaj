@@ -90,6 +90,8 @@ internal/
   ai/catalog/        the models the key can use, listed daily and cached, and which to try first
   ai/ (chain)        the next model when one runs out of quota or is retired
   secrets/ logx/     Credential Manager storage; logs with secrets redacted
+  savefolder/        the folder your documents are saved to, and moving it
+  files/             rename, Recycle Bin delete and copy, only inside LeGaJ's folders
   opener/ proc/      the only ways to open links/files or start processes
 ```
 
@@ -98,9 +100,9 @@ Some rules the code keeps:
 - **The database is the single source of truth.** Every write runs in a transaction on a single writer connection and is announced after it commits; the UI never keeps its own copy of the data.
 - **Rows are addressed by stable IDs**, never by position or by company name, and bulk actions act on exactly the selected IDs.
 - **Untrusted text stays data.** Job descriptions and resume text go to Gemini inside marked blocks the text can't forge, and every AI answer is checked against a JSON schema and LeGaJ's own rules before it's used.
-- **Nothing runs a shell.** Links and files open through one validated opener (web and mail links only, files only inside LeGaJ's folder).
+- **Nothing runs a shell.** Links and files open through one validated opener (web and mail links only, files only inside your save folder or LeGaJ's data folder, checked after links and junctions are resolved). No file is ever written over: a taken name gets a counter.
 
-Data lives in `%LOCALAPPDATA%\LeGaJ`; the Gemini key lives in Windows Credential Manager. Details are in [PRIVACY.md](PRIVACY.md).
+Data lives in `%LOCALAPPDATA%\LeGaJ`, your documents in the save folder you choose (`Documents\LeGaJ` by default); the Gemini key lives in Windows Credential Manager. Details are in [PRIVACY.md](PRIVACY.md).
 
 ## License and credit
 

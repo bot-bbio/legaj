@@ -17,13 +17,16 @@ Applying for jobs is repetitive work spread across browser tabs, documents and c
 
 Download the installer from the [Releases page](https://github.com/bot-bbio/legaj/releases) and follow [INSTALL.md](INSTALL.md). It installs for your Windows account only, with no administrator password.
 
-On first launch a short setup asks for:
+On first launch a short setup walks you through:
 
 1. A **Gemini API key**, free from [Google AI Studio](https://aistudio.google.com/apikey). LeGaJ tests it and stores it in Windows Credential Manager.
-2. Your **resume** (PDF, Word, plain text or Markdown). Gemini turns it into a profile draft.
-3. A quick **review of that profile**. Everything LeGaJ writes for you is based on it, so it's worth getting right.
+2. A **save folder** for your documents (`Documents\LeGaJ` unless you pick another), with `Cover Letters`, `Resumes` and `Old Docs` inside.
+3. Your **resume** (PDF, Word, plain text or Markdown). Gemini reads it into a profile draft, or you fill in your profile by hand.
+4. A quick **review of that profile**. Everything LeGaJ writes for you is based on it, so it's worth getting right.
+5. Your **letter style**: a template made from a cover letter you wrote, or LeGaJ's built-in one.
+6. The **clipper**, a bookmark that saves job postings to LeGaJ.
 
-Any step can be skipped and finished later from the checklist at the top of the app.
+Any step can be skipped and finished later from the checklist at the top of the app. **Run setup again** (Home or Settings) goes through it all again.
 
 ### Build from source
 
@@ -38,7 +41,9 @@ wails dev                                        # live development
 
 ## Usage
 
-LeGaJ has five sections: **Profile**, **Pipeline**, **Follow-ups**, **Interviews** and **Settings**.
+LeGaJ has seven tabs: **Home**, **Pipeline**, **Interviews**, **Files**, **Profile**, **Settings** and **Help**.
+
+**Home** shows how many jobs are at each stage, what needs you today (letters waiting for review, follow-ups due, your next interview) and the jobs you added last.
 
 ### Add jobs
 
@@ -46,26 +51,44 @@ The quickest way is the **clipper**, a bookmark you install during setup (or fro
 
 A page that doesn't let LeGaJ read it, or a job you only have as text, goes in through **Paste job** in **Pipeline**, with the posting's link and description. Either way the same posting is never added twice: links are compared after removing tracking parameters.
 
+### Pipeline and job pages
+
+**Pipeline** is a table of every job, filtered by the stage chips above it. Each row's button does what that job needs next, such as **Generate letter**, **Review** or **Follow up**. Click a row to open its **job page**, with **Details**, **Letter**, **Answers**, **Interviews** and **Files**.
+
+Select several rows to move them to any stage, **Generate letters**, **Approve all**, open their postings or delete them (with **Undo**).
+
 ### Cover letters
 
 1. Choose each job's **materials**: a letter, form answers, or both.
-2. Click **Generate** on a row (or select several rows and use **Generate letters**). Letters are drafted in the background, two at a time, and appear in the **Review** panel beside the table.
-3. **Approve** a draft as it is, or open **Edit letter** to rewrite any paragraph, pick one of three "why this company" paragraphs, or regenerate a single paragraph. **Approve all** handles a batch.
-4. Each approval saves a one-page PDF as a new version in that application's folder. Once its chosen materials are approved, a Lead moves to Ready on its own.
+2. Click **Generate letter** on a row (or select several rows and use **Generate letters**). Letters are drafted in the background, two at a time, in your **letter style**.
+3. On the job page's **Letter**, edit any paragraph, pick one of three "why this company" paragraphs or regenerate a single paragraph, then **Approve letter**. Under the **Waiting for review** chip, **Approve & next** opens the next draft.
+4. Each approval saves a one-page PDF in your save folder's `Cover Letters`, named after the company and role. Once its chosen materials are approved, a Lead moves to Ready on its own.
 
 With **Skip review** on (Settings), generated letters go straight to PDF.
 
 ### Form answers
 
-Open a row's **Answers** to draft three answers to any application question ("Why this company?" if you leave it empty). If you've answered a similar question before, the **answer bank** suggests that answer first. Copy, edit and approve; approved answers are saved in the **Answer bank** tab.
+On the job page's **Answers**, draft three answers to any application question ("Why this company?" if you leave it empty). If you've answered a similar question before, your answer bank suggests that answer first. Copy, edit and approve; approved answers are saved in the **Answer bank** in **Profile**.
 
-### Follow-ups
+### Interviews and follow-ups
 
-**Follow-ups** lists what's due: a nudge a week after you apply (the delay is in Settings) and a thank-you note after each interview. Drafts are filled in from the application. LeGaJ opens them in Gmail, Outlook or your mail app; you press Send there, then tell LeGaJ whether you sent it. The nav shows how many are due.
+**Interviews** lists your rounds under **Upcoming** and **Past**. Add each round with its date, time zone, type, link, interviewers and notes; the first round moves the job to Interviewing. **Add to calendar** opens the round in your calendar app, and **Suggest questions** drafts 8 to 12 questions to ask that the job description doesn't already answer.
 
-### Interviews
+Its **Follow-ups** list shows what's due: a nudge a week after you apply (the delay is in Settings) and a thank-you note after each interview. Drafts are filled in from the application. LeGaJ opens them in Gmail, Outlook or your mail app; you press Send there, then tell LeGaJ whether you sent it. Each job page shows that job's rounds and follow-ups too.
 
-Add each round with its date, time zone, type, link, interviewers and notes. The first round moves the application to Interviewing. **Add to calendar** opens the round in your calendar app, and **Suggest questions** drafts 8 to 12 questions to ask that the job description doesn't already answer.
+### Files
+
+**Files** lists the documents in your save folder: `Cover Letters`, `Resumes` and `Old Docs`. Filter by folder, search by name and sort; select a file to preview it, open it, show it in Explorer, rename it, copy it elsewhere or delete it to the Recycle Bin. A job page's **Files** lists that job's documents, and finds a letter that was moved or makes it again.
+
+### Profile
+
+Your **profile** is what every letter and answer is written from: about you (with your links), experience, education, projects, skills and any extra sections. **Re-read my resume** reads your resume again and compares it with your profile section by section, so you choose what changes. Your **Letter style** (a template made from a letter you wrote, or LeGaJ's built-in one) and the **Answer bank** are here too.
+
+### Settings and Help
+
+**Settings** holds your Gemini key; the **Models** LeGaJ uses (Automatic, or your own order with each model on or off); your save folder; appearance; default materials; follow-up timing; **Skip review**; the update check; **Start LeGaJ with Windows**; the browser clipper; and **Run setup again**.
+
+**Help** has a short guide to applying in batches, the clipper, your files, troubleshooting and where LeGaJ keeps its data, privacy, the AI disclaimer, the license and credits.
 
 ## Architecture
 
@@ -79,10 +102,11 @@ frontend/            Svelte 5 + strict TypeScript UI
 main.go, *_api.go    the bound API objects (one per screen); errors are user-safe
 internal/
   core/              boots everything and wires the services
+  onboarding/ settings/  the setup steps and when each is done; the settings, validated
   store/             SQLite (pure Go), migrations, daily backups, integrity checks
   pipeline/          applications, the stage state machine, undoable deletes
   profile/ resume/   the profile; resumes kept unchanged and read field by field, a bad field left blank and listed
-  letters/ answers/  grounded drafting with validation and one retry
+  letters/ answers/  grounded drafting in your letter style, with validation and one retry
   jobs/              background generation: 2 at a time, rate-limit backoff
   pdf/ documents/    one-page cover-letter PDFs, "<Company> - <Role>.pdf" in Cover Letters
   followups/         templates, due rules (local calendar days), compose links

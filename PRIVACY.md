@@ -19,7 +19,7 @@ Everything you put into LeGaJ is stored in your Windows user profile, in `%LOCAL
 
 Your **Gemini API key** is not in that folder. It's stored in **Windows Credential Manager** (entry `LeGaJ:gemini-api-key`), encrypted with your Windows login. LeGaJ only ever shows its last four characters.
 
-The app's window is drawn by Microsoft Edge WebView2, which keeps its own small browser profile in `%APPDATA%\legaj.exe` (for example, which mail client you chose on the Follow-ups screen). WebView2 also keeps a copy of some text you type into LeGaJ's forms, such as the email and phone number in your profile, in its autofill store in that folder. LeGaJ can't turn that off and never sends it anywhere. Your API key is never kept there.
+The app's window is drawn by Microsoft Edge WebView2, which keeps its own small browser profile in `%APPDATA%\legaj.exe` (for example, which mail client you chose for follow-ups). WebView2 also keeps a copy of some text you type into LeGaJ's forms, such as the email and phone number in your profile, in its autofill store in that folder. LeGaJ can't turn that off and never sends it anywhere. Your API key is never kept there.
 
 ## What leaves your computer
 
@@ -28,7 +28,8 @@ The app's window is drawn by Microsoft Edge WebView2, which keeps its own small 
 When you parse a resume, generate a cover letter, regenerate a paragraph, draft form answers or ask for interview questions, LeGaJ sends a request straight from your computer to Google's Gemini API with your own key. A request contains:
 
 - the job description of **that one application** (never other applications);
-- your profile: name, headline, target role, summary, experience, education and skills. Your **email, phone number, location and links are left out**;
+- your profile: name, headline, target role, summary, experience, education, projects, skills and extra sections. Your **email, phone number, location and links are left out**;
+- for a cover letter, the template of your letter style;
 - for resume parsing, the resume file you chose.
 
 **Your own cover letter, to set your letter style.** When you give LeGaJ a letter you wrote (pasted or uploaded), it is sent to Gemini once, to turn it into a template. The letter itself is never saved, on disk or in the database: only the template you review and save is kept, after LeGaJ has replaced your name, email and phone number in it with placeholders. Choosing LeGaJ's built-in template sends nothing.

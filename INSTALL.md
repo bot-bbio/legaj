@@ -41,7 +41,7 @@ The installer then:
 
 ## 4. First run
 
-A short setup asks for a Gemini API key (free from [Google AI Studio](https://aistudio.google.com/apikey)), your resume, and a quick review of your profile. You can skip any step and finish it later from the checklist at the top of the app. See [PRIVACY.md](PRIVACY.md) for what is sent to Gemini.
+A short setup walks you through a Gemini API key (free from [Google AI Studio](https://aistudio.google.com/apikey)), the folder for your documents, your resume, a quick review of your profile, your letter style and the clipper bookmark. You can skip any step and finish it later from the checklist at the top of the app, or go through it all again with **Run setup again**. See [PRIVACY.md](PRIVACY.md) for what is sent to Gemini.
 
 ## Updating
 

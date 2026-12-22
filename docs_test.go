@@ -36,11 +36,58 @@ func TestR41_PublicDocs(t *testing.T) {
 			}
 		}
 	}
-	// The README describes V2 only: no leftovers from the Python/Fyne app.
+	// The README describes LeGaJ as it is: no leftovers from the Python/Fyne app.
 	readme := read("README.md")
 	for _, stale := range []string{"Fyne", "Python", "reportlab", "install_mac.sh"} {
 		if strings.Contains(readme, stale) {
 			t.Errorf("README.md still mentions %q (V1)", stale)
+		}
+	}
+}
+
+// TestR75_DocsAgree keeps the facts the Help tab shares with the README and
+// the privacy notice in step: where LeGaJ keeps its data and your
+// documents, where the key is, how Google may use what Gemini gets, and the
+// daily model listing. A fact changed in one place fails here until the
+// others say it too.
+func TestR75_DocsAgree(t *testing.T) {
+	read := func(name string) string {
+		t.Helper()
+		b, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatalf("%s is missing: %v", name, err)
+		}
+		// Line breaks and indentation don't change what a page says.
+		return strings.Join(strings.Fields(string(b)), " ")
+	}
+	help := "frontend/src/views/Help.svelte"
+	docs := map[string]string{}
+	for _, name := range []string{help, "README.md", "PRIVACY.md"} {
+		docs[name] = read(name)
+	}
+	all := []string{help, "README.md", "PRIVACY.md"}
+	helpAndPrivacy := []string{help, "PRIVACY.md"}
+	shared := []struct {
+		phrase string
+		in     []string
+	}{
+		{`%LOCALAPPDATA%\LeGaJ`, all},
+		{"Credential Manager", all},
+		{"Cover Letters", all},
+		{"Resumes", all},
+		{"Old Docs", all},
+		{"never writes over a file", helpAndPrivacy},
+		{"email, phone", helpAndPrivacy},
+		{"Free tier", helpAndPrivacy},
+		{"Paid tier", helpAndPrivacy},
+		{"human reviewers", helpAndPrivacy},
+		{"which models your key can use", helpAndPrivacy},
+	}
+	for _, s := range shared {
+		for _, name := range s.in {
+			if !strings.Contains(docs[name], s.phrase) {
+				t.Errorf("%s doesn't say %q, which the other docs do", name, s.phrase)
+			}
 		}
 	}
 }

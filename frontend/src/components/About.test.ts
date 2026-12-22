@@ -19,4 +19,11 @@ describe('R41 about line', () => {
     await user.click(screen.getByRole('button', { name: /roberto montero/i }));
     expect(api.openURL).toHaveBeenCalledWith('https://linkedin.com/in/alvvays');
   });
+
+  it('credits the author on GitHub as bot-bbio (R75)', async () => {
+    const user = userEvent.setup();
+    render(About);
+    await user.click(screen.getByRole('button', { name: 'bot-bbio' }));
+    expect(api.openURL).toHaveBeenLastCalledWith('https://github.com/bot-bbio');
+  });
 });

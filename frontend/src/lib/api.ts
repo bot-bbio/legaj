@@ -54,6 +54,7 @@ export type ResumeImport = Plain<main.ResumeImport>;
 export type ResumeIssue = Plain<resume.Issue>;
 export type ReRead = Plain<main.ReRead>;
 export type SectionCompare = Plain<profile.SectionCompare>;
+export type WritingReadiness = Plain<main.WritingReadiness>;
 /** A re-read's choice for one section (R64); "both" only for lists. */
 export type SectionChoice = 'now' | 'new' | 'both';
 export type StepID = 'key' | 'resume' | 'profile' | 'clipper';
@@ -123,6 +124,8 @@ export const api = {
   /** Saves the reviewed profile and records read as the last read's baseline (R64). */
   saveReadProfile: (p: Profile, read: Profile): Promise<Profile> =>
     ProfileAPI.SaveReadProfile(profile.Profile.createFrom(p), profile.Profile.createFrom(read)),
+  /** Whether the profile is enough to write a letter or answers from, and if not why (R66). */
+  writingReady: (): Promise<WritingReadiness> => ProfileAPI.WritingReady(),
 
   onboardingState: (): Promise<OnboardingState> => OnboardingAPI.OnboardingState(),
   saveKeyAndTest: (key: string): Promise<KeyResult> => OnboardingAPI.SaveKey(key),

@@ -26,10 +26,11 @@ func TestMain(m *testing.M) { testenv.Main(m) }
 var ctx = context.Background()
 
 type fixture struct {
-	svc *answers.Service
-	ai  *aitest.Fake
-	db  *store.DB
-	m   *pipeline.Machine
+	svc  *answers.Service
+	ai   *aitest.Fake
+	db   *store.DB
+	m    *pipeline.Machine
+	prof *profile.Service
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -47,7 +48,7 @@ func newFixture(t *testing.T) *fixture {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	f := &fixture{ai: &aitest.Fake{}, db: db, m: pipeline.NewMachine(time.Now)}
+	f := &fixture{ai: &aitest.Fake{}, db: db, m: pipeline.NewMachine(time.Now), prof: prof}
 	f.svc = answers.NewService(answers.Config{
 		DB: db, Bus: bus, AI: f.ai, Profile: prof, Machine: f.m, Now: time.Now,
 		Model: func(context.Context) string { return "gemini-test" },

@@ -12,6 +12,7 @@ import (
 	"github.com/bot-bbio/legaj/internal/ai"
 	"github.com/bot-bbio/legaj/internal/apperr"
 	"github.com/bot-bbio/legaj/internal/documents"
+	"github.com/bot-bbio/legaj/internal/profile"
 )
 
 // Part names a paragraph of a draft (R22: regenerate one paragraph).
@@ -110,6 +111,9 @@ func (s *Service) RegenerateParagraph(ctx context.Context, appID int64, part Par
 	}
 	p, err := s.cfg.Profile.Get(ctx)
 	if err != nil {
+		return Draft{}, err
+	}
+	if err := profile.CheckReady(p); err != nil {
 		return Draft{}, err
 	}
 	// No HTML escaping: "AT&T" must reach the model as written (A10).

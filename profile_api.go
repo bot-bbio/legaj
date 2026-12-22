@@ -110,3 +110,28 @@ func (a *App) pickAndStoreResume(r *resume.Service) (info resume.FileInfo, cance
 	info, err = r.Store(a.ctx, filepath.Base(path), data)
 	return info, false, err
 }
+
+// WritingReadiness says whether the profile is enough to write a letter
+// or answers from and, if not, why (R66).
+type WritingReadiness struct {
+	Ready  bool   `json:"ready"`
+	Reason string `json:"reason"`
+}
+
+// WritingReady checks the saved profile the way letters and answers do
+// before any request, so a screen can show the reason with a link to
+// Profile first.
+func (p *ProfileAPI) WritingReady() (WritingReadiness, error) {
+	_, svc, err := p.app.services()
+	if err != nil {
+		return WritingReadiness{}, err
+	}
+	saved, err := svc.Profile.Get(p.app.ctx)
+	if err != nil {
+		return WritingReadiness{}, p.app.public("ProfileAPI.WritingReady", err)
+	}
+	if err := profile.CheckReady(saved); err != nil {
+		return WritingReadiness{Reason: apperr.UserMessage(err)}, nil
+	}
+	return WritingReadiness{Ready: true}, nil
+}

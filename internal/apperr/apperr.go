@@ -36,6 +36,9 @@ const (
 	// CodeAIModelGone: the provider doesn't offer the model asked for (a
 	// 404); the fallback chain drops it and moves on (R68).
 	CodeAIModelGone Code = "ai.model_gone"
+	// CodeProfileIncomplete: the profile is too empty to write a letter or
+	// answers from; nothing was sent to the model (R66).
+	CodeProfileIncomplete Code = "profile.incomplete"
 )
 
 // GenericMessage is shown for any error that isn't an *Error.

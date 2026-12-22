@@ -32,6 +32,7 @@ type fixture struct {
 	ai   *aitest.Fake
 	db   *store.DB
 	dir  string
+	prof *profile.Service
 	skip atomic.Bool // the Skip-review setting (R23)
 }
 
@@ -52,7 +53,7 @@ func newFixture(t *testing.T) *fixture {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	f := &fixture{ai: &aitest.Fake{}, db: db, dir: dir}
+	f := &fixture{ai: &aitest.Fake{}, db: db, dir: dir, prof: prof}
 	docs := documents.NewService(db, bus, dir, time.Now)
 	machine := pipeline.NewMachine(time.Now)
 	docs.OnApproved(func(ctx context.Context, tx *sql.Tx, appID int64) error {

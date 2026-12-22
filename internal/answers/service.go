@@ -152,6 +152,9 @@ func (s *Service) Generate(ctx context.Context, appID int64, question string) (A
 	if err != nil {
 		return Answer{}, err
 	}
+	if err := profile.CheckReady(p); err != nil {
+		return Answer{}, err
+	}
 	blocks, err := letters.DataBlocks(app, p)
 	if err != nil {
 		return Answer{}, apperr.Wrap(err, apperr.CodeInternal, apperr.GenericMessage)

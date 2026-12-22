@@ -89,6 +89,9 @@ func (s *Service) Draft(ctx context.Context, appID int64) (Draft, error) {
 	if err != nil {
 		return Draft{}, err
 	}
+	if err := profile.CheckReady(p); err != nil {
+		return Draft{}, err
+	}
 	var style Style
 	if err := s.cfg.DB.Tx(ctx, func(tx *sql.Tx) error {
 		var err error

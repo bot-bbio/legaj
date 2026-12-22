@@ -154,6 +154,161 @@ describe('R9 profile view', () => {
   });
 });
 
+/** A profile with every R59/R60 field filled, as the resume reader leaves it. */
+const full = (): Profile => ({
+  ...stored(),
+  linkedIn: 'https://www.linkedin.com/in/ada',
+  gitHub: 'https://github.com/ada',
+  website: 'https://ada.example',
+  links: [{ label: 'Blog', url: 'https://blog.ada.example' }],
+  projects: [
+    {
+      id: 'p1',
+      name: 'Analytical Engine notes',
+      description: 'Notes on the engine.',
+      technologies: ['Punch cards', 'Mathematics'],
+      link: 'https://notes.ada.example',
+      details: ['Note G', 'Bernoulli numbers'],
+    },
+  ],
+  education: stored().education.map((e) => ({ ...e, gpa: 'First' })),
+  sections: [{ id: 's1', title: 'Languages', items: ['English', 'French'] }],
+});
+
+const filled = (n: number) => Array.from({ length: n }, (_, i) => i);
+
+describe('R59/R60 links, projects, GPA and extra sections', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.getProfile.mockResolvedValue(stored());
+    api.saveProfile.mockImplementation((p) => Promise.resolve(p));
+  });
+
+  it('every field edits and saves', async () => {
+    const user = userEvent.setup();
+    render(ProfileView);
+    await screen.findByDisplayValue('Babbage & Co');
+
+    await user.type(screen.getByRole('textbox', { name: 'LinkedIn' }), 'https://www.linkedin.com/in/ada');
+    await user.type(screen.getByRole('textbox', { name: 'GitHub' }), 'https://github.com/ada');
+    await user.type(screen.getByRole('textbox', { name: 'Portfolio or website' }), 'https://ada.example');
+    await user.click(screen.getByRole('button', { name: 'Add link' }));
+    await user.type(screen.getByRole('textbox', { name: 'Label' }), 'Blog');
+    await user.type(screen.getByRole('textbox', { name: 'Web address' }), 'https://blog.ada.example');
+
+    const edu = screen.getByRole('group', { name: 'Education 1' });
+    await user.type(within(edu).getByRole('textbox', { name: /^GPA/ }), 'First');
+
+    await user.click(screen.getByRole('button', { name: 'Add project' }));
+    const project = screen.getByRole('group', { name: 'Project 1' });
+    await user.type(within(project).getByRole('textbox', { name: 'Name' }), 'Analytical Engine notes');
+    await user.type(within(project).getByRole('textbox', { name: 'Link' }), 'https://notes.ada.example');
+    await user.type(within(project).getByRole('textbox', { name: 'Description' }), 'Notes on the engine.');
+    await user.type(within(project).getByRole('textbox', { name: /^Technologies/ }), 'Punch cards, Mathematics');
+    await user.type(within(project).getByRole('textbox', { name: /^Details/ }), 'Note G{Enter}Bernoulli numbers');
+
+    await user.click(screen.getByRole('button', { name: 'Add section' }));
+    const section = screen.getByRole('group', { name: 'Section 1' });
+    await user.type(within(section).getByRole('textbox', { name: /^Title/ }), 'Languages');
+    await user.type(within(section).getByRole('textbox', { name: /^Items/ }), 'English{Enter}French');
+
+    await user.click(screen.getByRole('button', { name: /save profile/i }));
+    const saved = lastSaved();
+    expect(saved).toMatchObject({
+      linkedIn: 'https://www.linkedin.com/in/ada',
+      gitHub: 'https://github.com/ada',
+      website: 'https://ada.example',
+      links: [{ label: 'Blog', url: 'https://blog.ada.example' }],
+      projects: [
+        {
+          name: 'Analytical Engine notes',
+          description: 'Notes on the engine.',
+          technologies: ['Punch cards', 'Mathematics'],
+          link: 'https://notes.ada.example',
+          details: ['Note G', 'Bernoulli numbers'],
+        },
+      ],
+      sections: [{ title: 'Languages', items: ['English', 'French'] }],
+    });
+    expect(saved.education[0]?.gpa).toBe('First');
+  });
+
+  it('a stored profile saves back unchanged (R9)', async () => {
+    const user = userEvent.setup();
+    api.getProfile.mockResolvedValue(full());
+    render(ProfileView);
+    const summary = await screen.findByRole('textbox', { name: 'Summary' });
+    expect(screen.getByRole('textbox', { name: 'LinkedIn' })).toHaveValue('https://www.linkedin.com/in/ada');
+    expect(within(screen.getByRole('group', { name: 'Project 1' })).getByRole('textbox', { name: /^Technologies/ })).toHaveValue(
+      'Punch cards, Mathematics',
+    );
+    await user.type(summary, 'x{Backspace}');
+    await user.click(screen.getByRole('button', { name: /save profile/i }));
+    expect(lastSaved()).toEqual(full());
+  });
+
+  it('a link that is not a web address is marked and keeps Save off', async () => {
+    const user = userEvent.setup();
+    render(ProfileView);
+    const linkedIn = await screen.findByRole('textbox', { name: 'LinkedIn' });
+    await user.type(linkedIn, 'linkedin.com/in/ada');
+    expect(linkedIn).toHaveAttribute('aria-invalid', 'true');
+    expect(linkedIn).toHaveAccessibleDescription('Start it with https:// or http://.');
+    expect(screen.getByRole('button', { name: /save profile/i })).toBeDisabled();
+    expect(screen.getByText('Fix the highlighted fields first.')).toBeInTheDocument();
+
+    await user.clear(linkedIn);
+    await user.type(linkedIn, 'https://linkedin.com/in/ada');
+    expect(linkedIn).toHaveAttribute('aria-invalid', 'false');
+    expect(screen.getByRole('button', { name: /save profile/i })).toBeEnabled();
+  });
+
+  it('a removed bad link no longer keeps Save off', async () => {
+    const user = userEvent.setup();
+    render(ProfileView);
+    await screen.findByDisplayValue('Babbage & Co');
+    await user.click(screen.getByRole('button', { name: 'Add link' }));
+    await user.type(screen.getByRole('textbox', { name: 'Web address' }), 'ftp://files.example');
+    expect(screen.getByRole('button', { name: /save profile/i })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Remove link' }));
+    expect(screen.getByRole('button', { name: /save profile/i })).toBeEnabled();
+  });
+
+  it('the limits are shown, and Add stops at them', async () => {
+    api.getProfile.mockResolvedValue({
+      ...full(),
+      links: filled(10).map((i) => ({ label: `Link ${i}`, url: `https://${i}.example` })),
+      projects: filled(20).map((i) => ({ id: `p${i}`, name: `Project ${i}`, description: '', technologies: [], link: '', details: [] })),
+      sections: filled(10).map((i) => ({ id: `s${i}`, title: `Section ${i}`, items: [] })),
+    });
+    render(ProfileView);
+    expect(await screen.findByText('10 of 10 other links')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add link' })).toBeDisabled();
+    expect(screen.getByText('20 of 20 projects')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add project' })).toBeDisabled();
+    expect(screen.getByText('10 of 10 sections')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add section' })).toBeDisabled();
+
+    const project = screen.getByRole('group', { name: 'Project 1' });
+    expect(within(project).getByRole('textbox', { name: 'Name' })).toHaveAttribute('maxlength', '200');
+    expect(within(project).getByRole('textbox', { name: 'Description' })).toHaveAttribute('maxlength', '1000');
+    expect(within(project).getByText('Technologies (comma-separated, up to 30)')).toBeInTheDocument();
+    expect(within(project).getByText('Details (one per line, up to 30)')).toBeInTheDocument();
+    const gpa = within(screen.getByRole('group', { name: 'Education 1' })).getByRole('textbox', { name: /^GPA/ });
+    expect(gpa).toHaveAttribute('maxlength', '20');
+    expect(within(screen.getByRole('group', { name: 'Section 1' })).getByText('Items (one per line, up to 30)')).toBeInTheDocument();
+  });
+
+  it('below the limits, Add stays on and the counts say how many', async () => {
+    api.getProfile.mockResolvedValue(full());
+    render(ProfileView);
+    expect(await screen.findByText('1 of 10 other links')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add link' })).toBeEnabled();
+    expect(screen.getByText('1 of 20 projects')).toBeInTheDocument();
+    expect(screen.getByText('1 of 10 sections')).toBeInTheDocument();
+  });
+});
+
 describe('R74 the Answer bank is a Profile section', () => {
   const banked: Answer = {
     id: 3,

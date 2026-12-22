@@ -52,6 +52,7 @@ export type Profile = Plain<profile.Profile>;
 export type Experience = Plain<profile.Experience>;
 export type Education = Plain<profile.Education>;
 export type Project = Plain<profile.Project>;
+export type Link = Plain<profile.Link>;
 export type SkillGroup = Plain<profile.SkillGroup>;
 export type Section = Plain<profile.Section>;
 export type YearMonth = Plain<profile.YearMonth>;

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Education } from '../lib/api';
+  import { PROFILE_LIMITS } from '../lib/profileLimits';
   import DateField from './DateField.svelte';
 
   let { items = $bindable(), onchange }: { items: Education[]; onchange: () => void } = $props();
@@ -39,6 +40,10 @@
       <label class="field"><span>Location</span><input autocomplete="off" type="text" bind:value={edu.location} /></label>
       <DateField label="Start" bind:value={edu.start} />
       <DateField label="End" bind:value={edu.end} />
+      <label class="field">
+        <span>GPA (as written, up to {PROFILE_LIMITS.gpa} characters)</span>
+        <input autocomplete="off" type="text" maxlength={PROFILE_LIMITS.gpa} bind:value={edu.gpa} />
+      </label>
     </div>
     <label class="field">
       <span>Details (honours, thesis, relevant courses)</span>

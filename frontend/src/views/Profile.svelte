@@ -2,6 +2,9 @@
   import AnswerBank from '../components/AnswerBank.svelte';
   import EducationList from '../components/EducationList.svelte';
   import ExperienceList from '../components/ExperienceList.svelte';
+  import ExtraSections from '../components/ExtraSections.svelte';
+  import LinksEditor from '../components/LinksEditor.svelte';
+  import ProjectList from '../components/ProjectList.svelte';
   import ResumeCard from '../components/ResumeCard.svelte';
   import SkillsEditor from '../components/SkillsEditor.svelte';
   import { api, type Profile } from '../lib/api';
@@ -53,16 +56,6 @@
       saving = false;
     }
   }
-
-  function addLink(): void {
-    draft?.links.push({ label: '', url: '' });
-    markDirty();
-  }
-
-  function removeLink(index: number): void {
-    draft?.links.splice(index, 1);
-    markDirty();
-  }
 </script>
 
 <h1>Profile</h1>
@@ -89,14 +82,13 @@
       </div>
       <label class="field"><span>Summary</span><textarea autocomplete="off" rows="3" bind:value={draft.summary}></textarea></label>
       <h3>Links</h3>
-      {#each draft.links as link, i (link)}
-        <div class="cols">
-          <label class="field"><span>Label</span><input autocomplete="off" type="text" bind:value={link.label} /></label>
-          <label class="field grow"><span>Web address</span><input autocomplete="off" type="url" bind:value={link.url} /></label>
-          <button type="button" class="secondary" onclick={() => removeLink(i)}>Remove link</button>
-        </div>
-      {/each}
-      <p><button type="button" class="secondary" onclick={addLink}>Add link</button></p>
+      <LinksEditor
+        bind:linkedIn={draft.linkedIn}
+        bind:gitHub={draft.gitHub}
+        bind:website={draft.website}
+        bind:links={draft.links}
+        onchange={markDirty}
+      />
     </section>
 
     <section class="card">
@@ -110,13 +102,24 @@
     </section>
 
     <section class="card">
+      <h2>Projects</h2>
+      <ProjectList bind:items={draft.projects} onchange={markDirty} />
+    </section>
+
+    <section class="card">
       <h2>Skills</h2>
       <SkillsEditor bind:groups={draft.skills} onchange={markDirty} />
     </section>
 
+    <section class="card">
+      <h2>Extra sections</h2>
+      <p class="muted">Certifications, awards, languages: anything else your resume lists.</p>
+      <ExtraSections bind:items={draft.sections} onchange={markDirty} />
+    </section>
+
     <div class="bar">
       <button type="submit" disabled={!dirty || saving || invalid.size > 0}>Save profile</button>
-      {#if invalid.size > 0}<span class="error">Fix the highlighted dates first.</span>{/if}
+      {#if invalid.size > 0}<span class="error">Fix the highlighted fields first.</span>{/if}
       {#if saved}<span class="muted">Saved.</span>{/if}
       {#if saveError}<span class="error" role="alert">{saveError}</span>{/if}
     </div>
@@ -132,9 +135,6 @@
 <style>
   form {
     max-width: 56rem;
-  }
-  .grow {
-    flex: 1;
   }
   .bank {
     max-width: 56rem;

@@ -322,13 +322,17 @@ func (s *Service) Parse(ctx context.Context, id int64) (profile.Profile, error) 
 		System:      systemPrompt,
 		Parts:       parts,
 		Temperature: &zero,
-		Schema:      []byte(outputSchema),
+		Schema:      Schema(),
 	})
 	if err != nil {
 		// Blame the file only for what LeGaJ checked itself (R63).
 		if info.MIMEType == mimePDF && apperr.CodeOf(err) == apperr.CodeAIRequestRejected && pdfEncrypted(data) {
 			return profile.Profile{}, apperr.Wrap(err, apperr.CodeInvalid, "Gemini couldn't open this PDF, probably because it's password-protected. Save a copy without a password, or use the Word version.")
 		}
+		return profile.Profile{}, err
+	}
+	// The sent schema has no size limits (D57); the reply meets them here.
+	if err := ai.ValidateJSON([]byte(outputSchema), resp.Text); err != nil {
 		return profile.Profile{}, err
 	}
 	draft, err := toProfile(resp.Text)

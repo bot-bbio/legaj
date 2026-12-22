@@ -8,12 +8,16 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/bot-bbio/legaj/internal/ai"
 	"github.com/bot-bbio/legaj/internal/profile"
 )
 
-// outputSchema is what Gemini must return (R8, A15). It uses only keywords
-// Gemini's structured output accepts; maxLength is stripped server-side but
-// enforced by ai.ValidateJSON. Date formats and ranges are checked in Go.
+// outputSchema is what LeGaJ accepts from a resume read (R8, A15), limits
+// included. It isn't sent as it is: with its nested count and length limits
+// Gemini refuses every request ("too many states for serving", D57,
+// confirmed by the live run of 2026-12-21). Gemini gets sentSchema, and
+// Parse checks the reply against this one with ai.ValidateJSON. Date
+// formats and ranges are checked in Go.
 const outputSchema = `{
   "type": "object",
   "properties": {
@@ -86,10 +90,19 @@ const outputSchema = `{
   "additionalProperties": false
 }`
 
+// sentSchema is outputSchema without its size limits, built once.
+var sentSchema = func() []byte {
+	b, err := ai.StripLimits([]byte(outputSchema))
+	if err != nil {
+		panic("resume: outputSchema: " + err.Error()) // a constant: caught by any test
+	}
+	return b
+}()
+
 // Schema returns the response schema sent with every resume read. The live
 // suite sends it on its own to tell a rejected schema from a rejected file
 // (D57).
-func Schema() []byte { return []byte(outputSchema) }
+func Schema() []byte { return bytes.Clone(sentSchema) }
 
 // The model's answer, as the schema describes it.
 type (

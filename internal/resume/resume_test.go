@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bot-bbio/legaj/internal/ai"
 	"github.com/bot-bbio/legaj/internal/ai/aitest"
 	"github.com/bot-bbio/legaj/internal/apperr"
 	"github.com/bot-bbio/legaj/internal/events"
@@ -490,5 +491,107 @@ func TestR8_ParseUnknownFileNotFound(t *testing.T) {
 	}
 	if len(f.ai.Requests()) != 0 {
 		t.Fatal("AI called for a missing file")
+	}
+}
+
+// sizeKeys lists every size keyword anywhere in a JSON document, by path.
+func sizeKeys(t *testing.T, schema []byte) []string {
+	t.Helper()
+	var doc any
+	if err := json.Unmarshal(schema, &doc); err != nil {
+		t.Fatal(err)
+	}
+	var found []string
+	var walk func(path string, v any)
+	walk = func(path string, v any) {
+		switch x := v.(type) {
+		case map[string]any:
+			for k, child := range x {
+				switch k {
+				case "minItems", "maxItems", "minLength", "maxLength":
+					found = append(found, path+"/"+k)
+				}
+				walk(path+"/"+k, child)
+			}
+		case []any:
+			for i, child := range x {
+				walk(fmt.Sprintf("%s/%d", path, i), child)
+			}
+		}
+	}
+	walk("", doc)
+	return found
+}
+
+// TestR62_SentResumeSchemaHasNoSizeLimits: the schema sent with a resume
+// read has no length or count limit at any depth. With them Gemini refuses
+// every resume read: "too many states for serving" (D57, confirmed by the
+// live run of 2026-12-21).
+func TestR62_SentResumeSchemaHasNoSizeLimits(t *testing.T) {
+	if found := sizeKeys(t, resume.Schema()); len(found) > 0 {
+		t.Fatalf("the sent schema still has limits: %v", found)
+	}
+	f := newFixture(t)
+	info, err := f.svc.Store(ctx, "cv.pdf", samplePDF)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.ai.Push(encode(t, goodModelJSON()))
+	if _, err := f.svc.Parse(ctx, info.ID); err != nil {
+		t.Fatal(err)
+	}
+	if sent := f.ai.Requests()[0].Schema; !bytes.Equal(sent, resume.Schema()) {
+		t.Fatalf("Parse sent a different schema: %s", sent)
+	}
+}
+
+// TestR62_LimitsAreStillCheckedInGo: what the slim schema lets through,
+// LeGaJ still refuses. The adapter's own check, which uses the sent
+// schema, passes each reply below; Parse rejects it.
+func TestR62_LimitsAreStillCheckedInGo(t *testing.T) {
+	experience := func() map[string]any { return goodModelJSON()["experiences"].([]any)[0].(map[string]any) }
+	cases := map[string]func(m map[string]any){
+		// The profile allows 50 by hand; an import stops at 20 (R8).
+		"21 experiences": func(m map[string]any) {
+			var xs []any
+			for range 21 {
+				xs = append(xs, experience())
+			}
+			m["experiences"] = xs
+		},
+		"a bullet over 1000 characters": func(m map[string]any) {
+			e := experience()
+			e["bullets"] = []any{strings.Repeat("x", 1001)}
+			m["experiences"] = []any{e}
+		},
+		"31 bullets": func(m map[string]any) {
+			e := experience()
+			var bs []any
+			for range 31 {
+				bs = append(bs, "Shipped it.")
+			}
+			e["bullets"] = bs
+			m["experiences"] = []any{e}
+		},
+		"a summary over 4000 characters": func(m map[string]any) { m["summary"] = strings.Repeat("x", 4001) },
+	}
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			m := goodModelJSON()
+			mutate(m)
+			reply := encode(t, m)
+			if err := ai.ValidateJSON(resume.Schema(), reply); err != nil {
+				t.Fatalf("the sent schema refuses this reply (%v): the test would pass for the wrong reason", err)
+			}
+			f := newFixture(t)
+			info, err := f.svc.Store(ctx, "cv.pdf", samplePDF)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.ai.Push(reply)
+			if _, err := f.svc.Parse(ctx, info.ID); apperr.CodeOf(err) != apperr.CodeAIInvalidOutput {
+				t.Fatalf("err = %v, want invalid output", err)
+			}
+		})
 	}
 }

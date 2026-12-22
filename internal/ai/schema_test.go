@@ -59,3 +59,47 @@ func TestR5_BrokenSchemaIsAnError(t *testing.T) {
 		t.Fatal("a broken schema must not validate anything")
 	}
 }
+
+// TestR62_StripLimitsRemovesOnlySizeKeywords: the four size keywords go at
+// every depth; property names, data and every other keyword stay, in their
+// order (Gemini answers in the schema's key order).
+func TestR62_StripLimitsRemovesOnlySizeKeywords(t *testing.T) {
+	in := `{
+	  "type": "object",
+	  "properties": {
+	    "maxLength": {"type": "string", "maxLength": 5},
+	    "list": {
+	      "type": "array", "minItems": 1, "maxItems": 3,
+	      "items": {
+	        "type": "object",
+	        "properties": {"s": {"type": "string", "minLength": 1, "description": "kept"}},
+	        "required": ["s"], "additionalProperties": false
+	      }
+	    },
+	    "kind": {"enum": [{"maxLength": 1}], "default": {"minItems": 2}}
+	  },
+	  "required": ["maxLength", "list", "kind"],
+	  "anyOf": [{"maxItems": 2, "type": "object"}]
+	}`
+	want := `{"type":"object","properties":{` +
+		`"maxLength":{"type":"string"},` +
+		`"list":{"type":"array","items":{"type":"object","properties":{"s":{"type":"string","description":"kept"}},"required":["s"],"additionalProperties":false}},` +
+		`"kind":{"enum":[{"maxLength":1}],"default":{"minItems":2}}},` +
+		`"required":["maxLength","list","kind"],` +
+		`"anyOf":[{"type":"object"}]}`
+	got, err := ai.StripLimits([]byte(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+}
+
+func TestR62_StripLimitsRejectsBrokenSchemas(t *testing.T) {
+	for _, in := range []string{``, `{`, `{"type": "object"} {}`, `{"a": [1, }`} {
+		if _, err := ai.StripLimits([]byte(in)); err == nil {
+			t.Errorf("StripLimits(%q) = nil error", in)
+		}
+	}
+}

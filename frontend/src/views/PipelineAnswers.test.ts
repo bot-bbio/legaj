@@ -48,6 +48,7 @@ const api = {
 vi.mock('../lib/api', () => ({ api }));
 
 const { default: Pipeline } = await import('./Pipeline.svelte');
+const { closeJob } = await import('../lib/stores/route');
 
 async function openAnswers(user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> {
   render(Pipeline);
@@ -58,6 +59,7 @@ async function openAnswers(user: ReturnType<typeof userEvent.setup>): Promise<HT
 describe('R25 answers inside Pipeline', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    closeJob();
     api.listApplications.mockResolvedValue([row(7, 'Acme')]);
     api.listAnswers.mockResolvedValue([draft]);
     api.answerBank.mockResolvedValue([]);
@@ -83,7 +85,9 @@ describe('R25 answers inside Pipeline', () => {
     await user.click(await within(panel).findByRole('button', { name: /approve option 2/i }));
     expect(api.approveAnswer).toHaveBeenCalledWith(11, 'Option two about Acme.');
 
-    await user.click(screen.getByRole('tab', { name: /answer bank/i }));
+    // The answers are on the job page; the bank is beside the table (item 31 moves it to Profile).
+    await user.click(screen.getByRole('button', { name: '← Back to Pipeline' }));
+    await user.click(await screen.findByRole('tab', { name: /answer bank/i }));
     const bank = await screen.findByRole('tabpanel', { name: /answer bank/i });
     expect(await within(bank).findByText('Option two about Acme.')).toBeInTheDocument();
     expect(within(bank).getByText('Why do you want to work at Acme?')).toBeInTheDocument();
@@ -139,6 +143,7 @@ describe('R25 answers inside Pipeline', () => {
 describe('R25 regenerated answers', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    closeJob();
     api.listApplications.mockResolvedValue([row(7, 'Acme')]);
     api.answerBank.mockResolvedValue([]);
     api.suggestAnswers.mockResolvedValue([]);

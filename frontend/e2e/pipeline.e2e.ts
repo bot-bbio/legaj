@@ -11,7 +11,7 @@
  * assertions into `toEqual([])` and widen the matrix to every viewport and
  * scheme.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { expectAllHandled, installFakeBackend } from './fake-backend';
 import { baseData } from './fixtures';
@@ -129,6 +129,51 @@ for (const width of [1280, 1000]) {
     });
   });
 }
+
+test.describe('R47 and R50 the job page', () => {
+  test.use({ viewport: VIEWPORTS[0] });
+
+  // The second body row (fixture i = 1) has every field, notes included.
+  const secondRow = (page: Page): Locator => page.getByRole('table', { name: 'Applications' }).getByRole('row').nth(2);
+
+  for (const field of ['Company', 'Role', 'Location', 'Notes'] as const) {
+    test(`R47: a real click on ${field} opens Details with ${field} focused`, async ({ page }) => {
+      await openPipeline(page);
+      await secondRow(page).locator(`[data-field="${field.toLowerCase()}"]`).click();
+      await expect(page.getByRole('tab', { name: 'Details', selected: true })).toBeVisible();
+      await expect(page.getByLabel(field, { exact: true })).toBeFocused();
+      await expectAllHandled(page);
+    });
+  }
+
+  test('R47: a real click on the checkbox or the stage control stays on the table', async ({ page }) => {
+    await openPipeline(page);
+    await secondRow(page).getByRole('checkbox').click();
+    await secondRow(page).getByRole('combobox').selectOption('offer');
+    await expect(page.getByRole('table', { name: 'Applications' })).toBeVisible();
+    await expect(page.getByRole('tablist', { name: 'Job sections' })).toHaveCount(0);
+    await expectAllHandled(page);
+  });
+
+  test('R50: every section fits 1280×720, with no side column, and Back returns to the table', async ({ page }) => {
+    await openPipeline(page);
+    // The first row has a draft waiting, so Letter shows the editor.
+    await page.getByRole('table', { name: 'Applications' }).getByRole('row').nth(1).locator('[data-field="role"]').click();
+    for (const name of ['Details', 'Letter', 'Answers', 'Interviews', 'Files']) {
+      await page.getByRole('tab', { name }).click();
+      await expect(page.getByRole('tabpanel', { name })).toBeVisible();
+      expect(await horizontalOverflow(page), name).toEqual([]);
+      expect(await sideColumns(page), name).toEqual([]);
+      await snapshot(page, `job-${name.toLowerCase()}`, 'light');
+    }
+    await expect(page.getByRole('button', { name: 'Approve letter' })).toHaveCount(0);
+    await page.getByRole('tab', { name: 'Letter' }).click();
+    await expect(page.getByRole('button', { name: 'Approve letter' })).toBeVisible();
+    await page.getByRole('button', { name: '← Back to Pipeline' }).click();
+    await expect(page.getByRole('table', { name: 'Applications' })).toBeVisible();
+    await expectAllHandled(page);
+  });
+});
 
 test.describe('R76 the stage control', () => {
   test.use({ viewport: VIEWPORTS[2] });

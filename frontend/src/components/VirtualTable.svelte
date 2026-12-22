@@ -17,6 +17,11 @@
     /** When set, the table scrolls once so this row is in view, then calls onscrolled. */
     scrollToId?: number | null;
     onscrolled?: () => void;
+    /** A click, or Enter, on a row (R47): the handler decides what its target means. */
+    onrowclick?: (row: T, target: EventTarget | null) => void;
+    /** Where the table opens scrolled to; with onscrolltop, a view that comes back returns there (R50). */
+    initialScrollTop?: number;
+    onscrolltop?: (top: number) => void;
   }
 
   let {
@@ -29,6 +34,9 @@
     overscan = 8,
     scrollToId = null,
     onscrolled,
+    onrowclick,
+    initialScrollTop = 0,
+    onscrolltop,
   }: Props = $props();
 
   let scrollTop = $state(0);
@@ -50,6 +58,19 @@
       onscrolled?.();
     });
   });
+  // Once, when the viewport first exists: a view coming back opens where it was.
+  let restored = false;
+  $effect(() => {
+    const el = viewport;
+    if (!el || restored) return;
+    restored = true;
+    const top = untrack(() => initialScrollTop);
+    if (top > 0) {
+      el.scrollTop = top;
+      scrollTop = el.scrollTop;
+    }
+  });
+
   const start = $derived(Math.max(0, Math.floor(scrollTop / rowHeight) - overscan));
   const end = $derived(Math.min(rows.length, Math.ceil((scrollTop + height) / rowHeight) + overscan));
   const visible = $derived(rows.slice(start, end));
@@ -66,7 +87,10 @@
     class="viewport"
     data-testid="virtual-viewport"
     style:height="{height}px"
-    onscroll={(e) => (scrollTop = e.currentTarget.scrollTop)}
+    onscroll={(e) => {
+      scrollTop = e.currentTarget.scrollTop;
+      onscrolltop?.(scrollTop);
+    }}
   >
     <div role="rowgroup" class="spacer" style:height="{rows.length * rowHeight}px">
       {#each visible as item, i (item.id)}
@@ -74,8 +98,14 @@
           role="row"
           aria-rowindex={start + i + 2}
           class="grid-row body-row"
+          class:clickable={onrowclick !== undefined}
+          tabindex={onrowclick ? 0 : undefined}
           style:top="{(start + i) * rowHeight}px"
           style:height="{rowHeight}px"
+          onclick={(e) => onrowclick?.(item, e.target)}
+          onkeydown={(e) => {
+            if (e.key === 'Enter') onrowclick?.(item, e.target);
+          }}
         >
           {@render row(item)}
         </div>
@@ -116,5 +146,12 @@
   }
   .body-row:hover {
     background: var(--hover);
+  }
+  .clickable {
+    cursor: pointer;
+  }
+  .clickable:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
   }
 </style>

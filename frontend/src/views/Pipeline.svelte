@@ -1,6 +1,5 @@
 <script lang="ts">
   import AnswerBank from '../components/AnswerBank.svelte';
-  import AnswersPanel from '../components/AnswersPanel.svelte';
   import BulkBar from '../components/BulkBar.svelte';
   import PasteJob from '../components/PasteJob.svelte';
   import ReviewPanel from '../components/ReviewPanel.svelte';
@@ -25,7 +24,8 @@
   import { applicationsStore } from '../lib/stores/applications';
   import { dueStore } from '../lib/stores/due';
   import { takePipelineIntent } from '../lib/stores/pipelineIntent';
-  import { navigate } from '../lib/stores/route';
+  import { closeJob, isDetailsField, jobRoute, openJob } from '../lib/stores/route';
+  import JobPage from './Job/JobPage.svelte';
 
   // Home's stage bars and its Review button open Pipeline this way (R45).
   const intent = takePipelineIntent();
@@ -51,11 +51,9 @@
   // Pipeline's sub-views (R43): the table or the answer bank, never a nav section.
   let tab = $state<'applications' | 'bank'>('applications');
 
-  // One side panel at a time, beside the table: the Review queue or a row's answers.
-  type Side = { kind: 'review' } | { kind: 'answers'; id: number };
-  let side = $state<Side | null>(intent?.review ? { kind: 'review' } : null);
-  const reviewing = $derived(side?.kind === 'review');
-  const answersId = $derived(side?.kind === 'answers' ? side.id : null);
+  // The Review queue beside the table, until the job page's Letter takes it
+  // over (item 30). A row's answers open on its job page.
+  let reviewing = $state(intent?.review ?? false);
 
   /**
    * Queue letter generation and open the Review panel beside the table,
@@ -72,7 +70,23 @@
         const reasons = [...new Set(r.skipped.map((s) => s.reason))].join(' ');
         generateNote = `${r.skipped.length} skipped: ${reasons}`;
       }
-      if (r.queued.length > 0) side = { kind: 'review' };
+      if (r.queued.length > 0) reviewing = true;
+    } catch (err) {
+      openError = errorMessage(err);
+    }
+  }
+
+  /** A row's Generate letter: queue it, then open its job page on the letter (R52). */
+  async function generateOne(id: number): Promise<void> {
+    openError = '';
+    try {
+      const r = await api.generateLetters([id]);
+      const skip = r.skipped[0];
+      if (skip) {
+        openError = skip.reason;
+        return;
+      }
+      openJob(id, 'letter');
     } catch (err) {
       openError = errorMessage(err);
     }
@@ -97,8 +111,6 @@
   }
 
   const rows = $derived($applicationsStore.status === 'ready' ? $applicationsStore.data : []);
-  // A deleted row's answers panel closes by itself.
-  const answersRow = $derived(answersId === null ? undefined : rows.find((r) => r.id === answersId));
   const visible = $derived(filterRows(rows, filter));
   const counts = $derived(
     rows.reduce<Record<string, number>>((acc, r) => ((acc[r.stage] = (acc[r.stage] ?? 0) + 1), acc), {}),
@@ -120,26 +132,26 @@
     primaryAction(r, { followUpDue: followUpDue.has(r.id) });
 
   /**
-   * A row's one primary action (R48). Until the job page (item 28), Follow
-   * up and Prepare open Interviews, where follow-ups and rounds live.
+   * A row's one primary action (R48). All but Open posting open the job
+   * page, on the section the label names (R47).
    */
   function runPrimary(kind: PrimaryKind, r: ApplicationRow): void {
     switch (kind) {
       case 'review':
-        side = { kind: 'review' };
+        openJob(r.id, 'letter');
         return;
       case 'generate':
-        void generate([r.id]);
+        void generateOne(r.id);
         return;
       case 'answers':
-        side = { kind: 'answers', id: r.id };
+        openJob(r.id, 'answers');
         return;
       case 'posting':
         void open(() => api.openPosting(r.id));
         return;
       case 'followup':
       case 'prepare':
-        navigate('interviews');
+        openJob(r.id, 'interviews');
         return;
     }
   }
@@ -165,7 +177,7 @@
       case 'resume':
         return { label, run: () => void open(() => api.openResume(r.id)) };
       case 'answers':
-        return { label, run: () => (side = { kind: 'answers', id: r.id }) };
+        return { label, run: () => openJob(r.id, 'answers') };
       case 'delete':
         return { label, run: () => void remove(r.id) };
     }
@@ -190,11 +202,33 @@
     selected = allShownSelected ? new Set() : new Set(visible.map((r) => r.id));
   }
 
+  // A click on a row opens its job page; on Company, Role, Location or
+  // Notes it lands in that Details field (R47, D63). The checkbox, the
+  // stage control and the actions never navigate.
+  function rowClick(r: ApplicationRow, target: EventTarget | null): void {
+    if (!(target instanceof Element)) return;
+    if (target.closest('button, input, select, textarea, a, label, [role="group"], [data-nonav]')) return;
+    const field = target.closest('[data-field]')?.getAttribute('data-field');
+    openJob(r.id, 'details', isDetailsField(field) ? field : undefined);
+  }
+
+  // Where the table was scrolled, so Back from a job page returns there (R50).
+  let tableScroll = $state(0);
+
   const added = (iso: string): string => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
   const rowLabel = (r: ApplicationRow): string => `Select ${r.company || 'row'}, ${r.role || 'no role'}`;
   const rowName = (r: ApplicationRow): string => r.company || r.role || 'row';
 </script>
 
+{#if $jobRoute}
+  {@const job = $jobRoute}
+  <JobPage
+    route={job}
+    row={rows.find((r) => r.id === job.id)}
+    loading={$applicationsStore.status === 'loading'}
+    onback={closeJob}
+  />
+{:else}
 <div class="title">
   <h1>Pipeline</h1>
   <div class="title-actions">
@@ -202,7 +236,7 @@
       type="button"
       class="secondary"
       aria-pressed={reviewing}
-      onclick={() => (side = reviewing ? null : { kind: 'review' })}
+      onclick={() => (reviewing = !reviewing)}
     >
       Review
     </button>
@@ -243,7 +277,7 @@
 {:else}
 <div
   class="layout"
-  class:with-panel={reviewing || answersRow !== undefined}
+  class:with-panel={reviewing}
   role="tabpanel"
   id="pipeline-panel-applications"
   aria-labelledby="pipeline-tab-applications"
@@ -281,7 +315,15 @@
     <p class="muted">No applications yet. Clip a job from your browser, or use Paste job.</p>
   {:else}
     <div class="apps">
-    <VirtualTable rows={visible} label="Applications" scrollToId={focusId} onscrolled={() => (focusId = null)}>
+    <VirtualTable
+      rows={visible}
+      label="Applications"
+      scrollToId={focusId}
+      onscrolled={() => (focusId = null)}
+      onrowclick={rowClick}
+      initialScrollTop={tableScroll}
+      onscrolltop={(t) => (tableScroll = t)}
+    >
       {#snippet header()}
         <span role="columnheader">
           <input
@@ -302,7 +344,7 @@
       {/snippet}
       {#snippet row(r: ApplicationRow)}
         {@const primary = primaryFor(r)}
-        <span role="cell">
+        <span role="cell" data-nonav>
           <input
             type="checkbox"
             aria-label={rowLabel(r)}
@@ -311,14 +353,14 @@
             onchange={() => (selected = toggle(selected, r.id))}
           />
         </span>
-        <span role="cell" class="clip">
+        <span role="cell" class="clip" data-field="company">
           {#if r.company}{r.company}{:else}<span class="badge">Needs company</span>{/if}
         </span>
-        <span role="cell" class="clip">{r.role}</span>
-        <span role="cell" class="clip muted col-location">{r.location}</span>
-        <span role="cell"><StageControl row={r} onerror={(m) => (openError = m)} /></span>
+        <span role="cell" class="clip" data-field="role">{r.role}</span>
+        <span role="cell" class="clip muted col-location" data-field="location">{r.location}</span>
+        <span role="cell" data-nonav><StageControl row={r} onerror={(m) => (openError = m)} /></span>
         <span role="cell" class="muted">{added(r.createdAt)}</span>
-        <span role="cell" class="clip muted col-notes" title={r.notes || undefined}>{r.notes}</span>
+        <span role="cell" class="clip muted col-notes" data-field="notes" title={r.notes || undefined}>{r.notes}</span>
         <span role="cell" class="actions">
           {#if primary}
             <button
@@ -337,13 +379,11 @@
 {/if}
   </div>
   {#if reviewing}
-    <ReviewPanel onclose={() => (side = null)} />
-  {:else if answersRow}
-    {#key answersRow.id}
-      <AnswersPanel row={answersRow} onclose={() => (side = null)} />
-    {/key}
+    <ReviewPanel onclose={() => (reviewing = false)} />
   {/if}
 </div>
+{/if}
+
 {/if}
 
 {#if deletes.length > 0}

@@ -4,7 +4,8 @@
  * The Wails bindings call `window.go.main.<API>.<Method>()` and
  * `window.runtime.*`, so the suite serves the real production build and
  * defines those objects before the app loads. Reads return the typed data
- * below. A call the fake doesn't handle is rejected and recorded in
+ * below; the one write the suite makes, a stage change, succeeds and
+ * changes nothing. A call the fake doesn't handle is rejected and recorded in
  * `window.__legajUnhandled`, which `expectAllHandled` turns into a failure
  * naming the method, instead of a mysterious blank screen.
  */
@@ -50,7 +51,7 @@ export interface FakeData {
 export async function installFakeBackend(page: Page, data: FakeData): Promise<void> {
   // This function is serialized into the page: it may use only its argument.
   await page.addInitScript((d: FakeData) => {
-    type Handler = () => unknown;
+    type Handler = (...args: unknown[]) => unknown;
     const reads: Record<string, Record<string, Handler>> = {
       App: {
         Startup: () => d.startup,
@@ -61,9 +62,30 @@ export async function installFakeBackend(page: Page, data: FakeData): Promise<vo
       SettingsAPI: { GetSettings: () => d.settings, ModelNotice: () => d.modelNotice },
       ProfileAPI: { GetProfile: () => d.profile, CurrentResume: () => d.resume },
       OnboardingAPI: { OnboardingState: () => d.onboarding },
-      PipelineAPI: { ListApplications: () => d.applications, PipelineStats: () => d.stats },
-      LettersAPI: { ReviewQueue: () => d.reviewQueue },
-      AnswersAPI: { Bank: () => d.bank },
+      PipelineAPI: {
+        ListApplications: () => d.applications,
+        PipelineStats: () => d.stats,
+        GetApplication: (id) => {
+          const row = d.applications.find((a) => a.id === id);
+          return row ? { row, description: 'Own the reporting for the supply chain team.', notes: row.notes } : null;
+        },
+        SetStage: () => ({ changed: [], skipped: [] }),
+      },
+      LettersAPI: {
+        ReviewQueue: () => d.reviewQueue,
+        GetDraft: () => ({
+          rev: 1,
+          salutation: 'Dear Hiring Team,',
+          opening: 'I am applying for the analyst role.',
+          whyOptions: ['Why one.', 'Why two.', 'Why three.'],
+          chosenWhy: 0,
+          body: ['A paragraph about the work.'],
+          closing: 'I would welcome a conversation.',
+          signOff: 'Sincerely,',
+          tooLong: false,
+        }),
+      },
+      AnswersAPI: { Bank: () => d.bank, List: () => [] },
       FollowupsAPI: { Due: () => d.due },
       InterviewsAPI: { Lists: () => d.rounds },
     };
@@ -74,13 +96,13 @@ export async function installFakeBackend(page: Page, data: FakeData): Promise<vo
         {
           get: (_target, method) => {
             if (typeof method !== 'string') return undefined;
-            return () => {
+            return (...args: unknown[]) => {
               const handler = reads[api]?.[method];
               if (!handler) {
                 unhandled.push(`${api}.${method}`);
                 return Promise.reject(new Error(`fake backend: ${api}.${method} is not handled`));
               }
-              return Promise.resolve(structuredClone(handler()));
+              return Promise.resolve(structuredClone(handler(...args)));
             };
           },
         },

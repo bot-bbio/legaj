@@ -7,9 +7,11 @@ import type {
   Answer,
   ApplicationRow,
   DeleteResult,
+  Draft,
   DueView,
   GenerateResult,
   ReviewItem,
+  RoundLists,
   StageResult,
   Suggestion,
 } from '../lib/api';
@@ -75,6 +77,8 @@ const api = {
   reviewQueue: vi.fn<() => Promise<ReviewItem[]>>(),
   listAnswers: vi.fn<(appId: number) => Promise<Answer[]>>(),
   answerBank: vi.fn<() => Promise<Answer[]>>(),
+  getDraft: vi.fn<(id: number) => Promise<Draft>>(() => new Promise(() => {})),
+  interviewLists: vi.fn<() => Promise<RoundLists>>(() => Promise.resolve({ upcoming: [], past: [] })),
   suggestAnswers: vi.fn<(q: string) => Promise<Suggestion[]>>(),
   openPosting: vi.fn<(id: number) => Promise<void>>(() => Promise.resolve()),
   openLetter: vi.fn<(id: number) => Promise<void>>(() => Promise.resolve()),
@@ -85,7 +89,7 @@ const api = {
 vi.mock('../lib/api', () => ({ api }));
 
 const { default: Pipeline } = await import('./Pipeline.svelte');
-const { navigate, route } = await import('../lib/stores/route');
+const { closeJob, jobRoute, navigate, route } = await import('../lib/stores/route');
 
 async function rowOf(company: string): Promise<HTMLElement> {
   const box = await screen.findByRole('checkbox', { name: new RegExp(`^select ${company},`, 'i') });
@@ -117,6 +121,7 @@ describe('R48 the Actions column', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     listeners.clear();
+    closeJob();
     navigate('pipeline');
     api.listApplications.mockResolvedValue(rows);
     api.followupsDue.mockResolvedValue([due('applied_nudge', 5, 'Wayne'), due('thank_you', 8, 'Wonka')]);
@@ -151,19 +156,37 @@ describe('R48 the Actions column', () => {
     expect(screen.queryByRole('button', { name: 'Generate letter for Globex' })).not.toBeInTheDocument();
   });
 
-  it('Review opens the Review panel; Generate letter queues that row', async () => {
+  it('Review opens the job page on its letter', async () => {
     const user = userEvent.setup();
     render(Pipeline);
     await user.click(await screen.findByRole('button', { name: 'Review for Acme' }));
-    expect(await screen.findByRole('complementary', { name: 'Review' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Generate letter for Globex' }));
-    expect(api.generateLetters).toHaveBeenCalledWith([2]);
+    expect(get(jobRoute)).toEqual({ id: 1, section: 'letter' });
+    expect(await screen.findByRole('tabpanel', { name: 'Letter' })).toBeInTheDocument();
   });
 
-  it('Write answers opens that row’s answers', async () => {
+  it('Generate letter queues that row and opens its letter', async () => {
+    const user = userEvent.setup();
+    render(Pipeline);
+    await user.click(await screen.findByRole('button', { name: 'Generate letter for Globex' }));
+    expect(api.generateLetters).toHaveBeenCalledWith([2]);
+    expect(await screen.findByRole('tabpanel', { name: 'Letter' })).toBeInTheDocument();
+    expect(get(jobRoute)).toEqual({ id: 2, section: 'letter' });
+  });
+
+  it('a refused Generate letter says why and stays on the table', async () => {
+    api.generateLetters.mockResolvedValue({ queued: [], skipped: [{ appId: 2, reason: 'Upload your resume first.' }] });
+    const user = userEvent.setup();
+    render(Pipeline);
+    await user.click(await screen.findByRole('button', { name: 'Generate letter for Globex' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Upload your resume first.');
+    expect(get(jobRoute)).toBeNull();
+  });
+
+  it('Write answers opens the job page on its answers', async () => {
     const user = userEvent.setup();
     render(Pipeline);
     await user.click(await screen.findByRole('button', { name: 'Write answers for Initech' }));
+    expect(get(jobRoute)).toEqual({ id: 3, section: 'answers' });
     expect(await screen.findByRole('complementary', { name: /answers for initech/i })).toBeInTheDocument();
   });
 
@@ -174,17 +197,17 @@ describe('R48 the Actions column', () => {
     expect(api.openPosting).toHaveBeenCalledWith(4);
   });
 
-  it('Follow up and Prepare open Interviews until the job page arrives', async () => {
+  it('Follow up and Prepare open the job page on its interviews', async () => {
     const user = userEvent.setup();
-    const first = render(Pipeline);
-    await user.click(await screen.findByRole('button', { name: 'Follow up for Wayne' }));
-    expect(get(route)).toBe('interviews');
-    first.unmount();
-
-    navigate('pipeline');
     render(Pipeline);
+    await user.click(await screen.findByRole('button', { name: 'Follow up for Wayne' }));
+    expect(get(jobRoute)).toEqual({ id: 5, section: 'interviews' });
+    expect(await screen.findByRole('tabpanel', { name: 'Interviews' })).toBeInTheDocument();
+    expect(get(route)).toBe('pipeline');
+
+    await user.click(screen.getByRole('button', { name: '← Back to Pipeline' }));
     await user.click(await screen.findByRole('button', { name: 'Prepare for Stark' }));
-    expect(get(route)).toBe('interviews');
+    expect(get(jobRoute)).toEqual({ id: 6, section: 'interviews' });
   });
 
   it('⋯ lists only what applies, never the primary action twice', async () => {
@@ -210,6 +233,7 @@ describe('R48 the Actions column', () => {
     await pick('Wayne', 'Open resume sent');
     expect(api.openResume).toHaveBeenCalledWith(5);
     await pick('Globex', 'Answers');
+    expect(get(jobRoute)).toEqual({ id: 2, section: 'answers' });
     expect(await screen.findByRole('complementary', { name: /answers for globex/i })).toBeInTheDocument();
   });
 
@@ -240,6 +264,7 @@ describe('R49 the stage control in each row', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     listeners.clear();
+    closeJob();
     api.listApplications.mockResolvedValue(rows);
     api.followupsDue.mockResolvedValue([]);
   });

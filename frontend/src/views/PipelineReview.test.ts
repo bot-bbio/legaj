@@ -7,6 +7,7 @@ import type {
   ApplicationRow,
   ApproveAllResult,
   DocumentVersion,
+  Draft,
   GenerateResult,
   Materials,
   ReviewItem,
@@ -59,16 +60,31 @@ const api = {
   setMaterials: vi.fn<(id: number, m: Materials) => Promise<ApplicationRow>>(),
   openLetter: vi.fn<(id: number) => Promise<void>>(() => Promise.resolve()),
   showLetterFolder: vi.fn<(id: number) => Promise<void>>(() => Promise.resolve()),
+  getDraft: vi.fn<(id: number) => Promise<Draft>>(),
+  saveDraft: vi.fn<(id: number, d: Draft) => Promise<Draft>>((_id, d) => Promise.resolve(d)),
+};
+
+const draft: Draft = {
+  rev: 1,
+  salutation: 'Dear Hiring Team,',
+  opening: 'I am applying to Acme.',
+  whyOptions: ['Why A about Acme.', 'Why B about Acme.', 'Why C about Acme.'],
+  chosenWhy: 0,
+  body: ['At Babbage & Co I wrote the first algorithm.'],
+  closing: 'I would welcome a conversation.',
+  signOff: 'Sincerely,',
+  tooLong: false,
 };
 vi.mock('../lib/api', () => ({ api }));
 
 const { default: Pipeline } = await import('./Pipeline.svelte');
 const { openPipeline } = await import('../lib/stores/pipelineIntent');
-const { route } = await import('../lib/stores/route');
+const { navigate, route } = await import('../lib/stores/route');
 
 describe('R23/R43 generate and review inside Pipeline', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    navigate('pipeline');
     listeners.clear();
     api.listApplications.mockResolvedValue([row(7, 'Acme', 'lead'), row(8, 'Globex', 'lead', 'answers')]);
     api.reviewQueue.mockResolvedValue([]);
@@ -86,32 +102,31 @@ describe('R23/R43 generate and review inside Pipeline', () => {
     expect(api.generateLetters).toHaveBeenCalledWith([7]);
   });
 
-  it('R43 lead to approved PDF in ≤2 clicks without leaving Pipeline', async () => {
+  it('R43/R52 lead to approved PDF in ≤2 clicks, on the job page, without leaving Pipeline', async () => {
     const user = userEvent.setup();
     let clicks = 0;
     const click = async (el: Element): Promise<void> => {
       clicks++;
       await user.click(el);
     };
-    const section = get(route);
+    api.getDraft.mockResolvedValue(draft);
     render(Pipeline);
 
     api.reviewQueue.mockResolvedValue([item(7, 'Acme', 'running')]);
     await click(await screen.findByRole('button', { name: /generate letter for acme/i }));
-    const panel = await screen.findByRole('complementary', { name: /review/i });
-    expect(await within(panel).findByText(/drafting/i)).toBeInTheDocument();
+    const letter = await screen.findByRole('tabpanel', { name: 'Letter' });
+    expect(await within(letter).findByText(/drafting/i)).toBeInTheDocument();
 
     // The background job finishes: Go reports a job change.
     api.reviewQueue.mockResolvedValue([item(7, 'Acme', 'draft')]);
     emit({ entity: 'job', ids: [7] });
-    const entry = await within(panel).findByRole('listitem', { name: /acme/i });
-    await click(await within(entry).findByRole('button', { name: /^approve$/i }));
+    await click(await within(letter).findByRole('button', { name: /^approve letter$/i }));
 
     expect(api.approveLetter).toHaveBeenCalledWith(7);
-    expect(await within(panel).findByText(/acme.*saved as version 1/i)).toBeInTheDocument();
+    expect(await within(letter).findByText(/saved as version 1/i)).toBeInTheDocument();
     expect(clicks).toBeLessThanOrEqual(2);
-    expect(get(route)).toBe(section);
-    expect(screen.getByRole('heading', { name: 'Pipeline' })).toBeInTheDocument();
+    expect(get(route)).toBe('pipeline');
+    expect(screen.getByRole('heading', { level: 1, name: 'Acme · Role 7' })).toBeInTheDocument();
   });
 
   it('Approve all approves every draft and keeps failures with their reasons', async () => {
@@ -185,6 +200,7 @@ describe('R23/R43 generate and review inside Pipeline', () => {
 describe('R22 open after approval', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    navigate('pipeline');
     listeners.clear();
     api.listApplications.mockResolvedValue([row(8, 'Globex', 'lead')]);
     api.reviewQueue.mockResolvedValue([item(8, 'Globex', 'draft')]);
@@ -209,6 +225,7 @@ describe('R22 open after approval', () => {
 describe('R45 Review from Home', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    navigate('pipeline');
     api.listApplications.mockResolvedValue([row(8, 'Globex', 'lead')]);
     api.reviewQueue.mockResolvedValue([item(8, 'Globex', 'draft')]);
   });

@@ -40,6 +40,24 @@ func DefaultDir() (string, error) {
 	return filepath.Abs(filepath.Join(base, folderName))
 }
 
+// DocumentsEnvVar overrides the Documents folder the save folder defaults
+// into (R54). Tests always set it (see testenv), so none reaches the
+// user's real Documents.
+const DocumentsEnvVar = "LEGAJ_DOCUMENTS"
+
+// DocumentsDir returns $LEGAJ_DOCUMENTS when set, otherwise Windows'
+// Documents folder, wherever the user moved it. It creates nothing.
+func DocumentsDir() (string, error) {
+	if v := strings.TrimSpace(os.Getenv(DocumentsEnvVar)); v != "" {
+		return filepath.Abs(v)
+	}
+	dir, err := knownDocuments()
+	if err != nil || !filepath.IsAbs(dir) {
+		return "", errors.New("cannot locate the Documents folder")
+	}
+	return filepath.Clean(dir), nil
+}
+
 // Ensure creates dir (and parents) if it doesn't exist. On Windows the
 // folder inherits the per-user ACL of %LOCALAPPDATA%.
 func Ensure(dir string) error {

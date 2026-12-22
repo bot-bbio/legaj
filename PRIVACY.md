@@ -15,6 +15,8 @@ Everything you put into LeGaJ is stored in your Windows user profile, in `%LOCAL
 | Daily database backups (the last 7, plus copies taken before upgrades) | `backups\` |
 | A log of errors and events, with your key, email addresses and phone numbers removed | `logs\` |
 
+**Your save folder.** Once you choose a folder for your documents (`Documents\LeGaJ` unless you pick another), LeGaJ makes `Cover Letters`, `Resumes` and `Old Docs` in it and puts a copy of your current resume in `Resumes`. Nothing is saved there before you choose. If the folder syncs to OneDrive or Google Drive, LeGaJ tells you before you confirm, because what LeGaJ saves there is then uploaded by that service.
+
 Your **Gemini API key** is not in that folder. It's stored in **Windows Credential Manager** (entry `LeGaJ:gemini-api-key`), encrypted with your Windows login. LeGaJ only ever shows its last four characters.
 
 The app's window is drawn by Microsoft Edge WebView2, which keeps its own small browser profile in `%APPDATA%\legaj.exe` (for example, which mail client you chose on the Follow-ups screen). WebView2 also keeps a copy of some text you type into LeGaJ's forms, such as the email and phone number in your profile, in its autofill store in that folder. LeGaJ can't turn that off and never sends it anywhere. Your API key is never kept there.
@@ -54,4 +56,4 @@ LeGaJ never sends email. For a follow-up it opens a draft in Gmail, Outlook or y
 
 - Delete an application in Pipeline and, after the 10-second undo window, it is removed with its letters (the PDF files too), interview rounds and their calendar files, follow-ups and draft answers. Answers you approved stay in your answer bank until you remove them there.
 - **Remove** in Settings deletes the Gemini key from Credential Manager.
-- When you uninstall, LeGaJ asks **"Keep your applications and documents?"**. **No** deletes `%LOCALAPPDATA%\LeGaJ`, the WebView2 profile and the saved key.
+- When you uninstall, LeGaJ asks **"Keep your applications and documents?"**. **No** deletes `%LOCALAPPDATA%\LeGaJ`, the WebView2 profile and the saved key. Your save folder is never deleted.

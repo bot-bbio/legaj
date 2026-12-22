@@ -258,6 +258,22 @@ func (s *Service) Current(ctx context.Context) (FileInfo, error) {
 		FROM resume_files WHERE id = (`+store.NewestResumeIDQuery+`)`)
 }
 
+// CurrentFile returns the current resume's ID, stored file and name, for
+// its copy in the save folder (R54); all empty when none was uploaded.
+func (s *Service) CurrentFile(ctx context.Context) (id int64, path, name string, err error) {
+	info, err := s.Current(ctx)
+	if apperr.CodeOf(err) == apperr.CodeNotFound {
+		return 0, "", "", nil
+	}
+	if err != nil {
+		return 0, "", "", err
+	}
+	if path, err = s.Path(info); err != nil {
+		return 0, "", "", err
+	}
+	return info.ID, path, info.FileName, nil
+}
+
 // Get returns one stored resume by ID.
 func (s *Service) Get(ctx context.Context, id int64) (FileInfo, error) {
 	return s.get(ctx, `SELECT id, file_name, stored_path, mime_type, sha256, size_bytes, uploaded_at

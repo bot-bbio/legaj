@@ -25,13 +25,25 @@ import (
 const ExitCode = 3
 
 // Main runs the package's tests only if Guard passes. The check does no
-// file I/O beyond reading the environment and resolving links.
+// file I/O beyond reading the environment and resolving links. Main also
+// points the Documents folder the save folder defaults into (R54) at a
+// scratch folder, so no test reaches the user's real one.
 func Main(m *testing.M) {
 	if err := Guard(); err != nil {
 		fmt.Fprintln(os.Stderr, "legaj test guard: refusing to run tests:", err)
 		os.Exit(ExitCode)
 	}
-	os.Exit(m.Run())
+	docs, err := os.MkdirTemp("", "legaj-documents-*")
+	if err == nil {
+		err = os.Setenv(apphome.DocumentsEnvVar, docs)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "legaj test guard: refusing to run tests: no scratch Documents folder:", err)
+		os.Exit(ExitCode)
+	}
+	code := m.Run()
+	_ = os.RemoveAll(docs)
+	os.Exit(code)
 }
 
 // Guard returns an error when the data folder tests would use is the real
@@ -54,11 +66,12 @@ func Guard() error {
 	return nil
 }
 
-// Isolate points LEGAJ_HOME at a fresh temp folder for the duration of t and
-// returns it. Tests that touch data call this first.
+// Isolate points LEGAJ_HOME, and the Documents folder, at fresh temp
+// folders for the duration of t and returns the data folder. Tests that touch data call this first.
 func Isolate(t testing.TB) string {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv(apphome.EnvVar, dir)
+	t.Setenv(apphome.DocumentsEnvVar, t.TempDir())
 	return dir
 }

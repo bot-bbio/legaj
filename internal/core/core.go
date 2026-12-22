@@ -32,6 +32,7 @@ import (
 	"github.com/bot-bbio/legaj/internal/pipeline"
 	"github.com/bot-bbio/legaj/internal/profile"
 	"github.com/bot-bbio/legaj/internal/resume"
+	"github.com/bot-bbio/legaj/internal/savefolder"
 	"github.com/bot-bbio/legaj/internal/secrets"
 	"github.com/bot-bbio/legaj/internal/settings"
 	"github.com/bot-bbio/legaj/internal/store"
@@ -105,6 +106,8 @@ type Services struct {
 	Stages     *pipeline.Machine
 	Pipeline   *pipeline.Service
 	Documents  *documents.Service
+	// SaveFolder is where the user's documents are saved (R54).
+	SaveFolder *savefolder.Service
 	Letters    *letters.Service
 	// Jobs runs letter generation in the background (R23).
 	Jobs *jobs.Queue
@@ -289,6 +292,7 @@ func (c *Core) open(ctx context.Context) (store.Startup, error) {
 		DB: db, Bus: c.Bus, Dir: c.Dir, AI: svc.AI, Now: c.Now,
 		Model: svc.model,
 	})
+	svc.SaveFolder = savefolder.New(savefolder.Config{DB: db, Bus: c.Bus, DataDir: c.Dir, Resume: svc.Resume.CurrentFile})
 	tester := c.opts.KeyTester
 	if tester == nil {
 		tester = geminiKeyTester(c.Log, svc.model)

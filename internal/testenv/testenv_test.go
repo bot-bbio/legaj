@@ -45,3 +45,22 @@ func TestR36_IsolateSetsTempHome(t *testing.T) {
 		t.Fatalf("Guard rejected an isolated home: %v", err)
 	}
 }
+
+// TestR36_DocumentsAreScratch: Main and Isolate point the Documents
+// folder (R54) at scratch folders, never the user's real one.
+func TestR36_DocumentsAreScratch(t *testing.T) {
+	fromMain := os.Getenv(apphome.DocumentsEnvVar)
+	if fi, err := os.Stat(fromMain); err != nil || !fi.IsDir() || !apphome.Within(fromMain, os.TempDir()) {
+		t.Fatalf("Main's Documents folder %q isn't a scratch folder: %v", fromMain, err)
+	}
+	testenv.Isolate(t)
+	isolated := os.Getenv(apphome.DocumentsEnvVar)
+	if isolated == fromMain || !apphome.Within(isolated, os.TempDir()) {
+		t.Fatalf("Isolate's Documents folder = %q", isolated)
+	}
+	t.Setenv(apphome.DocumentsEnvVar, "")
+	real, err := apphome.DocumentsDir()
+	if err != nil || apphome.Within(fromMain, real) || apphome.Within(isolated, real) {
+		t.Fatalf("a scratch folder lies in the real Documents %q: %v", real, err)
+	}
+}

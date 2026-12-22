@@ -42,9 +42,11 @@ func toFileView(f resume.FileInfo) ResumeFileView {
 	return ResumeFileView{ID: f.ID, FileName: f.FileName, SizeBytes: f.SizeBytes, UploadedAt: apiTime(f.UploadedAt)}
 }
 
-// fileDialog is what an open-file dialog asks for.
+// fileDialog is what an open-file dialog asks for; Folder asks for a
+// folder instead of a file.
 type fileDialog struct {
 	Title, Filter, Pattern string
+	Folder                 bool
 }
 
 // documentPattern is every document format LeGaJ reads (R8, R61, R71).
@@ -53,11 +55,15 @@ const documentPattern = "*.pdf;*.docx;*.txt;*.md;*.markdown"
 var (
 	resumeDialog = fileDialog{Title: "Choose your resume", Filter: "Resume (PDF, Word, text or Markdown)", Pattern: documentPattern}
 	letterDialog = fileDialog{Title: "Choose a cover letter you wrote", Filter: "Cover letter (PDF, Word, text or Markdown)", Pattern: documentPattern}
+	folderDialog = fileDialog{Title: "Choose where LeGaJ saves your documents", Folder: true}
 )
 
 // openFileDialog shows Windows' open-file dialog. The file is read in Go,
 // so its bytes never cross the JavaScript bridge.
 func openFileDialog(ctx context.Context, d fileDialog) (string, error) {
+	if d.Folder {
+		return runtime.OpenDirectoryDialog(ctx, runtime.OpenDialogOptions{Title: d.Title, CanCreateDirectories: true})
+	}
 	return runtime.OpenFileDialog(ctx, runtime.OpenDialogOptions{
 		Title:   d.Title,
 		Filters: []runtime.FileFilter{{DisplayName: d.Filter, Pattern: d.Pattern}},

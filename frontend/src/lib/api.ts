@@ -24,6 +24,7 @@ import {
   type onboarding,
   type pipeline,
   type resume,
+  type savefolder,
   type settings,
   type store,
   type update,
@@ -77,6 +78,9 @@ export type TemplateSource = 'builtin' | 'own';
 export type TemplateFlag = Plain<letters.TemplateFlag>;
 export type TemplateDraft = Plain<letters.TemplateDraft>;
 export type TemplateUpload = Plain<main.TemplateUpload>;
+export type SaveFolder = Plain<savefolder.Folder>;
+export type SaveFolderCheck = Plain<savefolder.Check>;
+export type SaveFolderPick = Plain<main.SaveFolderPick>;
 export type Answer = Plain<answers.Answer>;
 export type Suggestion = Plain<answers.Suggestion>;
 export type DueView = Plain<main.DueView>;
@@ -116,6 +120,14 @@ export const api = {
   /** Models Gemini stopped offering that the user hasn't been told about (R68). */
   modelNotice: (): Promise<string[]> => SettingsAPI.ModelNotice(),
   dismissModelNotice: (): Promise<void> => SettingsAPI.DismissModelNotice(),
+  /** The save folder, or Documents\LeGaJ while none is chosen (R54). */
+  saveFolder: (): Promise<SaveFolder> => SettingsAPI.SaveFolder(),
+  /** Can LeGaJ save there, and does it sync to the cloud? Creates nothing. */
+  checkSaveFolder: (path: string): Promise<SaveFolderCheck> => SettingsAPI.CheckSaveFolder(path),
+  /** The folder dialog; the folder picked comes back checked. */
+  pickSaveFolder: (): Promise<SaveFolderPick> => SettingsAPI.PickSaveFolder(),
+  /** Makes the folder, moves LeGaJ's files there, copies the resume. */
+  chooseSaveFolder: (path: string): Promise<SaveFolder> => SettingsAPI.ChooseSaveFolder(path),
 
   getProfile: (): Promise<Profile> => ProfileAPI.GetProfile(),
   saveProfile: (p: Profile): Promise<Profile> => ProfileAPI.SaveProfile(profile.Profile.createFrom(p)),

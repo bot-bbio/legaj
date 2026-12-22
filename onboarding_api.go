@@ -137,3 +137,13 @@ func (o *OnboardingAPI) FinishOnboarding() error {
 	}
 	return o.app.public("OnboardingAPI.FinishOnboarding", svc.Onboarding.Finish(o.app.ctx))
 }
+
+// FillInByHand records that the user chose to fill in the profile by hand,
+// which completes the setup's resume step without a read (R65).
+func (o *OnboardingAPI) FillInByHand() error {
+	_, svc, err := o.app.services()
+	if err != nil {
+		return err
+	}
+	return o.app.public("OnboardingAPI.FillInByHand", svc.Onboarding.FillInByHand(o.app.ctx))
+}

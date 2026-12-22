@@ -1,10 +1,12 @@
-// Package onboarding backs the first-run wizard (R7).
+// Package onboarding backs the setup wizard (R7, R65).
 //
-// Step completion is derived from the data itself: a key is saved, a
-// resume is uploaded, the profile has a name, a job has been clipped. So
-// a skipped step stays on the resumable checklist until it's actually
-// done, and there's no separate bookkeeping to drift. Only "the user went
-// through the wizard" is stored.
+// Step completion is derived from the data itself: a key is saved, a save
+// folder is chosen, a resume read was saved to the profile, the profile
+// has a name, a letter style was saved, a job has been clipped. So a
+// skipped step stays on the resumable checklist until it's actually done,
+// and there's no separate bookkeeping to drift. Only "the user went through
+// the wizard" and "the user chose to fill in the profile by hand" are
+// stored.
 package onboarding
 
 import (
@@ -22,11 +24,14 @@ import (
 // StepID names a wizard step.
 type StepID string
 
-// Wizard steps, in order (R7).
+// Setup steps, in order (R65). The wizard's Welcome step has nothing to
+// complete, so it isn't one of them.
 const (
 	StepKey     StepID = "key"
+	StepFolder  StepID = "folder"
 	StepResume  StepID = "resume"
 	StepProfile StepID = "profile"
+	StepLetter  StepID = "letter"
 	StepClipper StepID = "clipper"
 )
 
@@ -66,8 +71,16 @@ type Service struct{ cfg Config }
 // NewService creates the service.
 func NewService(cfg Config) *Service { return &Service{cfg: cfg} }
 
-// finishedKey is stored in the settings table (unknown to settings.Settings).
-const finishedKey = "onboarding.finished"
+// Stored in the settings table (unknown to settings.Settings).
+const (
+	finishedKey = "onboarding.finished"
+	// byHandKey records that the user chose to fill in the profile by hand
+	// instead of reading the resume (R65).
+	byHandKey = "onboarding.resume_by_hand"
+	// Owned by savefolder and letters; read here only to see they're set.
+	saveFolderKey = "save_folder"
+	templateKey   = "letter_template"
+)
 
 // State derives each step's completion from the data.
 func (s *Service) State(ctx context.Context) (State, error) {
@@ -76,25 +89,38 @@ func (s *Service) State(ctx context.Context) (State, error) {
 		return State{}, err
 	}
 	r := s.cfg.DB.Reader()
-	var resume, profile, clipped, finished bool
-	var finishedJSON sql.NullString
+	var folder, read, byHand, profile, letter, clipped, finished bool
+	var finishedJSON, byHandJSON sql.NullString
+	// The resume step is done only when a read was saved to the profile
+	// (its baseline, R64) or the user chose to fill in by hand: a stored
+	// file whose read failed is not done (the 2026-11-08 bug).
 	err = r.QueryRowContext(ctx, `SELECT
-		EXISTS (SELECT 1 FROM resume_files),
+		EXISTS (SELECT 1 FROM settings WHERE key = ?
+			AND trim(coalesce(json_extract(value, '$.path'), '')) <> ''),
+		EXISTS (SELECT 1 FROM profile WHERE id = 1 AND last_read IS NOT NULL),
 		EXISTS (SELECT 1 FROM profile WHERE id = 1 AND trim(coalesce(json_extract(data, '$.fullName'), '')) <> ''),
+		EXISTS (SELECT 1 FROM settings WHERE key = ?),
 		EXISTS (SELECT 1 FROM applications WHERE source = 'clip'),
-		(SELECT value FROM settings WHERE key = ?)`, finishedKey).Scan(&resume, &profile, &clipped, &finishedJSON)
+		(SELECT value FROM settings WHERE key = ?),
+		(SELECT value FROM settings WHERE key = ?)`,
+		saveFolderKey, templateKey, finishedKey, byHandKey).Scan(&folder, &read, &profile, &letter, &clipped, &finishedJSON, &byHandJSON)
 	if err != nil {
 		return State{}, apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't read your setup progress.")
 	}
 	if finishedJSON.Valid {
 		_ = json.Unmarshal([]byte(finishedJSON.String), &finished)
 	}
+	if byHandJSON.Valid {
+		_ = json.Unmarshal([]byte(byHandJSON.String), &byHand)
+	}
 	return State{
 		Finished: finished,
 		Steps: []Step{
 			{ID: StepKey, Done: key.Saved},
-			{ID: StepResume, Done: resume},
+			{ID: StepFolder, Done: folder},
+			{ID: StepResume, Done: read || byHand},
 			{ID: StepProfile, Done: profile},
+			{ID: StepLetter, Done: letter},
 			{ID: StepClipper, Done: clipped},
 		},
 	}, nil
@@ -102,10 +128,16 @@ func (s *Service) State(ctx context.Context) (State, error) {
 
 // Finish records that the user went through the wizard. Unfinished steps
 // remain on the checklist.
-func (s *Service) Finish(ctx context.Context) error {
+func (s *Service) Finish(ctx context.Context) error { return s.setTrue(ctx, finishedKey) }
+
+// FillInByHand records that the user chose to fill in the profile by hand,
+// which completes the resume step without a read (R65).
+func (s *Service) FillInByHand(ctx context.Context) error { return s.setTrue(ctx, byHandKey) }
+
+func (s *Service) setTrue(ctx context.Context, key string) error {
 	err := events.Mutate(ctx, s.cfg.DB, s.cfg.Bus, events.Change(events.EntitySettings), func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO settings(key, value) VALUES (?, 'true')
-			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, finishedKey)
+			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key)
 		return err
 	})
 	if err != nil {

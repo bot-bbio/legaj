@@ -3,6 +3,7 @@
   import { api, type Settings } from '../lib/api';
   import { errorMessage } from '../lib/errors';
   import { clipStore } from '../lib/stores/clip';
+  import { openWizard } from '../lib/stores/onboarding';
   import { settingsStore } from '../lib/stores/settings';
   import { APPEARANCES, applyAppearance, toAppearance, type Appearance } from '../lib/theme';
   import Bookmarklet from './Onboarding/Bookmarklet.svelte';
@@ -216,6 +217,12 @@
     </section>
   {/if}
 {/if}
+
+<section>
+  <h2>Setup</h2>
+  <p class="muted">Go through the setup steps again: key, save folder, resume, profile, letter style and clipper.</p>
+  <p><button type="button" class="secondary" onclick={() => openWizard()}>Run setup again</button></p>
+</section>
 
 <About />
 

@@ -1,26 +1,45 @@
 <script lang="ts">
-  import { api, type Profile, type ResumeImport } from '../../lib/api';
+  /**
+   * The wizard's Resume step (R65). The file is stored exactly as it is,
+   * then read through the re-read screen (R64): an empty profile goes
+   * straight to its review, a filled one is compared section by section,
+   * so a read never replaces the profile outright. The step is done once a
+   * read is saved, or when the user chooses to fill in the profile by
+   * hand; a failed read leaves it pending.
+   */
+  import { onMount } from 'svelte';
+
+  import { api, type ResumeFileView } from '../../lib/api';
   import { errorMessage } from '../../lib/errors';
+  import ReRead from '../Profile/ReRead.svelte';
 
-  let { ondraft, onnext }: { ondraft: (draft: Profile | null) => void; onnext: () => void } = $props();
+  let { onnext }: { onnext: () => void } = $props();
 
+  let file = $state<ResumeFileView | null>(null);
+  let reading = $state(false);
   let busy = $state(false);
   let failure = $state('');
-  let last = $state<ResumeImport | null>(null);
 
-  async function run(call: () => Promise<ResumeImport>): Promise<void> {
+  onMount(() => {
+    api
+      .currentResume()
+      .then((f) => {
+        // ID 0: no resume yet.
+        if (f.id > 0) file = f;
+      })
+      .catch((err: unknown) => {
+        failure = errorMessage(err);
+      });
+  });
+
+  async function choose(): Promise<void> {
     busy = true;
     failure = '';
     try {
-      const r = await call();
+      const r = await api.uploadNewResume();
       if (r.cancelled) return;
-      last = r;
-      if (r.draft) {
-        ondraft(r.draft);
-        onnext();
-      } else {
-        failure = r.parseError;
-      }
+      file = r.file;
+      reading = true;
     } catch (err) {
       failure = errorMessage(err);
     } finally {
@@ -28,37 +47,45 @@
     }
   }
 
-  const retry = (): Promise<void> => {
-    const file = last?.file;
-    return file ? run(() => api.parseResume(file.id)) : Promise.resolve();
-  };
+  async function byHand(): Promise<void> {
+    busy = true;
+    failure = '';
+    try {
+      await api.fillInByHand();
+      onnext();
+    } catch (err) {
+      failure = errorMessage(err);
+    } finally {
+      busy = false;
+    }
+  }
 </script>
 
-<h2>Add your resume</h2>
-<p>
-  Choose your resume as a PDF, Word (.docx), text (.txt) or Markdown (.md) file. LeGaJ keeps the file exactly as it is and uses it when you apply;
-  it never rewrites your resume. Gemini reads it once to fill in your profile, which you check next.
-</p>
-
-<p>
-  <button type="button" disabled={busy} onclick={() => run(() => api.uploadResume())}>
-    {busy ? 'Reading your resume…' : 'Choose resume file…'}
-  </button>
-</p>
-
-{#if last && !last.draft}
-  <p class="muted">Saved {last.file.fileName}.</p>
-{/if}
-{#if failure}
-  <p class="error" role="alert">{failure}</p>
-  {#if last}
-    <p class="actions">
-      <button type="button" class="secondary" disabled={busy} onclick={retry}>Try reading it again</button>
-      <button type="button" class="secondary" onclick={() => (ondraft(null), onnext())}>Fill in my profile by hand</button>
-    </p>
+{#if reading}
+  <ReRead onclose={() => (reading = false)} onsaved={onnext} />
+{:else}
+  <h2>Add your resume</h2>
+  <p>
+    Choose your resume as a PDF, Word (.docx), text (.txt) or Markdown (.md) file. LeGaJ keeps the file exactly as it is
+    and sends it when you apply; it never rewrites your resume. Gemini reads it to fill in your profile, and you check
+    the result before anything is saved.
+  </p>
+  {#if file}
+    <p>Your resume: <strong>{file.fileName}</strong></p>
   {/if}
-{/if}
 
-<div class="actions">
-  <button type="button" class="secondary" onclick={() => (ondraft(null), onnext())}>Skip for now</button>
-</div>
+  <div class="actions">
+    {#if file}
+      <button type="button" disabled={busy} onclick={() => (reading = true)}>Read it into my profile</button>
+      <button type="button" class="secondary" disabled={busy} onclick={choose}>Choose another file…</button>
+    {:else}
+      <button type="button" disabled={busy} onclick={choose}>Choose resume file…</button>
+    {/if}
+    <button type="button" class="secondary" disabled={busy} onclick={byHand}>Fill in my profile by hand</button>
+  </div>
+  {#if failure}<p class="error" role="alert">{failure}</p>{/if}
+
+  <div class="actions">
+    <button type="button" class="secondary" onclick={onnext}>Skip for now</button>
+  </div>
+{/if}

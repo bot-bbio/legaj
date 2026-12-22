@@ -2,7 +2,20 @@ import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { OnboardingState, Profile, ResumeImport, SettingsView } from '../../lib/api';
+import type {
+  LetterTemplate,
+  OnboardingState,
+  Profile,
+  ReRead,
+  ResumeFileView,
+  ResumeImport,
+  SaveFolder,
+  SaveFolderPick,
+  SectionChoice,
+  SectionCompare,
+  SettingsView,
+  StepID,
+} from '../../lib/api';
 
 vi.mock('../../lib/events', () => ({ onEntityChanged: () => () => {} }));
 
@@ -19,30 +32,60 @@ const parsed = (): Profile => ({
     { id: '', company: 'Babbage & Co', title: 'Analyst', location: '', start: { year: 1842, month: 1 }, end: { year: 1843, month: 9 }, current: false, bullets: [] },
   ],
 });
-const fresh = (): OnboardingState => ({
-  finished: false,
-  steps: [
-    { id: 'key', done: false },
-    { id: 'resume', done: false },
-    { id: 'profile', done: false },
-    { id: 'clipper', done: false },
-  ],
+const STEPS: readonly StepID[] = ['key', 'folder', 'resume', 'profile', 'letter', 'clipper'];
+const state = (finished: boolean, done: readonly StepID[] = []): OnboardingState => ({
+  finished,
+  steps: STEPS.map((id) => ({ id, done: done.includes(id) })),
 });
+const fresh = (): OnboardingState => state(false);
+
+const cv: ResumeFileView = { id: 1, fileName: 'cv.pdf', sizeBytes: 10, uploadedAt: '2026-11-01T09:00:00Z' };
+const noResume: ResumeFileView = { id: 0, fileName: '', sizeBytes: 0, uploadedAt: '' };
+const section = (id: string, d: SectionChoice): SectionCompare => ({ id, list: id !== 'about', edited: false, same: false, default: d });
+const SECTIONS = ['about', 'links', 'experience', 'education', 'projects', 'skills', 'sections'];
+const reading = (empty: boolean): ReRead => ({
+  file: cv,
+  parseError: '',
+  draft: parsed(),
+  issues: [],
+  empty,
+  sections: SECTIONS.map((id) => section(id, empty ? 'new' : 'now')),
+});
+const failedRead = (): ReRead => ({
+  file: cv,
+  parseError: 'Gemini’s reading of your resume didn’t pass LeGaJ’s checks.',
+  draft: emptyProfile(),
+  issues: [],
+  empty: true,
+  sections: [],
+});
+const DOCS = 'C:\\Users\\ada\\Documents\\LeGaJ';
+const folder = (chosen: boolean, path = DOCS): SaveFolder => ({ path, chosen, synced: '' });
 
 let savedProfile: Profile = emptyProfile();
 const api = {
   startup: vi.fn(() => Promise.resolve({ kind: 'ready', movedAside: '', backups: [], message: '' })),
   onboardingState: vi.fn<() => Promise<OnboardingState>>(),
   saveKeyAndTest: vi.fn(() => Promise.resolve({ verified: true, message: 'Key works.' })),
-  uploadResume: vi.fn<() => Promise<ResumeImport>>(),
-  parseResume: vi.fn<(id: number) => Promise<ResumeImport>>(),
   finishOnboarding: vi.fn(() => Promise.resolve()),
+  fillInByHand: vi.fn(() => Promise.resolve()),
   getProfile: vi.fn(() => Promise.resolve(savedProfile)),
-  currentResume: vi.fn(() => Promise.resolve({ id: 0, fileName: '', sizeBytes: 0, uploadedAt: '' })),
+  currentResume: vi.fn<() => Promise<ResumeFileView>>(),
+  uploadNewResume: vi.fn<() => Promise<ResumeImport>>(),
+  reReadResume: vi.fn<() => Promise<ReRead>>(),
+  applyReRead: vi.fn<(d: Profile, c: Record<string, SectionChoice>) => Promise<Profile>>(),
+  saveReadProfile: vi.fn((p: Profile) => {
+    savedProfile = p;
+    return Promise.resolve(p);
+  }),
   saveProfile: vi.fn((p: Profile) => {
     savedProfile = p;
     return Promise.resolve(p);
   }),
+  saveFolder: vi.fn<() => Promise<SaveFolder>>(),
+  pickSaveFolder: vi.fn<() => Promise<SaveFolderPick>>(),
+  chooseSaveFolder: vi.fn((path: string) => Promise.resolve(folder(true, path))),
+  letterTemplate: vi.fn((): Promise<LetterTemplate> => Promise.resolve({ source: 'builtin', text: 'Dear {{hiring_manager}},' })),
   // The shell's Theme reads the appearance from the settings (R76).
   getSettings: vi.fn(
     (): Promise<SettingsView> =>
@@ -59,37 +102,64 @@ const api = {
         key: { saved: true, masked: '••••WXYZ' },
       }),
   ),
-  // Profile shows the letter style (R71).
-  letterTemplate: vi.fn(() => Promise.resolve({ source: 'builtin', text: 'Dear {{hiring_manager}},' })),
   clipStatus: vi.fn(() => Promise.resolve({ running: true, port: 47123, needsReinstall: false, message: '' })),
   copyText: vi.fn(() => Promise.resolve()),
+  // Settings' About shows the version.
+  version: vi.fn(() => Promise.resolve('3.0.0')),
 };
 vi.mock('../../lib/api', () => ({ api }));
 
 const { default: App } = await import('../../App.svelte');
 const { closeWizard } = await import('../../lib/stores/onboarding');
 
-describe('R7 onboarding', () => {
+const stepHeading = (): HTMLElement => screen.getByRole('heading', { level: 2 });
+const progress = (): HTMLElement => screen.getByRole('list', { name: 'Setup steps' });
+const goTo = async (label: string): Promise<void> => {
+  await userEvent.click(within(progress()).getByRole('button', { name: label }));
+};
+
+describe('R65 setup wizard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     closeWizard(); // UI state outlives a component; reset it between tests
     savedProfile = emptyProfile();
     api.onboardingState.mockResolvedValue(fresh());
+    api.currentResume.mockResolvedValue(noResume);
+    api.saveFolder.mockResolvedValue(folder(false));
   });
 
-  it('opens on first run and shows the free-tier data-use disclosure', async () => {
+  it('opens on first run at Welcome: what LeGaJ does, and the AI disclaimer', async () => {
     render(App);
     expect(await screen.findByRole('heading', { name: /set up legaj/i })).toBeInTheDocument();
+    expect(stepHeading()).toHaveTextContent('Welcome to LeGaJ');
+    const disclaimer = screen.getByRole('complementary', { name: 'AI disclaimer' });
+    expect(disclaimer).toHaveTextContent(/prompt injection/i);
+    expect(disclaimer).toHaveTextContent(/never sends or submits anything for you/i);
+    expect(disclaimer).toHaveTextContent(/own risk/i);
+    expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument();
+  });
+
+  it('steps come in order: Welcome, Gemini key, Save folder, Resume, Review profile, Letter style, Clipper', async () => {
+    render(App);
+    await screen.findByRole('heading', { name: /set up legaj/i });
+    const labels = within(progress()).getAllByRole('button').map((b) => b.textContent.trim());
+    expect(labels).toEqual(['Welcome', 'Gemini key', 'Save folder', 'Resume', 'Review profile', 'Letter style', 'Clipper']);
+    expect(within(progress()).getByRole('button', { current: 'step' })).toHaveTextContent('Welcome');
+  });
+
+  it('the key step shows the free-tier data-use disclosure', async () => {
+    render(App);
+    await userEvent.click(await screen.findByRole('button', { name: 'Get started' }));
     const notice = screen.getByText(/how your data is used/i).closest('aside');
     expect(notice).toHaveTextContent(/free tier/i);
     expect(notice).toHaveTextContent(/human reviewers may read it/i);
     expect(notice).toHaveTextContent(/paid tier/i);
-    expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument();
   });
 
   it('key input has autocomplete off and is cleared after submit', async () => {
     render(App);
-    const input = await screen.findByLabelText(/gemini api key/i);
+    await userEvent.click(await screen.findByRole('button', { name: 'Get started' }));
+    const input = screen.getByLabelText(/gemini api key/i);
     expect(input).toHaveAttribute('autocomplete', 'off');
     await userEvent.type(input, 'AIzaSyD-SENTINEL-KEY-0123456789abcd');
     await userEvent.click(screen.getByRole('button', { name: /save and test/i }));
@@ -98,17 +168,38 @@ describe('R7 onboarding', () => {
     expect(await screen.findByText('Key works.')).toBeInTheDocument();
   });
 
-  it('every step can be skipped, leaving a resumable checklist', async () => {
+  it('Skip skips only the step it is on, leaving a resumable checklist', async () => {
     render(App);
-    await userEvent.click(await screen.findByRole('button', { name: /skip for now/i })); // key
-    await userEvent.click(screen.getByRole('button', { name: /skip for now/i })); // resume
-    await userEvent.click(await screen.findByRole('button', { name: /skip for now/i })); // profile
-    await userEvent.click(screen.getByRole('button', { name: /finish/i }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Get started' }));
+    const skip = async (next: string): Promise<void> => {
+      await userEvent.click(await screen.findByRole('button', { name: /skip for now/i }));
+      expect(await screen.findByRole('heading', { level: 2, name: next })).toBeInTheDocument();
+    };
+    await skip('Choose where LeGaJ saves your documents');
+    await skip('Add your resume');
+    await skip('Check your profile');
+    await skip('Your letter style');
+    await skip('Clip jobs from your browser');
+    // Nothing a skipped step would have done happened.
+    expect(api.saveKeyAndTest).not.toHaveBeenCalled();
+    expect(api.chooseSaveFolder).not.toHaveBeenCalled();
+    expect(api.uploadNewResume).not.toHaveBeenCalled();
+    expect(api.fillInByHand).not.toHaveBeenCalled();
+    expect(api.saveProfile).not.toHaveBeenCalled();
+    expect(api.finishOnboarding).not.toHaveBeenCalled();
 
+    await userEvent.click(screen.getByRole('button', { name: /finish/i }));
     expect(api.finishOnboarding).toHaveBeenCalledTimes(1);
     const checklist = await screen.findByRole('complementary', { name: /finish setting up/i });
     const items = within(checklist).getAllByRole('button').map((b) => b.textContent.trim());
-    expect(items).toEqual(['Add your Gemini API key', 'Upload your resume', 'Check your profile', 'Install the clipper']);
+    expect(items).toEqual([
+      'Add your Gemini API key',
+      'Choose your save folder',
+      'Upload your resume',
+      'Check your profile',
+      'Choose your letter style',
+      'Install the clipper',
+    ]);
 
     // Resuming opens the wizard at that step.
     await userEvent.click(within(checklist).getByRole('button', { name: /upload your resume/i }));
@@ -117,38 +208,164 @@ describe('R7 onboarding', () => {
 
   it('the clipper step offers the real bookmarklet (R18)', async () => {
     render(App);
-    await userEvent.click(await screen.findByRole('button', { name: /skip for now/i })); // key
-    await userEvent.click(screen.getByRole('button', { name: /skip for now/i })); // resume
-    await userEvent.click(await screen.findByRole('button', { name: /skip for now/i })); // profile
-
+    await screen.findByRole('heading', { name: /set up legaj/i });
+    await goTo('Clipper');
     const link = await screen.findByRole('link', { name: /clip to legaj/i });
     expect(decodeURIComponent(link.getAttribute('href') ?? '')).toContain('http://127.0.0.1:47123');
-    expect(document.body.textContent).not.toMatch(/later build/i);
     expect(screen.getByRole('button', { name: /finish/i })).toBeInTheDocument();
   });
 
-  it('Finish lands on Home (R44), and Profile shows the filled profile without a reload, the target role as entered (U1)', async () => {
+  it('"Run setup again" on Home opens at Welcome with every step available, done or not', async () => {
+    api.onboardingState.mockResolvedValue(state(true, STEPS));
+    render(App);
+    await screen.findByRole('navigation', { name: 'Main' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Run setup again' }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'Welcome to LeGaJ' })).toBeInTheDocument();
+
+    await goTo('Resume');
+    expect(await screen.findByRole('heading', { level: 2, name: 'Add your resume' })).toBeInTheDocument();
+    await goTo('Gemini key');
+    // A saved key lets the step move on without a new one.
+    expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+  });
+
+  it('"Run setup again" in Settings opens at Welcome', async () => {
+    api.onboardingState.mockResolvedValue(state(true, STEPS));
+    render(App);
+    const nav = await screen.findByRole('navigation', { name: 'Main' });
+    await userEvent.click(within(nav).getByRole('button', { name: 'Settings' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Run setup again' }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'Welcome to LeGaJ' })).toBeInTheDocument();
+  });
+
+  it('the save folder step offers the default, refuses a folder LeGaJ can’t write, and warns of cloud sync (R54)', async () => {
+    render(App);
+    await screen.findByRole('heading', { name: /set up legaj/i });
+    await goTo('Save folder');
+    expect(await screen.findByText(DOCS)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+
+    api.pickSaveFolder.mockResolvedValueOnce({
+      cancelled: false,
+      check: { path: 'C:\\Windows', ok: false, reason: 'LeGaJ can’t save files in C:\\Windows.', synced: '', exists: true },
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Change…' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('LeGaJ can’t save files in C:\\Windows.');
+    expect(screen.getByRole('button', { name: 'Use this folder' })).toBeDisabled();
+
+    const cloud = 'C:\\Users\\ada\\OneDrive\\LeGaJ';
+    api.pickSaveFolder.mockResolvedValueOnce({ cancelled: false, check: { path: cloud, ok: true, reason: '', synced: 'OneDrive', exists: false } });
+    await userEvent.click(screen.getByRole('button', { name: 'Change…' }));
+    expect(await screen.findByRole('note')).toHaveTextContent('This folder syncs to OneDrive.');
+    expect(api.chooseSaveFolder).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Use this folder' }));
+    expect(api.chooseSaveFolder).toHaveBeenCalledWith(cloud);
+    expect(await screen.findByRole('status')).toHaveTextContent(`LeGaJ saves your documents in ${cloud}.`);
+    expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+  });
+
+  it('with an empty profile, a read goes straight to its check and saves with its baseline (R64)', async () => {
+    api.uploadNewResume.mockResolvedValue({ cancelled: false, file: cv, draft: emptyProfile(), issues: [], parseError: '' });
+    api.reReadResume.mockResolvedValue(reading(true));
+    render(App);
+    await screen.findByRole('heading', { name: /set up legaj/i });
+    await goTo('Resume');
+    await userEvent.click(await screen.findByRole('button', { name: /choose resume file/i }));
+    expect(api.reReadResume).toHaveBeenCalledTimes(1);
+    await userEvent.click(await screen.findByRole('button', { name: 'Save to profile' }));
+    expect(api.saveReadProfile).toHaveBeenCalledWith(expect.objectContaining({ fullName: 'Ada Lovelace' }), parsed());
+    expect(api.saveProfile).not.toHaveBeenCalled();
+    expect(await screen.findByRole('heading', { level: 2, name: 'Check your profile' })).toBeInTheDocument();
+  });
+
+  it('with a filled profile, the read is compared section by section, never a straight replace (P-F8)', async () => {
+    savedProfile = { ...emptyProfile(), fullName: 'Ada Lovelace', summary: 'Hand-written summary.', targetRole: 'Junior Data Engineer' };
+    const merged: Profile = { ...savedProfile, experiences: parsed().experiences };
+    api.currentResume.mockResolvedValue(cv);
+    api.reReadResume.mockResolvedValue(reading(false));
+    api.applyReRead.mockResolvedValue(merged);
+    render(App);
+    await screen.findByRole('heading', { name: /set up legaj/i });
+    await goTo('Resume');
+    expect(await screen.findByText('cv.pdf')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Read it into my profile' }));
+
+    expect(await screen.findByRole('radiogroup', { name: 'About you: keep' })).toBeInTheDocument();
+    expect(api.saveReadProfile).not.toHaveBeenCalled();
+    expect(api.saveProfile).not.toHaveBeenCalled();
+    await userEvent.click(within(screen.getByRole('radiogroup', { name: 'Experience: keep' })).getByRole('radio', { name: /^New:/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Check the result' }));
+    expect(api.applyReRead).toHaveBeenCalledWith(parsed(), expect.objectContaining({ about: 'now', experience: 'new' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Save to profile' }));
+    expect(api.saveReadProfile).toHaveBeenCalledWith(merged, parsed());
+    expect(await screen.findByRole('heading', { level: 2, name: 'Check your profile' })).toBeInTheDocument();
+  });
+
+  it('the resume step stays pending after a failed read (2026-11-08)', async () => {
+    api.uploadNewResume.mockResolvedValue({ cancelled: false, file: cv, draft: emptyProfile(), issues: [], parseError: '' });
+    api.reReadResume.mockResolvedValue(failedRead());
+    render(App);
+    await screen.findByRole('heading', { name: /set up legaj/i });
+    await goTo('Resume');
+    await userEvent.click(await screen.findByRole('button', { name: /choose resume file/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/didn.t pass/i);
+
+    // Try again reads the stored file once more.
+    api.reReadResume.mockResolvedValueOnce(failedRead());
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await vi.waitFor(() => expect(api.reReadResume).toHaveBeenCalledTimes(2));
+
+    // Cancel stays on the step, with the stored file and the way on.
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('heading', { level: 2, name: 'Add your resume' })).toBeInTheDocument();
+    expect(screen.getByText('cv.pdf')).toBeInTheDocument();
+    expect(api.saveReadProfile).not.toHaveBeenCalled();
+    expect(api.fillInByHand).not.toHaveBeenCalled();
+    expect(within(progress()).getByRole('button', { current: 'step' })).toHaveTextContent('Resume');
+  });
+
+  it('“Fill in my profile by hand” completes the resume step and moves on', async () => {
+    render(App);
+    await screen.findByRole('heading', { name: /set up legaj/i });
+    await goTo('Resume');
+    await userEvent.click(await screen.findByRole('button', { name: 'Fill in my profile by hand' }));
+    expect(api.fillInByHand).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole('heading', { level: 2, name: 'Check your profile' })).toBeInTheDocument();
+    expect(api.reReadResume).not.toHaveBeenCalled();
+  });
+
+  it('the letter style step moves on once a style is saved (R71)', async () => {
+    render(App);
+    await screen.findByRole('heading', { name: /set up legaj/i });
+    await goTo('Letter style');
+    expect(await screen.findByRole('heading', { level: 2, name: 'Your letter style' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+  });
+
+  it('a letter style saved before lets the step move on', async () => {
+    api.onboardingState.mockResolvedValue(state(false, ['letter']));
+    render(App);
+    await screen.findByRole('heading', { name: /set up legaj/i });
+    await goTo('Letter style');
+    expect(await screen.findByRole('button', { name: 'Next' })).toBeEnabled();
+  });
+
+  it('Finish lands on Home (R44), and Profile shows the profile without a reload, the target role as entered (U1)', async () => {
     const reload = vi.fn();
     Object.defineProperty(window, 'location', { value: { ...window.location, reload }, configurable: true });
-    api.uploadResume.mockResolvedValue({
-      cancelled: false,
-      issues: [],
-      file: { id: 1, fileName: 'cv.pdf', sizeBytes: 10, uploadedAt: '2026-11-01T09:00:00Z' },
-      draft: parsed(),
-      parseError: '',
-    });
-
+    savedProfile = parsed();
     render(App);
-    await userEvent.click(await screen.findByRole('button', { name: /skip for now/i })); // key
-    await userEvent.click(screen.getByRole('button', { name: /choose resume file/i }));
+    await screen.findByRole('heading', { name: /set up legaj/i });
+    await goTo('Review profile');
 
     const role = await screen.findByLabelText(/target role/i);
     await userEvent.type(role, 'Junior Data Engineer (remote)');
     expect(screen.getByDisplayValue('Ada Lovelace')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /save profile/i }));
-
     expect(api.saveProfile).toHaveBeenCalledWith(expect.objectContaining({ fullName: 'Ada Lovelace', targetRole: 'Junior Data Engineer (remote)' }));
 
+    await goTo('Clipper');
     await userEvent.click(await screen.findByRole('button', { name: /finish/i }));
     const nav = await screen.findByRole('navigation', { name: 'Main' });
     expect(within(nav).getByRole('button', { current: 'page' })).toHaveTextContent('Home');
@@ -158,79 +375,12 @@ describe('R7 onboarding', () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
-  it('a failed parse offers retry and manual entry', async () => {
-    api.uploadResume.mockResolvedValue({
-      cancelled: false,
-      issues: [],
-      file: { id: 7, fileName: 'cv.pdf', sizeBytes: 10, uploadedAt: '2026-11-01T09:00:00Z' },
-      parseError: 'Gemini’s reading of your resume didn’t pass LeGaJ’s checks.',
-    });
-    api.parseResume.mockResolvedValue({
-      cancelled: false,
-      issues: [],
-      file: { id: 7, fileName: 'cv.pdf', sizeBytes: 10, uploadedAt: '2026-11-01T09:00:00Z' },
-      draft: parsed(),
-      parseError: '',
-    });
-    render(App);
-    await userEvent.click(await screen.findByRole('button', { name: /skip for now/i }));
-    await userEvent.click(screen.getByRole('button', { name: /choose resume file/i }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(/didn.t pass/i);
-
-    await userEvent.click(screen.getByRole('button', { name: /try reading it again/i }));
-    expect(api.parseResume).toHaveBeenCalledWith(7);
-    expect(await screen.findByDisplayValue('Ada Lovelace')).toBeInTheDocument();
-  });
-
-  it('a resume uploaded from the checklist merges into the saved profile instead of replacing it (gate CR1)', async () => {
-    savedProfile = {
-      ...emptyProfile(),
-      fullName: 'Ada Lovelace',
-      summary: 'Hand-written summary.',
-      targetRole: 'Junior Data Engineer',
-      links: [{ label: 'Site', url: 'https://ada.example' }],
-      skills: [{ category: 'Math', items: ['Calculus'] }],
-    };
-    api.onboardingState.mockResolvedValue({ ...fresh(), finished: true, steps: [{ id: 'key', done: true }, { id: 'resume', done: false }, { id: 'profile', done: true }, { id: 'clipper', done: true }] });
-    api.uploadResume.mockResolvedValue({
-      cancelled: false,
-      issues: [],
-      file: { id: 1, fileName: 'cv.pdf', sizeBytes: 10, uploadedAt: '2026-11-01T09:00:00Z' },
-      draft: parsed(),
-      parseError: '',
-    });
-    render(App);
-    const checklist = await screen.findByRole('complementary', { name: /finish setting up/i });
-    await userEvent.click(within(checklist).getByRole('button', { name: /upload your resume/i }));
-    await userEvent.click(await screen.findByRole('button', { name: /choose resume file/i }));
-    await userEvent.click(await screen.findByRole('button', { name: /save profile/i }));
-
-    expect(api.saveProfile).toHaveBeenCalledWith(
-      expect.objectContaining({
-        targetRole: 'Junior Data Engineer',
-        summary: 'Hand-written summary.',
-        links: [{ label: 'Site', url: 'https://ada.example' }],
-        skills: [{ category: 'Math', items: ['Calculus'] }],
-        experiences: parsed().experiences,
-      }),
-    );
-  });
-
-  it('keeps the parsed draft when the saved profile cannot be read (gate round 2)', async () => {
+  it('the profile step says why when the saved profile can’t be read', async () => {
     api.getProfile.mockRejectedValueOnce('LeGaJ couldn’t read your profile.');
-    api.uploadResume.mockResolvedValue({
-      cancelled: false,
-      issues: [],
-      file: { id: 1, fileName: 'cv.pdf', sizeBytes: 10, uploadedAt: '2026-11-01T09:00:00Z' },
-      draft: parsed(),
-      parseError: '',
-    });
     render(App);
-    await userEvent.click(await screen.findByRole('button', { name: /skip for now/i }));
-    await userEvent.click(screen.getByRole('button', { name: /choose resume file/i }));
-    expect(await screen.findByDisplayValue('Ada Lovelace')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: /save profile/i }));
-    expect(api.saveProfile).toHaveBeenCalledWith(expect.objectContaining({ fullName: 'Ada Lovelace' }));
+    await screen.findByRole('heading', { name: /set up legaj/i });
+    await goTo('Review profile');
+    expect(await screen.findByRole('alert')).toHaveTextContent('LeGaJ couldn’t read your profile.');
   });
 
   it('does not open when setup was already finished', async () => {

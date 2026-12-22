@@ -9,19 +9,23 @@ import { entityStore } from './entity';
  */
 export const onboardingStore = entityStore(['settings', 'resume', 'profile', 'application'], () => api.onboardingState());
 
-const STEPS: readonly string[] = ['key', 'resume', 'profile', 'clipper'];
+const STEPS: readonly string[] = ['key', 'folder', 'resume', 'profile', 'letter', 'clipper'];
 
 export function isStepID(id: string): id is StepID {
   return STEPS.includes(id);
 }
 
-/** Whether the wizard is showing, and at which step. */
-export const wizard = writable<{ open: boolean; step: StepID }>({ open: false, step: 'key' });
+/** A wizard step: Welcome, then the setup steps (R65). */
+export type WizardStep = 'welcome' | StepID;
 
-export function openWizard(step: StepID = 'key'): void {
+/** Whether the wizard is showing, and at which step. */
+export const wizard = writable<{ open: boolean; step: WizardStep }>({ open: false, step: 'welcome' });
+
+/** Opens the wizard; first run and "Run setup again" open it at Welcome (R65). */
+export function openWizard(step: WizardStep = 'welcome'): void {
   wizard.set({ open: true, step });
 }
 
 export function closeWizard(): void {
-  wizard.set({ open: false, step: 'key' });
+  wizard.set({ open: false, step: 'welcome' });
 }

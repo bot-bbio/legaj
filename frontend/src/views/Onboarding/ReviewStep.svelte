@@ -1,42 +1,30 @@
 <script lang="ts">
   /**
-   * Check what Gemini read from the resume (or start from the saved
-   * profile) and say what job you want. The target role is saved exactly
-   * as typed (R7, U1).
+   * Check the saved profile and say what job you want (R65). A resume read
+   * was already checked and saved on the Resume step (R64), so this step
+   * starts from what's saved. The target role is saved exactly as typed
+   * (R7, U1).
    */
   import { onMount } from 'svelte';
 
   import { api, type Profile } from '../../lib/api';
   import { formatYearMonth } from '../../lib/dates';
   import { errorMessage } from '../../lib/errors';
-  import { mergeDraft, replacesHistory } from '../../lib/profileMerge';
 
-  let { draft, onnext }: { draft: Profile | null; onnext: () => void } = $props();
+  let { onnext }: { onnext: () => void } = $props();
 
   let base = $state<Profile | null>(null);
   let failure = $state('');
   let busy = $state(false);
-  let replacing = $state(false);
 
-  // A new resume is merged into what's saved, never pasted over it: the
-  // user may have filled the profile by hand before uploading (gate CR1).
   onMount(() => {
     api
       .getProfile()
       .then((saved) => {
-        if (draft) {
-          const d = $state.snapshot(draft);
-          replacing = replacesHistory(saved, d);
-          base = mergeDraft(saved, d);
-        } else {
-          base = saved;
-        }
+        base = saved;
       })
       .catch((err: unknown) => {
         failure = errorMessage(err);
-        // The saved profile couldn't be read: still show what Gemini read,
-        // rather than throwing the parse away.
-        if (draft) base = $state.snapshot(draft);
       });
   });
 
@@ -60,18 +48,9 @@
 
 <h2>Check your profile</h2>
 {#if !base}
-  {#if failure}<p class="error">{failure}</p>{:else}<p class="muted">Loading…</p>{/if}
+  {#if failure}<p class="error" role="alert">{failure}</p>{:else}<p class="muted">Loading…</p>{/if}
 {:else}
-  <p>
-    {draft ? 'This is what Gemini read from your resume.' : 'Fill in the basics now; the rest can wait.'} You can edit
-    everything later on the Profile page.
-  </p>
-  {#if replacing}
-    <p class="notice" role="note">
-      Saving replaces the experience, education or skills on your Profile page with what Gemini read. Your target role,
-      links and anything the resume doesn’t mention are kept.
-    </p>
-  {/if}
+  <p>Fill in the basics now; the rest can wait. You can edit everything later on the Profile page.</p>
   <form autocomplete="off" onsubmit={save}>
     <div class="cols">
       <label class="field"><span>Full name</span><input autocomplete="off" type="text" bind:value={base.fullName} /></label>

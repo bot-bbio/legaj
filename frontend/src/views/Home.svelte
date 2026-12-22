@@ -100,7 +100,7 @@
   {/if}
 {/if}
 
-<p class="again"><button type="button" class="secondary" onclick={() => openWizard('key')}>Run setup again</button></p>
+<p class="again"><button type="button" class="secondary" onclick={() => openWizard()}>Run setup again</button></p>
 
 <style>
   .card {

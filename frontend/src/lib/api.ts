@@ -65,7 +65,7 @@ export type SectionCompare = Plain<profile.SectionCompare>;
 export type WritingReadiness = Plain<main.WritingReadiness>;
 /** A re-read's choice for one section (R64); "both" only for lists. */
 export type SectionChoice = 'now' | 'new' | 'both';
-export type StepID = 'key' | 'resume' | 'profile' | 'clipper';
+export type StepID = 'key' | 'folder' | 'resume' | 'profile' | 'letter' | 'clipper';
 export type ApplicationRow = Plain<main.ApplicationRow>;
 export type StageResult = Plain<pipeline.StageResult>;
 export type DeleteResult = Plain<pipeline.DeleteResult>;
@@ -180,6 +180,8 @@ export const api = {
   uploadResume: (): Promise<ResumeImport> => OnboardingAPI.UploadResume(),
   parseResume: (fileId: number): Promise<ResumeImport> => OnboardingAPI.ParseResume(fileId),
   finishOnboarding: (): Promise<void> => OnboardingAPI.FinishOnboarding(),
+  /** Completes the setup's resume step without a read (R65). */
+  fillInByHand: (): Promise<void> => OnboardingAPI.FillInByHand(),
 
   listApplications: (): Promise<ApplicationRow[]> => PipelineAPI.ListApplications(),
   setStage: (ids: number[], stage: string): Promise<StageResult> => PipelineAPI.SetStage(ids, stage),

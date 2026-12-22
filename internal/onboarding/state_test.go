@@ -72,7 +72,8 @@ func TestR7_StepsInOrderAndDerivedFromData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []onboarding.StepID{onboarding.StepKey, onboarding.StepResume, onboarding.StepProfile, onboarding.StepClipper}
+	want := []onboarding.StepID{onboarding.StepKey, onboarding.StepFolder, onboarding.StepResume, onboarding.StepProfile,
+		onboarding.StepLetter, onboarding.StepClipper}
 	if len(st.Steps) != len(want) || st.Finished {
 		t.Fatalf("fresh state = %+v", st)
 	}
@@ -87,7 +88,10 @@ func TestR7_StepsInOrderAndDerivedFromData(t *testing.T) {
 	}
 	now := store.FormatTime(time.Now())
 	f.exec(t, `INSERT INTO resume_files (file_name, stored_path, mime_type, sha256, size_bytes, uploaded_at) VALUES ('cv.pdf', 'resumes/a.pdf', 'application/pdf', 'a', 1, ?)`, now)
-	f.exec(t, `INSERT INTO profile (id, data, updated_at) VALUES (1, '{"fullName":"Ada"}', ?)`, now)
+	f.exec(t, `INSERT INTO settings(key, value) VALUES ('save_folder', '{"path":"C:\\Users\\ada\\Documents\\LeGaJ"}')`)
+	// Saved from a read: the read's baseline is recorded (R64, R65).
+	f.exec(t, `INSERT INTO profile (id, data, updated_at, last_read) VALUES (1, '{"fullName":"Ada"}', ?, '{"about":"x"}')`, now)
+	f.exec(t, `INSERT INTO settings(key, value) VALUES ('letter_template', '{"source":"builtin"}')`)
 	if err := f.db.Tx(ctx, func(tx *sql.Tx) error {
 		_, err := pipeline.NewMachine(time.Now).CreateLead(ctx, tx, pipeline.NewLead{Company: "Acme", Source: store.SourceClip})
 		return err

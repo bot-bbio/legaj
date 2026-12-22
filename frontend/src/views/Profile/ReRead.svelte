@@ -16,7 +16,8 @@
   import { sectionLabel, sectionLines } from '../../lib/profileSummary';
   import { profileStore } from '../../lib/stores/profile';
 
-  let { onclose }: { onclose: () => void } = $props();
+  /** onsaved runs after Save to profile, before onclose (the wizard moves on). */
+  let { onclose, onsaved }: { onclose: () => void; onsaved?: () => void } = $props();
 
   type Phase = 'reading' | 'failed' | 'compare' | 'review';
   let phase = $state<Phase>('reading');
@@ -85,6 +86,7 @@
     try {
       await api.saveReadProfile($state.snapshot(merged), $state.snapshot(draft));
       void profileStore.refresh();
+      onsaved?.();
       onclose();
     } catch (err) {
       failure = errorMessage(err);

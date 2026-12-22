@@ -165,7 +165,7 @@ describe('R45 Home', () => {
   it('"Run setup again" opens setup at its first step', async () => {
     await shown();
     await userEvent.click(screen.getByRole('button', { name: 'Run setup again' }));
-    expect(get(wizard)).toEqual({ open: true, step: 'key' });
+    expect(get(wizard)).toEqual({ open: true, step: 'welcome' });
   });
 
   it("says so when the numbers can't be read", async () => {

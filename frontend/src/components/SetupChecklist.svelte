@@ -5,8 +5,10 @@
 
   const labels: Record<StepID, string> = {
     key: 'Add your Gemini API key',
+    folder: 'Choose your save folder',
     resume: 'Upload your resume',
     profile: 'Check your profile',
+    letter: 'Choose your letter style',
     clipper: 'Install the clipper',
   };
 

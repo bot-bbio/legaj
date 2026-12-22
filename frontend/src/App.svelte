@@ -25,7 +25,7 @@
   $effect(() => {
     if (firstRun) {
       autoOpened = true;
-      openWizard('key');
+      openWizard();
     }
   });
 </script>
@@ -36,7 +36,7 @@
     <p class="muted center">Loading…</p>
   {:else if $wizard.open || firstRun}
     {#key $wizard.step}
-      <Wizard start={$wizard.open ? $wizard.step : 'key'} />
+      <Wizard start={$wizard.open ? $wizard.step : 'welcome'} />
     {/key}
   {:else}
     <div class="shell">

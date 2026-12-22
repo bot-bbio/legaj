@@ -22,9 +22,17 @@ interface TabStyle {
   pseudo: string[];
 }
 
+/**
+ * The tabs' computed styles once their colour transitions (120 ms) have
+ * ended: read right after a click, a fast runner sees the new tab mid-fade.
+ * A transition that's cancelled counts as ended.
+ */
 async function tabStyles(page: Page): Promise<TabStyle[]> {
-  return page
-    .getByRole('navigation', { name: 'Main' })
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  await nav.evaluate((el) =>
+    Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished.then(() => undefined, () => undefined))),
+  );
+  return nav
     .getByRole('button')
     .evaluateAll((buttons) =>
       buttons.map((b) => {

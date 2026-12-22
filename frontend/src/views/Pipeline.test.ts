@@ -17,6 +17,8 @@ const row = (id: number, company: string, stage: string): ApplicationRow => ({
   source: 'paste',
   materials: 'letter',
   letterVersion: 0,
+  notes: '',
+  draftWaiting: false,
   createdAt: '2026-11-01T09:00:00Z',
   appliedAt: '',
 });
@@ -30,6 +32,8 @@ vi.mock('../lib/api', () => ({ api }));
 const { default: Pipeline } = await import('./Pipeline.svelte');
 const { openPipeline } = await import('../lib/stores/pipelineIntent');
 const { route } = await import('../lib/stores/route');
+
+const chip = (name: RegExp): HTMLElement => within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name });
 
 function selectedIds(): number[] {
   return screen
@@ -53,7 +57,7 @@ describe('R12 Pipeline selection', () => {
   it('R12 select all respects filter: exactly the N visible IDs are selected (U2)', async () => {
     render(Pipeline);
     await screen.findByText('Acme');
-    await userEvent.selectOptions(screen.getByLabelText(/stage/i), 'applied');
+    await userEvent.click(chip(/^Applied/));
     expect(screen.getByText(/3 of 5 shown/i)).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('checkbox', { name: /select all shown/i }));
@@ -164,12 +168,75 @@ describe('R45 Pipeline opened from Home', () => {
     const first = render(Pipeline);
     await screen.findByText('Acme');
     expect(screen.queryByText('Globex')).not.toBeInTheDocument();
-    expect(screen.getByLabelText(/stage/i)).toHaveValue('applied');
+    expect(chip(/^Applied/)).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText(/2 of 3 shown/i)).toBeInTheDocument();
     first.unmount();
 
     render(Pipeline);
     await screen.findByText('Globex');
-    expect(screen.getByLabelText(/stage/i)).toHaveValue('all');
+    expect(chip(/^All/)).toHaveAttribute('aria-pressed', 'true');
   });
 });
+
+describe('R46 and R47 the Applications table', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.listApplications.mockResolvedValue([
+      { ...row(1, 'Acme', 'lead'), location: 'Remote', notes: 'Called Mia about the second round', draftWaiting: true },
+      row(2, 'Globex', 'applied'),
+      { ...row(3, 'Initech', 'lead'), role: 'Data Engineer' },
+      { ...row(4, 'Umbrella', 'ghosted'), draftWaiting: true },
+    ]);
+  });
+
+  it("has R46's columns in order", async () => {
+    render(Pipeline);
+    await screen.findByText('Acme');
+    const table = screen.getByRole('table', { name: 'Applications' });
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent.trim())).toEqual([
+      '',
+      'Company',
+      'Role',
+      'Location',
+      'Stage',
+      'Added',
+      'Notes',
+      'Actions',
+    ]);
+    const acme = screen.getByRole('checkbox', { name: /select acme/i }).closest('[role="row"]');
+    if (!(acme instanceof HTMLElement)) throw new Error('row missing');
+    const cells = within(acme).getAllByRole('cell').map((c) => c.textContent.trim());
+    expect(cells.slice(1, 5)).toEqual(['Acme', 'Role 1', 'Remote', 'Lead']);
+    expect(cells[6]).toBe('Called Mia about the second round');
+  });
+
+  it('a stage chip shows only its rows; All shows them all again', async () => {
+    render(Pipeline);
+    await screen.findByText('Acme');
+    await userEvent.click(chip(/^Lead/));
+    expect(screen.getByText(/2 of 4 shown/i)).toBeInTheDocument();
+    expect(screen.queryByText('Globex')).not.toBeInTheDocument();
+    await userEvent.click(chip(/^All/));
+    expect(screen.getByText(/4 of 4 shown/i)).toBeInTheDocument();
+  });
+
+  it('"Waiting for review" shows the rows with a letter to review, and Select all takes only those', async () => {
+    render(Pipeline);
+    await screen.findByText('Acme');
+    await userEvent.click(chip(/^Waiting for review 2$/));
+    expect(screen.getByText(/2 of 4 shown/i)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('checkbox', { name: /select all shown/i }));
+    expect(selectedIds().sort()).toEqual([1, 4]);
+  });
+
+  it('search finds a company or a role, within the chip in force', async () => {
+    render(Pipeline);
+    await screen.findByText('Acme');
+    await userEvent.type(screen.getByLabelText(/search/i), 'data eng');
+    expect(screen.getByText(/1 of 4 shown/i)).toBeInTheDocument();
+    expect(screen.getByText('Initech')).toBeInTheDocument();
+    await userEvent.click(chip(/^Applied/));
+    expect(screen.getByText(/0 of 4 shown/i)).toBeInTheDocument();
+  });
+});
+

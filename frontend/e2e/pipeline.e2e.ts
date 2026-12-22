@@ -17,38 +17,94 @@ import { expectAllHandled, installFakeBackend } from './fake-backend';
 import { baseData } from './fixtures';
 import { SCHEMES, VIEWPORTS, headerMisalignment, horizontalOverflow, sideColumns, snapshot } from './layout';
 
-async function openSection(page: Page, section: 'Pipeline' | 'Profile'): Promise<void> {
-  await installFakeBackend(page, baseData(60));
+async function openSection(page: Page, section: 'Pipeline' | 'Profile', rows = 60): Promise<void> {
+  await installFakeBackend(page, baseData(rows));
   await page.goto('/');
   await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: section }).click();
   await expect(page.getByRole('heading', { level: 1, name: section })).toBeVisible();
 }
 
-async function openPipeline(page: Page): Promise<void> {
-  await openSection(page, 'Pipeline');
+async function openPipeline(page: Page, rows = 60): Promise<void> {
+  await openSection(page, 'Pipeline', rows);
   await expect(page.getByRole('table', { name: 'Applications' })).toBeVisible();
 }
 
-for (const viewport of [VIEWPORTS[0], VIEWPORTS[2]]) {
-  test.describe(`V2 regressions at ${viewport.width}×${viewport.height} (item 25 fixes them)`, () => {
-    test.use({ viewport });
+const COLUMNS = ['Company', 'Role', 'Location', 'Stage', 'Added', 'Notes', 'Actions'];
 
-    test("R46, V2 bug: the table scrolls sideways (the row links don't fit their 18rem column)", async ({ page }) => {
-      await openPipeline(page);
-      expect(await horizontalOverflow(page)).not.toEqual([]);
-      await expectAllHandled(page);
+async function headers(page: Page): Promise<string[]> {
+  const texts = await page.getByRole('table', { name: 'Applications' }).getByRole('columnheader').allInnerTexts();
+  return texts.map((t) => t.trim()).filter((t) => t !== '');
+}
+
+// Item 5 recorded V2's table scrolling sideways and its headers drifting;
+// item 25 fixes both (R46).
+for (const viewport of VIEWPORTS) {
+  for (const scheme of SCHEMES) {
+    test.describe(`R46 at ${viewport.width}×${viewport.height} ${scheme}`, () => {
+      test.use({ viewport, colorScheme: scheme });
+
+      test('R46: 1,000 rows fit the window, each header over its column', async ({ page }) => {
+        await openPipeline(page, 1000);
+        expect(await headers(page)).toEqual(COLUMNS);
+        expect(await horizontalOverflow(page)).toEqual([]);
+        expect(await headerMisalignment(page, 'Applications')).toEqual([]);
+        await expectAllHandled(page);
+      });
     });
+  }
+}
 
-    test("R46, V2 bug: headers drift from their columns after scrolling right (C52)", async ({ page }) => {
-      await openPipeline(page);
-      const problems = await headerMisalignment(page, 'Applications');
-      expect(problems).not.toEqual([]);
-      // Real misalignments only: not "no table" or a header/cell count mismatch.
-      for (const p of problems) expect(p).toContain(': header ');
+for (const [width, hidden] of [
+  [1180, ['Notes']],
+  [1000, ['Notes', 'Location']],
+] as const) {
+  test.describe(`R46 at ${width}px wide`, () => {
+    test.use({ viewport: { width, height: 720 } });
+
+    test(`R46: ${hidden.join(' then ')} hide, and nothing scrolls sideways`, async ({ page }) => {
+      await openPipeline(page, 1000);
+      expect(await headers(page)).toEqual(COLUMNS.filter((c) => !(hidden as readonly string[]).includes(c)));
+      expect(await horizontalOverflow(page)).toEqual([]);
+      expect(await headerMisalignment(page, 'Applications')).toEqual([]);
       await expectAllHandled(page);
     });
   });
 }
+
+test.describe('R46 the row actions', () => {
+  test.use({ viewport: VIEWPORTS[0] });
+
+  test("R46: a row's ⋯ panel opens over the table, inside the window", async ({ page }) => {
+    await openPipeline(page, 1000);
+    await page.getByRole('button', { name: /^Actions for / }).first().click();
+    const panel = page.getByRole('group', { name: /^Actions for / });
+    await expect(panel).toBeVisible();
+    const box = await panel.boundingBox();
+    expect(box && box.x >= 0 && box.x + box.width <= VIEWPORTS[0].width).toBe(true);
+    // On top of the rows below it, and cut by no scroll box: each edge of
+    // the panel is the panel itself to the pointer.
+    const covered = await panel.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const points: [string, number, number][] = [
+        ['top', r.left + r.width / 2, r.top + 3],
+        ['bottom', r.left + r.width / 2, r.bottom - 3],
+        ['left', r.left + 3, r.top + r.height / 2],
+        ['right', r.right - 3, r.top + r.height / 2],
+      ];
+      return points
+        .filter(([, x, y]) => {
+          const hit = document.elementFromPoint(x, y);
+          return hit === null || !el.contains(hit);
+        })
+        .map(([edge]) => edge);
+    });
+    expect(covered).toEqual([]);
+    expect(await horizontalOverflow(page)).toEqual([]);
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    await expectAllHandled(page);
+  });
+});
 
 test.describe('V2 Review side panel (item 30 removes it)', () => {
   test.use({ viewport: VIEWPORTS[1] });

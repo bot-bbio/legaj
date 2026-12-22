@@ -35,6 +35,8 @@ const row = (id: number, company: string, stage: string, materials: Materials = 
   source: 'clip',
   materials,
   letterVersion: 0,
+  notes: '',
+  draftWaiting: false,
   createdAt: '2026-11-01T09:00:00Z',
   appliedAt: '',
 });
@@ -150,7 +152,8 @@ describe('R23/R43 generate and review inside Pipeline', () => {
     const user = userEvent.setup();
     api.setMaterials.mockResolvedValue(row(7, 'Acme', 'lead', 'both'));
     render(Pipeline);
-    const choice = await screen.findByRole('combobox', { name: /materials for acme/i });
+    await user.click(await screen.findByRole('button', { name: 'Actions for Acme' }));
+    const choice = within(screen.getByRole('group', { name: 'Actions for Acme' })).getByRole('combobox', { name: /materials for acme/i });
     expect(choice).toHaveValue('letter');
     await user.selectOptions(choice, 'both');
     expect(api.setMaterials).toHaveBeenCalledWith(7, 'both');
@@ -161,9 +164,12 @@ describe('R23/R43 generate and review inside Pipeline', () => {
     api.listApplications.mockResolvedValue([{ ...row(7, 'Acme', 'ready'), letterVersion: 2 }, row(8, 'Globex', 'lead')]);
     api.reviewQueue.mockResolvedValue([item(8, 'Globex', 'draft')]);
     render(Pipeline);
-    await user.click(await screen.findByRole('button', { name: /open letter for acme/i }));
+    await user.click(await screen.findByRole('button', { name: 'Actions for Acme' }));
+    await user.click(within(screen.getByRole('group', { name: 'Actions for Acme' })).getByRole('button', { name: 'Open letter' }));
     expect(api.openLetter).toHaveBeenCalledWith(7);
-    expect(screen.queryByRole('button', { name: /open letter for globex/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Actions for Globex' }));
+    const globex = screen.getByRole('group', { name: 'Actions for Globex' });
+    expect(within(globex).queryByRole('button', { name: 'Open letter' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /^review/i }));
     const panel = await screen.findByRole('complementary', { name: /review/i });

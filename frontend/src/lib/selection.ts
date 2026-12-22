@@ -7,6 +7,8 @@
 export interface RowFilter {
   stage: string; // a stage id, or 'all'
   query: string;
+  /** Only rows with a letter waiting for review (R47). */
+  waiting?: boolean;
 }
 
 interface Filterable {
@@ -14,6 +16,7 @@ interface Filterable {
   company: string;
   role: string;
   stage: string;
+  draftWaiting?: boolean;
 }
 
 /** Letters that NFD doesn't decompose into base + accent. */
@@ -31,7 +34,10 @@ export function fold(s: string): string {
 export function filterRows<T extends Filterable>(rows: readonly T[], f: RowFilter): T[] {
   const q = fold(f.query.trim());
   return rows.filter(
-    (r) => (f.stage === 'all' || r.stage === f.stage) && (q === '' || fold(`${r.company} ${r.role}`).includes(q)),
+    (r) =>
+      (f.stage === 'all' || r.stage === f.stage) &&
+      (f.waiting !== true || r.draftWaiting === true) &&
+      (q === '' || fold(`${r.company} ${r.role}`).includes(q)),
   );
 }
 

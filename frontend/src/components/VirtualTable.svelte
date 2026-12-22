@@ -91,13 +91,18 @@
     background: var(--surface);
     overflow: hidden;
   }
+  /* The header keeps the same gutter as the rows' scrollbar, so each
+     header sits over its column (R46; V2's drifted by the scrollbar). */
   .head {
+    overflow-y: hidden;
+    scrollbar-gutter: stable;
     border-bottom: 1px solid var(--border);
     font-weight: 600;
     color: var(--muted);
   }
   .viewport {
     overflow-y: auto;
+    scrollbar-gutter: stable;
     position: relative;
   }
   .spacer {

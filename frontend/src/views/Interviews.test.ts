@@ -16,6 +16,8 @@ const acme: ApplicationRow = {
   source: 'clip',
   materials: 'letter',
   letterVersion: 0,
+  notes: '',
+  draftWaiting: false,
   createdAt: '2026-11-01T09:00:00Z',
   appliedAt: '2026-11-01T09:00:00Z',
 };

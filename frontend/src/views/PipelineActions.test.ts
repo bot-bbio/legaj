@@ -7,7 +7,7 @@ import type { ApplicationRow, DeleteResult, StageResult, UndoResult } from '../l
 vi.mock('../lib/events', () => ({ onEntityChanged: () => () => {} }));
 
 const row = (id: number, company: string, stage: string): ApplicationRow => ({
-  id, company, role: `Role ${id}`, location: '', url: '', stage, source: 'paste', materials: 'letter', letterVersion: 0,
+  id, company, role: `Role ${id}`, location: '', url: '', stage, source: 'paste', materials: 'letter', letterVersion: 0, notes: '', draftWaiting: false,
   createdAt: '2026-11-01T09:00:00Z', appliedAt: '',
 });
 
@@ -177,12 +177,15 @@ describe('R33/R10 row links', () => {
     render(Pipeline);
     const acme = (await screen.findByRole('checkbox', { name: /select acme/i })).closest('[role="row"]');
     if (!(acme instanceof HTMLElement)) throw new Error('row missing');
-    await user.click(within(acme).getByRole('button', { name: /posting/i }));
+    await user.click(within(acme).getByRole('button', { name: 'Actions for Acme' }));
+    await user.click(within(screen.getByRole('group', { name: 'Actions for Acme' })).getByRole('button', { name: 'Open posting' }));
     expect(api.openPosting).toHaveBeenCalledWith(1);
 
     const globex = screen.getByRole('checkbox', { name: /select globex/i }).closest('[role="row"]');
     if (!(globex instanceof HTMLElement)) throw new Error('row missing');
-    expect(within(globex).queryByRole('button', { name: /posting/i })).not.toBeInTheDocument();
+    await user.click(within(globex).getByRole('button', { name: 'Actions for Globex' }));
+    const actions = screen.getByRole('group', { name: 'Actions for Globex' });
+    expect(within(actions).queryByRole('button', { name: 'Open posting' })).not.toBeInTheDocument();
   });
 
   it('shows why the resume could not be opened', async () => {
@@ -190,7 +193,8 @@ describe('R33/R10 row links', () => {
     render(Pipeline);
     const acme = (await screen.findByRole('checkbox', { name: /select acme/i })).closest('[role="row"]');
     if (!(acme instanceof HTMLElement)) throw new Error('row missing');
-    await user.click(within(acme).getByRole('button', { name: /resume/i }));
+    await user.click(within(acme).getByRole('button', { name: 'Actions for Acme' }));
+    await user.click(within(screen.getByRole('group', { name: 'Actions for Acme' })).getByRole('button', { name: 'Open resume' }));
     expect(api.openResume).toHaveBeenCalledWith(1);
     expect(await screen.findByRole('alert')).toHaveTextContent('No resume has been uploaded yet.');
   });

@@ -17,6 +17,8 @@ const row = (id: number, company: string): ApplicationRow => ({
   source: 'clip',
   materials: 'answers',
   letterVersion: 0,
+  notes: '',
+  draftWaiting: false,
   createdAt: '2026-11-01T09:00:00Z',
   appliedAt: '',
 });
@@ -49,7 +51,8 @@ const { default: Pipeline } = await import('./Pipeline.svelte');
 
 async function openAnswers(user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> {
   render(Pipeline);
-  await user.click(await screen.findByRole('button', { name: /answers for acme/i }));
+  await user.click(await screen.findByRole('button', { name: 'Actions for Acme' }));
+  await user.click(within(screen.getByRole('group', { name: 'Actions for Acme' })).getByRole('button', { name: 'Answers' }));
   return screen.findByRole('complementary', { name: /answers for acme/i });
 }
 

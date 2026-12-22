@@ -1,6 +1,8 @@
 package main
 
 import (
+	"strings"
+
 	"github.com/bot-bbio/legaj/internal/apperr"
 	"github.com/bot-bbio/legaj/internal/pipeline"
 	"github.com/bot-bbio/legaj/internal/resume"
@@ -24,16 +26,35 @@ type ApplicationRow struct {
 	Source    string `json:"source"`
 	Materials string `json:"materials"` // letter | answers | both ("" = none chosen)
 	// LetterVersion is the newest approved letter's version; 0 means none.
-	LetterVersion int    `json:"letterVersion"`
-	CreatedAt     string `json:"createdAt"` // RFC 3339, UTC
-	AppliedAt     string `json:"appliedAt"` // "" when not applied
+	LetterVersion int `json:"letterVersion"`
+	// Notes is the notes as one line of at most notesPreview characters,
+	// for the Notes column (R46); Details shows them whole.
+	Notes string `json:"notes"`
+	// DraftWaiting: a letter waits for review (R47's filter).
+	DraftWaiting bool   `json:"draftWaiting"`
+	CreatedAt    string `json:"createdAt"` // RFC 3339, UTC
+	AppliedAt    string `json:"appliedAt"` // "" when not applied
+}
+
+// notesPreview caps a row's notes: 1,000 rows of 10,000 characters each
+// would be 10 MB on every refresh of the table.
+const notesPreview = 120
+
+// previewNotes puts the notes on one line and shortens them to notesPreview
+// characters, the last an ellipsis.
+func previewNotes(notes string) string {
+	line := strings.Join(strings.Fields(notes), " ")
+	if r := []rune(line); len(r) > notesPreview {
+		return string(r[:notesPreview-1]) + "…"
+	}
+	return line
 }
 
 func toRow(a store.Application) ApplicationRow {
 	r := ApplicationRow{
 		ID: a.ID, Company: a.Company, Role: a.Role, Location: a.Location, URL: a.URL,
 		Stage: string(a.Stage), Source: string(a.Source), Materials: string(a.Materials),
-		CreatedAt: apiTime(a.CreatedAt),
+		Notes: previewNotes(a.Notes), CreatedAt: apiTime(a.CreatedAt),
 	}
 	if a.AppliedAt != nil {
 		r.AppliedAt = apiTime(*a.AppliedAt)
@@ -202,10 +223,19 @@ func (p *PipelineAPI) ListApplications() ([]ApplicationRow, error) {
 	if err != nil {
 		return nil, p.app.public("PipelineAPI.ListApplications", err)
 	}
+	pending, err := svc.Letters.Pending(p.app.ctx)
+	if err != nil {
+		return nil, p.app.public("PipelineAPI.ListApplications", err)
+	}
+	waiting := make(map[int64]bool, len(pending))
+	for _, d := range pending {
+		waiting[d.AppID] = true
+	}
 	rows := make([]ApplicationRow, len(apps))
 	for i, a := range apps {
 		rows[i] = toRow(a)
 		rows[i].LetterVersion = letters[a.ID].Version
+		rows[i].DraftWaiting = waiting[a.ID]
 	}
 	return rows, nil
 }

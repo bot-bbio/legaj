@@ -25,6 +25,11 @@ const roles = [
   'Reporting Specialist',
 ];
 const locations = ['Springfield, IL', 'Remote', 'Toronto, ON, Canada', 'New York, NY (Hybrid, 3 days in office)'];
+const notes = [
+  'Referred by Sam; ask about the team size and the on-call rotation before the second round',
+  'Recruiter call Tuesday',
+  'Salary band 95–110k. Hybrid two days. Follow up with Priya after the hiring freeze lifts in January.',
+];
 const stages = ['lead', 'ready', 'applied', 'interviewing', 'offer', 'rejected', 'withdrawn', 'ghosted'] as const;
 
 /** n made-up applications, newest first. */
@@ -43,6 +48,8 @@ export function applications(n: number): ApplicationRow[] {
       source: i % 2 === 0 ? 'clip' : 'paste',
       materials: 'letter',
       letterVersion: i % 3 === 0 ? 1 : 0,
+      notes: i % 4 === 1 ? notes[i % notes.length] ?? '' : '',
+      draftWaiting: stage === 'lead' && i % 2 === 0,
       createdAt: created,
       appliedAt: stage === 'lead' || stage === 'ready' ? '' : created,
     };

@@ -2,6 +2,7 @@ package settings_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"strings"
 	"testing"
@@ -46,6 +47,7 @@ func (f *fakeAutostart) Current() (string, bool, error) {
 }
 
 type fixture struct {
+	db   *store.DB
 	svc  *settings.Service
 	rec  *events.Recorder
 	auto *fakeAutostart
@@ -60,7 +62,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatalf("open: %v %+v", err, st)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	f := &fixture{rec: &events.Recorder{}, auto: &fakeAutostart{}, dir: dir}
+	f := &fixture{db: db, rec: &events.Recorder{}, auto: &fakeAutostart{}, dir: dir}
 	f.svc = settings.New(db, events.NewBus(f.rec), f.auto, func() (string, error) { return `C:\Users\Łukasz Ż\AppData\Local\Programs\LeGaJ\legaj.exe`, nil })
 	return f
 }
@@ -92,6 +94,7 @@ func TestR37_SettingsPersistAndEmit(t *testing.T) {
 		FollowUpDays:     10,
 		UpdateCheck:      false,
 		StartWithWindows: false,
+		Appearance:       settings.AppearanceDark,
 	}
 	saved, err := f.svc.Save(ctx, in)
 	if err != nil {
@@ -116,11 +119,13 @@ func TestR37_SettingsPersistAndEmit(t *testing.T) {
 func TestR37_InvalidSettingsRejectedAndNothingSaved(t *testing.T) {
 	f := newFixture(t)
 	bad := map[string]func(*settings.Settings){
-		"model with path":   func(s *settings.Settings) { s.Model = "../x" },
-		"empty model":       func(s *settings.Settings) { s.Model = "" },
-		"unknown materials": func(s *settings.Settings) { s.DefaultMaterials = "resume" },
-		"zero days":         func(s *settings.Settings) { s.FollowUpDays = 0 },
-		"too many days":     func(s *settings.Settings) { s.FollowUpDays = 400 },
+		"model with path":    func(s *settings.Settings) { s.Model = "../x" },
+		"empty model":        func(s *settings.Settings) { s.Model = "" },
+		"unknown materials":  func(s *settings.Settings) { s.DefaultMaterials = "resume" },
+		"zero days":          func(s *settings.Settings) { s.FollowUpDays = 0 },
+		"too many days":      func(s *settings.Settings) { s.FollowUpDays = 400 },
+		"unknown appearance": func(s *settings.Settings) { s.Appearance = "neon" },
+		"empty appearance":   func(s *settings.Settings) { s.Appearance = "" },
 	}
 	for name, mutate := range bad {
 		t.Run(name, func(t *testing.T) {
@@ -219,5 +224,39 @@ func TestR37_RegistryFailureSavesNothing(t *testing.T) {
 	}
 	if got, _ := f.svc.Get(ctx); got != settings.Defaults() {
 		t.Fatalf("settings changed despite the failure: %+v", got)
+	}
+}
+
+// TestR76_AppearanceIsSystemUntilChosen: Appearance starts at System,
+// settings saved before it existed read as System, and a choice is kept.
+func TestR76_AppearanceIsSystemUntilChosen(t *testing.T) {
+	f := newFixture(t)
+	if got := settings.Defaults().Appearance; got != settings.AppearanceSystem {
+		t.Fatalf("default appearance = %q", got)
+	}
+	// V2 stored every setting it knew; Appearance wasn't one of them.
+	v2 := settings.Defaults()
+	v2.FollowUpDays = 9
+	if _, err := f.svc.Save(ctx, v2); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.Tx(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `DELETE FROM settings WHERE key = 'appearance'`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.svc.Get(ctx); err != nil || got.Appearance != settings.AppearanceSystem || got.FollowUpDays != 9 {
+		t.Fatalf("Get = %+v, %v", got, err)
+	}
+	for _, a := range []settings.Appearance{settings.AppearanceLight, settings.AppearanceDark, settings.AppearanceSystem} {
+		in := settings.Defaults()
+		in.Appearance = a
+		if _, err := f.svc.Save(ctx, in); err != nil {
+			t.Fatalf("save %q: %v", a, err)
+		}
+		if got, err := f.svc.Get(ctx); err != nil || got.Appearance != a {
+			t.Fatalf("after saving %q: %+v, %v", a, got, err)
+		}
 	}
 }

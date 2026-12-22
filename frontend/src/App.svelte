@@ -4,6 +4,7 @@
   import Nav from './components/Nav.svelte';
   import SetupChecklist from './components/SetupChecklist.svelte';
   import StartupGate from './components/StartupGate.svelte';
+  import Theme from './components/Theme.svelte';
   import UpdateBanner from './components/UpdateBanner.svelte';
   import { onboardingStore, openWizard, wizard } from './lib/stores/onboarding';
   import { navigate, route } from './lib/stores/route';
@@ -28,6 +29,7 @@
 </script>
 
 <StartupGate>
+  <Theme />
   {#if $onboardingStore.status === 'loading'}
     <p class="muted center">Loading…</p>
   {:else if $wizard.open || firstRun}

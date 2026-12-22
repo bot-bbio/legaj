@@ -91,7 +91,7 @@
     padding: 0.3rem 0.8rem;
     border-radius: 6px;
     background: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
     font-weight: 600;
     text-decoration: none;
     cursor: grab;

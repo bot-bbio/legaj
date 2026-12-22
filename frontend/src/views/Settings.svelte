@@ -4,6 +4,7 @@
   import { errorMessage } from '../lib/errors';
   import { clipStore } from '../lib/stores/clip';
   import { settingsStore } from '../lib/stores/settings';
+  import { APPEARANCES, applyAppearance, toAppearance, type Appearance } from '../lib/theme';
   import Bookmarklet from './Onboarding/Bookmarklet.svelte';
 
   // The form edits a draft. Until the user changes something it follows the
@@ -18,6 +19,35 @@
     const s = $settingsStore;
     if (s.status === 'ready' && !dirty) draft = { ...s.data.settings };
   });
+
+  // Appearance shows the moment it's chosen and saves on its own (R76). An
+  // unsaved edit under Preferences keeps its value, and takes the new mode
+  // along when it's saved.
+  let chosen = $state<Appearance | null>(null);
+  const appearance = $derived(
+    chosen ?? ($settingsStore.status === 'ready' ? toAppearance($settingsStore.data.settings.appearance) : 'system'),
+  );
+  let appearanceBusy = $state(false);
+  let appearanceError = $state('');
+
+  async function chooseAppearance(next: Appearance): Promise<void> {
+    if ($settingsStore.status !== 'ready') return;
+    const saved = $settingsStore.data.settings;
+    chosen = next;
+    appearanceBusy = true;
+    appearanceError = '';
+    applyAppearance(next);
+    try {
+      await api.saveSettings({ ...saved, appearance: next });
+      if (draft) draft = { ...draft, appearance: next };
+    } catch (err) {
+      appearanceError = errorMessage(err);
+      chosen = null;
+      applyAppearance(saved.appearance);
+    } finally {
+      appearanceBusy = false;
+    }
+  }
 
   // Opens by itself when the port moved: the banner leads here (R18).
   let reinstalling = $state(false);
@@ -124,6 +154,27 @@
     {/if}
   </section>
 
+  <section>
+    <h2>Appearance</h2>
+    <fieldset class="modes" disabled={appearanceBusy}>
+      <legend>Colours</legend>
+      {#each APPEARANCES as a (a.id)}
+        <label class="check">
+          <input
+            type="radio"
+            name="appearance"
+            value={a.id}
+            checked={appearance === a.id}
+            onchange={() => void chooseAppearance(a.id)}
+          />
+          <span>{a.label}</span>
+        </label>
+      {/each}
+    </fieldset>
+    <p class="muted hint">System follows Windows' light or dark mode.</p>
+    {#if appearanceError}<p class="error" role="alert">{appearanceError}</p>{/if}
+  </section>
+
   {#if draft}
     <section>
       <h2>Preferences</h2>
@@ -219,13 +270,29 @@
   input[type='number'] {
     width: 6rem;
   }
+  fieldset.modes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.5rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  fieldset.modes legend {
+    width: 100%;
+    margin-bottom: 0.5rem;
+    padding: 0;
+  }
+  .hint {
+    margin: 0.6rem 0 0;
+  }
   button {
     font: inherit;
     padding: 0.45rem 0.9rem;
     border-radius: 6px;
     border: 1px solid var(--accent);
     background: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
     cursor: pointer;
   }
   button.secondary {
@@ -236,6 +303,7 @@
   button.danger {
     background: var(--danger);
     border-color: var(--danger);
+    color: var(--on-danger);
   }
   button:disabled {
     opacity: 0.55;

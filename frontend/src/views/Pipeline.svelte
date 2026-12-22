@@ -379,15 +379,43 @@
     font-size: 0.85em;
   }
   .stage {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
     padding: 0.1rem 0.5rem;
     border-radius: 999px;
     background: var(--hover);
     font-size: 0.85em;
   }
-  .stage-ready,
-  .stage-offer {
-    background: var(--accent-soft);
-    color: var(--accent);
+  /* The stage's brand fill (R76), as a dot beside its name. */
+  .stage::before {
+    content: '';
+    flex: none;
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 50%;
+    background: var(--stage-lead);
+  }
+  .stage-ready::before {
+    background: var(--stage-ready);
+  }
+  .stage-applied::before {
+    background: var(--stage-applied);
+  }
+  .stage-interviewing::before {
+    background: var(--stage-interviewing);
+  }
+  .stage-offer::before {
+    background: var(--stage-offer);
+  }
+  .stage-rejected::before {
+    background: var(--stage-rejected);
+  }
+  .stage-withdrawn::before {
+    background: var(--stage-withdrawn);
+  }
+  .stage-ghosted::before {
+    background: var(--stage-ghosted);
   }
   .stage-rejected,
   .stage-withdrawn,

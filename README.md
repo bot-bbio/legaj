@@ -75,6 +75,7 @@ LeGaJ is a single Windows executable built with [Wails](https://wails.io) v2: a 
 frontend/            Svelte 5 + strict TypeScript UI
   src/lib/api.ts       the only door to Go (generated, typed bindings)
   src/lib/stores/      entity stores: load on use, refetch on Go's change events
+  src/style.css        the brand theme: colour tokens for light and dark, Manrope headings
 main.go, *_api.go    the bound API objects (one per screen); errors are user-safe
 internal/
   core/              boots everything and wires the services
@@ -107,5 +108,7 @@ Data lives in `%LOCALAPPDATA%\LeGaJ`, your documents in the save folder you choo
 ## License and credit
 
 LeGaJ is released under the [MIT License](LICENSE).
+
+It bundles two fonts under the [SIL Open Font License 1.1](https://openfontlicense.org): Manrope for the wordmark and headings, and Tinos for the letters' PDFs. Their licences sit beside them (`frontend/src/assets/fonts/OFL.txt`, `internal/pdf/fonts/OFL.txt`) and are installed in LeGaJ's `licenses` folder.
 
 Made by Roberto Montero ([LinkedIn](https://linkedin.com/in/alvvays)).

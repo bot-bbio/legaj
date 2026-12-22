@@ -13,6 +13,7 @@ vi.mock('./lib/api', () => ({
         steps: ['key', 'resume', 'profile', 'clipper'].map((id) => ({ id, done: true })),
       }),
     clipStatus: () => Promise.resolve({ running: true, port: 47123, needsReinstall: true, message: '' }),
+    setWindowTheme: () => undefined,
     currentResume: () => Promise.resolve({ id: 0, fileName: '', sizeBytes: 0, uploadedAt: '' }),
     getProfile: () =>
       Promise.resolve({
@@ -21,7 +22,7 @@ vi.mock('./lib/api', () => ({
       }),
     getSettings: () =>
       Promise.resolve({
-        settings: { model: 'm', skipReview: false, defaultMaterials: 'letter', followUpDays: 7, updateCheck: true, startWithWindows: false },
+        settings: { model: 'm', skipReview: false, defaultMaterials: 'letter', followUpDays: 7, updateCheck: true, startWithWindows: false, appearance: 'dark' },
         key: { saved: false, masked: '' },
       }),
   },
@@ -64,5 +65,13 @@ describe('R18 clipper banner in the shell', () => {
     await mainNav();
     await userEvent.click(await screen.findByRole('button', { name: /reinstall bookmarklet/i }));
     expect(await screen.findByRole('link', { name: /clip to legaj/i })).toBeInTheDocument();
+  });
+});
+
+describe('R76 appearance', () => {
+  it('the saved appearance takes over once the database is ready', async () => {
+    delete document.documentElement.dataset.theme;
+    await mainNav();
+    await vi.waitFor(() => expect(document.documentElement.dataset.theme).toBe('dark'));
   });
 });

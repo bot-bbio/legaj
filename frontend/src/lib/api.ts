@@ -13,7 +13,12 @@ import * as OnboardingAPI from '../../wailsjs/go/main/OnboardingAPI';
 import * as PipelineAPI from '../../wailsjs/go/main/PipelineAPI';
 import * as ProfileAPI from '../../wailsjs/go/main/ProfileAPI';
 import * as SettingsAPI from '../../wailsjs/go/main/SettingsAPI';
-import { ClipboardSetText } from '../../wailsjs/runtime/runtime';
+import {
+  ClipboardSetText,
+  WindowSetDarkTheme,
+  WindowSetLightTheme,
+  WindowSetSystemDefaultTheme,
+} from '../../wailsjs/runtime/runtime';
 import {
   followups,
   interviews,
@@ -247,6 +252,13 @@ export const api = {
   /** Writes the round's .ics file and opens it in the default calendar app (R31). */
   addToCalendar: (id: number): Promise<void> => InterviewsAPI.AddToCalendar(id),
   suggestQuestions: (roundId: number): Promise<RoundView> => InterviewsAPI.SuggestQuestions(roundId),
+
+  /** The window's title bar follows Settings › Appearance (R76). */
+  setWindowTheme: (appearance: 'system' | 'light' | 'dark'): void => {
+    if (appearance === 'dark') WindowSetDarkTheme();
+    else if (appearance === 'light') WindowSetLightTheme();
+    else WindowSetSystemDefaultTheme();
+  },
 
   /** Puts text on the system clipboard through the Wails runtime. */
   copyText: async (text: string): Promise<void> => {

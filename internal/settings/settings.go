@@ -28,6 +28,26 @@ const (
 	MaterialsBoth    = store.MaterialsBoth
 )
 
+// Appearance is Settings › Appearance (R76): the brand's light or dark
+// mode, or System to follow Windows.
+type Appearance string
+
+// Appearance choices.
+const (
+	AppearanceSystem Appearance = "system"
+	AppearanceLight  Appearance = "light"
+	AppearanceDark   Appearance = "dark"
+)
+
+// Valid reports whether a is one of the choices.
+func (a Appearance) Valid() bool {
+	switch a {
+	case AppearanceSystem, AppearanceLight, AppearanceDark:
+		return true
+	}
+	return false
+}
+
 // Settings are the user's preferences. Keep it a comparable value type.
 type Settings struct {
 	// Model is the Gemini model ID (R5, D21).
@@ -43,6 +63,9 @@ type Settings struct {
 	// StartWithWindows adds LeGaJ to HKCU\...\Run, so the clipper works
 	// right after login (R18, R37).
 	StartWithWindows bool `json:"startWithWindows"`
+	// Appearance picks the brand's light or dark mode, or follows Windows
+	// (R76).
+	Appearance Appearance `json:"appearance"`
 }
 
 // Defaults are the settings before the user changes anything.
@@ -54,6 +77,7 @@ func Defaults() Settings {
 		FollowUpDays:     7,
 		UpdateCheck:      true,
 		StartWithWindows: false,
+		Appearance:       AppearanceSystem,
 	}
 }
 
@@ -70,6 +94,8 @@ func Validate(s Settings) error {
 		return apperr.New(apperr.CodeInvalid, "Enter a Gemini model ID such as "+gemini.DefaultModel+".")
 	case !s.DefaultMaterials.Valid():
 		return apperr.New(apperr.CodeInvalid, "Choose letter, answers, or both as the default materials.")
+	case !s.Appearance.Valid():
+		return apperr.New(apperr.CodeInvalid, "Choose System, Light or Dark for the appearance.")
 	case s.FollowUpDays < minFollowUpDays || s.FollowUpDays > maxFollowUpDays:
 		return apperr.New(apperr.CodeInvalid, fmt.Sprintf("Follow-up delay must be between %d and %d days.", minFollowUpDays, maxFollowUpDays))
 	}

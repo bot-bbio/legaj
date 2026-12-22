@@ -3,6 +3,7 @@
 
   import { NAV_SECTIONS, type SectionId } from '../lib/nav';
   import { DUE_REFRESH_MS, dueStore } from '../lib/stores/due';
+  import Wordmark from './Wordmark.svelte';
 
   interface Props {
     active: SectionId;
@@ -24,6 +25,7 @@
 </script>
 
 <nav aria-label="Main">
+  <p class="brand"><Wordmark /></p>
   <ul>
     {#each NAV_SECTIONS as section (section.id)}
       <li>
@@ -49,6 +51,9 @@
     padding: 1rem 0.75rem;
     border-right: 1px solid var(--border);
     background: var(--surface);
+  }
+  .brand {
+    margin: 0.35rem 0.75rem 1.25rem;
   }
   ul {
     list-style: none;

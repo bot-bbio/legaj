@@ -1,13 +1,47 @@
+/* The brand theme (R76, D53, D58): colours only from the brand docs.
+   Every colour is a token holding its light and its dark value;
+   color-scheme picks one, so System follows Windows with no script, and
+   Settings › Appearance pins Light or Dark through data-theme on <html>.
+   brand.test.ts checks every text token against every background token
+   in both modes (WCAG AA, 4.5:1), and every rule's own pair. */
+@font-face {
+  font-family: 'Manrope';
+  src: url('./assets/fonts/Manrope-wght.ttf') format('truetype');
+  font-weight: 200 800;
+  font-display: block;
+}
+
 :root {
-  --bg: #f7f8fa;
-  --surface: #ffffff;
-  --text: #1c2430;
-  --muted: #5d6878;
-  --border: #e1e5eb;
-  --hover: #eef1f5;
-  --accent: #1f5fbf;
-  --accent-soft: #e4edfb;
-  --danger: #b42318;
+  /* Backgrounds */
+  --bg: light-dark(#f7f8fa, #15191f);
+  --surface: light-dark(#ffffff, #1c2129);
+  --hover: light-dark(#eef1f5, #252c36);
+  --accent-soft: light-dark(#e4edfb, #1f2d44);
+  --border: light-dark(#e1e5eb, #2d343e);
+  /* Text */
+  --text: light-dark(#1c2430, #e6e9ee);
+  --muted: light-dark(#5d6878, #9aa4b2);
+  --accent: light-dark(#1f5fbf, #7fb0ff);
+  --danger: light-dark(#b42318, #ff8a7a);
+  /* Text on the strong fills */
+  --on-accent: light-dark(#ffffff, #15191f);
+  --on-danger: light-dark(#ffffff, #15191f);
+  /* The mark: Ink (white when dark), and the J in Blue (Sky when dark) on
+     a Blue tile (#252c36 when dark). */
+  --wordmark: light-dark(#1c2430, #ffffff);
+  --wordmark-j: light-dark(#1f5fbf, #7fb0ff);
+  --tile: light-dark(#1f5fbf, #252c36);
+  /* Stage fills, never text: Lead to Interviewing are Blue (Sky when dark)
+     at 40, 60, 80 and 100 %; Offer is Sun Amber; the closed stages are
+     muted (D68, for the user to confirm). */
+  --stage-lead: light-dark(#a5bfe5, #3f5579);
+  --stage-ready: light-dark(#799fd9, #5574a5);
+  --stage-applied: light-dark(#4c7fcc, #6a92d2);
+  --stage-interviewing: light-dark(#1f5fbf, #7fb0ff);
+  --stage-offer: #ffb43a;
+  --stage-rejected: light-dark(#b8877f, #9a6a63);
+  --stage-withdrawn: light-dark(#8d97a5, #5f6978);
+  --stage-ghosted: light-dark(#c3cad3, #3a414c);
 
   color-scheme: light dark;
   font-family: 'Segoe UI', system-ui, sans-serif;
@@ -16,19 +50,18 @@
   color: var(--text);
   background: var(--bg);
 }
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #15191f;
-    --surface: #1c2129;
-    --text: #e6e9ee;
-    --muted: #9aa4b2;
-    --border: #2d343e;
-    --hover: #252c36;
-    --accent: #7fb0ff;
-    --accent-soft: #1f2d44;
-    --danger: #ff8a7a;
-  }
+/* Manrope ExtraBold for the wordmark and headings; text stays Segoe UI. */
+h1, h2, h3, .wordmark {
+  font-family: 'Manrope', 'Segoe UI', system-ui, sans-serif;
+  font-weight: 800;
+  letter-spacing: -0.01em;
 }
 
 * {
@@ -111,8 +144,13 @@ button {
   border-radius: 6px;
   border: 1px solid var(--accent);
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   cursor: pointer;
+  transition:
+    background-color 120ms,
+    border-color 120ms,
+    color 120ms,
+    opacity 120ms;
 }
 button.secondary {
   background: transparent;
@@ -122,6 +160,7 @@ button.secondary {
 button.danger {
   background: var(--danger);
   border-color: var(--danger);
+  color: var(--on-danger);
 }
 button:disabled {
   opacity: 0.55;

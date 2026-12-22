@@ -75,6 +75,7 @@ export function baseData(rows = 60): FakeData {
         followUpDays: 7,
         updateCheck: false,
         startWithWindows: false,
+        appearance: 'system',
       },
       key: { saved: true, masked: '••••WXYZ' },
     },

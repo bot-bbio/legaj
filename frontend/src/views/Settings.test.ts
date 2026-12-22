@@ -13,6 +13,7 @@ const base: Settings = {
   followUpDays: 7,
   updateCheck: true,
   startWithWindows: false,
+  appearance: 'system',
 };
 const view = (saved: boolean): SettingsView => ({
   settings: { ...base },
@@ -28,6 +29,7 @@ const api = {
     Promise.resolve({ running: true, port: 47123, needsReinstall: false, message: '' }),
   ),
   copyText: vi.fn<(text: string) => Promise<void>>(),
+  setWindowTheme: vi.fn<(a: string) => void>(),
 };
 vi.mock('../lib/api', () => ({ api }));
 
@@ -143,5 +145,46 @@ describe('R18 clipper in Settings', () => {
     api.clipStatus.mockResolvedValue(clip(true));
     render(SettingsView_);
     expect(await screen.findByRole('link', { name: /clip to legaj/i })).toBeInTheDocument();
+  });
+});
+
+describe('R76 appearance', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    delete document.documentElement.dataset.theme;
+    api.getSettings.mockResolvedValue(view(true));
+    api.saveSettings.mockImplementation((s) => Promise.resolve({ settings: s, key: { saved: true, masked: '••••WXYZ' } }));
+  });
+
+  it('shows the saved choice; choosing Dark shows it at once and saves it', async () => {
+    render(SettingsView_);
+    expect(await screen.findByRole('radio', { name: 'System' })).toBeChecked();
+    await userEvent.click(screen.getByRole('radio', { name: 'Dark' }));
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(api.setWindowTheme).toHaveBeenLastCalledWith('dark');
+    expect(api.saveSettings).toHaveBeenCalledWith({ ...base, appearance: 'dark' });
+    expect(screen.getByRole('radio', { name: 'Dark' })).toBeChecked();
+  });
+
+  it('a failed save puts the saved mode back', async () => {
+    api.saveSettings.mockRejectedValue('LeGaJ couldn’t save your settings. Try again.');
+    render(SettingsView_);
+    await userEvent.click(await screen.findByRole('radio', { name: 'Light' }));
+    expect(await screen.findByText('LeGaJ couldn’t save your settings. Try again.')).toBeInTheDocument();
+    expect(document.documentElement.dataset.theme).toBe('system');
+    expect(api.setWindowTheme).toHaveBeenLastCalledWith('system');
+    expect(screen.getByRole('radio', { name: 'System' })).toBeChecked();
+  });
+
+  it('an unsaved preference keeps its value, and saving it keeps the new mode', async () => {
+    render(SettingsView_);
+    const days = await screen.findByLabelText(/follow up after/i);
+    await userEvent.clear(days);
+    await userEvent.type(days, '12');
+    await userEvent.click(screen.getByRole('radio', { name: 'Dark' }));
+    expect(api.saveSettings).toHaveBeenLastCalledWith({ ...base, appearance: 'dark' });
+    expect(days).toHaveValue(12);
+    await userEvent.click(screen.getByRole('button', { name: /save settings/i }));
+    expect(api.saveSettings).toHaveBeenLastCalledWith({ ...base, followUpDays: 12, appearance: 'dark' });
   });
 });

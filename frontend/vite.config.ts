@@ -28,6 +28,9 @@ export default defineConfig({
     // Timeouts are unchanged: a test that's slow alone still fails.
     maxWorkers: 2,
     environment: 'jsdom',
+    // brand.test.ts reads the stylesheet's text (R76); other CSS stays
+    // unprocessed in tests, as by default.
+    css: { include: [/[\\/]src[\\/]style\.css/] },
     include: ['src/**/*.test.ts'],
     setupFiles: ['./vitest-setup.ts'],
   },

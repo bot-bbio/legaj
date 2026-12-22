@@ -539,3 +539,53 @@ func TestR10_NoTailorReferences(t *testing.T) {
 		t.Fatalf("D12: tailoring is out of scope forever, but %d line(s) mention it:\n%s", len(hits), strings.Join(hits, "\n"))
 	}
 }
+
+// ---------------------------------------------------------------------------
+// R58: the timing check runs without the race detector (D73)
+// ---------------------------------------------------------------------------
+
+// TestR58_TimingCheckRunsWithoutRace: the race detector slows code several
+// times over, so R58's "1,000 files in 200 ms" bar is checked in a build
+// without it, like the app users run. The test lives in a `!race` file, which
+// `go test -race` leaves out, so verify must run it in a step of its own and
+// insist that it passed: otherwise it would silently run nowhere. The race
+// run gets a 20-minute budget, since a busy PC takes the slowest packages
+// past go test's default 10 minutes (D73).
+func TestR58_TimingCheckRunsWithoutRace(t *testing.T) {
+	root := repoRoot(t)
+	timing, err := os.ReadFile(filepath.Join(root, "internal", "files", "list_timing_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(timing, []byte("//go:build !race")) {
+		t.Error("internal/files/list_timing_test.go must start with //go:build !race")
+	}
+	if !bytes.Contains(timing, []byte("func TestR58_AThousandFilesListQuickly(")) {
+		t.Error("internal/files/list_timing_test.go must hold TestR58_AThousandFilesListQuickly")
+	}
+
+	verify, err := os.ReadFile(filepath.Join(root, "scripts", "verify.ps1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"& $go test -race -count=1 -timeout 20m ./...",
+		"--- PASS: TestR58_AThousandFilesListQuickly",
+	} {
+		if !bytes.Contains(verify, []byte(want)) {
+			t.Errorf("scripts/verify.ps1 lacks %q", want)
+		}
+	}
+	runs := 0
+	for _, line := range strings.Split(string(verify), "\n") {
+		if strings.Contains(line, "-run '^TestR58_AThousandFilesListQuickly$' ./internal/files/") {
+			runs++
+			if strings.Contains(line, "-race") {
+				t.Errorf("scripts/verify.ps1 runs the timing check under -race: %s", strings.TrimSpace(line))
+			}
+		}
+	}
+	if runs != 1 {
+		t.Errorf("scripts/verify.ps1 runs TestR58_AThousandFilesListQuickly on its own %d times, want 1", runs)
+	}
+}

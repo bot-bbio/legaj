@@ -102,7 +102,24 @@ $testHome = Join-Path ([IO.Path]::GetTempPath()) ('legaj-verify-' + [guid]::NewG
 New-Item -ItemType Directory -Path $testHome | Out-Null
 $env:LEGAJ_HOME = $testHome
 try {
-    Invoke-Step 'go test -race' { & $go test -race -count=1 ./... }
+    # 20 minutes per package, not go test's default 10: on a busy PC the
+    # slowest packages under -race pass 10 minutes while being fine (D73).
+    Invoke-Step 'go test -race' { & $go test -race -count=1 -timeout 20m ./... }
+    # Timing bars are checked without the race detector, which slows code
+    # several times over; the app users run is never built with it. The test
+    # is in a `!race` file, so -race above leaves it out. -v and the PASS check
+    # make sure it really ran here, since a -run that matches nothing still
+    # prints ok (D73; TestR58_TimingCheckRunsWithoutRace guards this step).
+    Invoke-Step 'go test (timing, no -race)' {
+        $out = & $go test -count=1 -v -run '^TestR58_AThousandFilesListQuickly$' ./internal/files/ 2>&1
+        $code = $LASTEXITCODE
+        $out | ForEach-Object { Write-Host $_ }
+        if ($code -eq 0 -and -not ($out | Select-String -SimpleMatch -Quiet '--- PASS: TestR58_AThousandFilesListQuickly')) {
+            Write-Host 'The timing check did not run.' -ForegroundColor Red
+            $code = 1
+        }
+        $global:LASTEXITCODE = $code
+    }
 } finally {
     Remove-Item Env:\LEGAJ_HOME
     Remove-Item -LiteralPath $testHome -Recurse -Force -ErrorAction SilentlyContinue

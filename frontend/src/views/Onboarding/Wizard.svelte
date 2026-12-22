@@ -42,7 +42,7 @@
     try {
       await api.finishOnboarding();
       closeWizard();
-      navigate('profile');
+      navigate('home');
     } catch (err) {
       failure = errorMessage(err);
     } finally {

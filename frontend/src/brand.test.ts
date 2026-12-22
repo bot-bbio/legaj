@@ -95,7 +95,7 @@ const TEXT = ['text', 'muted', 'accent', 'danger', 'wordmark', 'wordmark-j'];
 const BACKGROUNDS = ['bg', 'surface', 'hover', 'accent-soft'];
 const FILLS: Record<string, string> = { accent: 'on-accent', danger: 'on-danger', text: 'bg' };
 // Colours that are only ever fills: Sun Amber is never text (R76).
-const FILL_ONLY = /^(stage-|tile$|border$)/;
+const FILL_ONLY = /^(stage-|sun$|tile$|on-tile$|border$)/;
 
 describe('R76 contrast', () => {
   it("the contrast maths matches WCAG's", () => {
@@ -215,6 +215,7 @@ describe('R76 tokens', () => {
     expect(token('accent', 'dark').toLowerCase()).toBe('#7fb0ff'); // Sky
     expect(token('accent-soft', 'light').toLowerCase()).toBe('#e4edfb'); // Mist
     expect(token('bg', 'dark').toLowerCase()).toBe('#15191f'); // Night
+    expect(token('sun', 'light').toLowerCase()).toBe('#ffb43a'); // Sun Amber
     expect(token('tile', 'light').toLowerCase()).toBe('#1f5fbf');
     expect(token('tile', 'dark').toLowerCase()).toBe('#252c36'); // the dark tile
     expect(token('wordmark-j', 'dark').toLowerCase()).toBe('#7fb0ff');

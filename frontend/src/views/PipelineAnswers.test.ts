@@ -129,8 +129,8 @@ describe('R25 answers inside Pipeline', () => {
     expect(api.generateAnswers).toHaveBeenCalledWith(7, '');
   });
 
-  it('R1 the nav still has exactly 5 sections', () => {
-    expect(NAV_SECTIONS.map((s) => s.label)).toEqual(['Profile', 'Pipeline', 'Follow-ups', 'Interviews', 'Settings']);
+  it('R43 the Answer bank never becomes a tab', () => {
+    expect(NAV_SECTIONS.map((s) => s.label)).toEqual(['Home', 'Pipeline', 'Interviews', 'Files', 'Profile', 'Settings', 'Help']);
   });
 });
 

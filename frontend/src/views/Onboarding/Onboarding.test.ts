@@ -125,7 +125,7 @@ describe('R7 onboarding', () => {
     expect(screen.getByRole('button', { name: /finish/i })).toBeInTheDocument();
   });
 
-  it('Finish lands on a filled Profile without a reload, with the target role as entered (U1)', async () => {
+  it('Finish lands on Home (R44), and Profile shows the filled profile without a reload, the target role as entered (U1)', async () => {
     const reload = vi.fn();
     Object.defineProperty(window, 'location', { value: { ...window.location, reload }, configurable: true });
     api.uploadResume.mockResolvedValue({
@@ -149,7 +149,8 @@ describe('R7 onboarding', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: /finish/i }));
     const nav = await screen.findByRole('navigation', { name: 'Main' });
-    expect(within(nav).getByRole('button', { current: 'page' })).toHaveTextContent('Profile');
+    expect(within(nav).getByRole('button', { current: 'page' })).toHaveTextContent('Home');
+    await userEvent.click(within(nav).getByRole('button', { name: 'Profile' }));
     expect(await screen.findByDisplayValue('Ada Lovelace')).toBeInTheDocument();
     expect(screen.getByDisplayValue('Junior Data Engineer (remote)')).toBeInTheDocument();
     expect(reload).not.toHaveBeenCalled();

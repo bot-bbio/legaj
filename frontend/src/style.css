@@ -31,6 +31,8 @@
   --wordmark: light-dark(#1c2430, #ffffff);
   --wordmark-j: light-dark(#1f5fbf, #7fb0ff);
   --tile: light-dark(#1f5fbf, #252c36);
+  --on-tile: #ffffff;
+  --sun: #ffb43a;
   /* Stage fills, never text: Lead to Interviewing are Blue (Sky when dark)
      at 40, 60, 80 and 100 %; Offer is Sun Amber; the closed stages are
      muted (D68, for the user to confirm). */

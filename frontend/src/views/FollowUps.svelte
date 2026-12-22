@@ -189,7 +189,7 @@
 </script>
 
 <div class="title">
-  <h1>Follow-ups</h1>
+  <h2>Follow-ups</h2>
   <label class="field client">
     <span>Send with</span>
     <select bind:value={client}>

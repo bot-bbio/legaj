@@ -35,21 +35,43 @@ async function mainNav(): Promise<HTMLElement> {
   return screen.findByRole('navigation', { name: 'Main' });
 }
 
-describe('R1 navigation', () => {
-  it('TestR1_NavOrder: shows exactly the five sections, in order', async () => {
+describe('R44 navigation', () => {
+  it('the top bar holds exactly the seven tabs, in order', async () => {
     const nav = await mainNav();
     const labels = within(nav)
       .getAllByRole('button')
       .map((button) => button.textContent.trim());
     // Hard-coded on purpose: the test must not import the list it checks.
-    expect(labels).toEqual(['Profile', 'Pipeline', 'Follow-ups', 'Interviews', 'Settings']);
+    expect(labels).toEqual(['Home', 'Pipeline', 'Interviews', 'Files', 'Profile', 'Settings', 'Help']);
   });
 
-  it('TestR1_ProfileIsDefault: Profile is the current section on start (U8)', async () => {
+  it('Home is the current tab on start', async () => {
     const nav = await mainNav();
     const current = within(nav).getByRole('button', { current: 'page' });
-    expect(current).toHaveTextContent('Profile');
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Profile');
+    expect(current).toHaveTextContent('Home');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Home');
+  });
+
+  it('the tabs sit in the bar at the top; there is no sidebar', async () => {
+    const nav = await mainNav();
+    expect(screen.getByRole('banner')).toContainElement(nav);
+    expect(screen.getAllByRole('navigation')).toHaveLength(1);
+    expect(screen.queryByRole('complementary')).toBeNull();
+  });
+
+  it('Interviews shows the follow-ups under it', async () => {
+    const nav = await mainNav();
+    await userEvent.click(within(nav).getByRole('button', { name: 'Interviews' }));
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Interviews');
+    expect(screen.getByRole('heading', { level: 2, name: 'Follow-ups' })).toBeInTheDocument();
+  });
+
+  it('Files and Help open their own views', async () => {
+    const nav = await mainNav();
+    for (const tab of ['Files', 'Help']) {
+      await userEvent.click(within(nav).getByRole('button', { name: tab }));
+      expect(await screen.findByRole('heading', { level: 1, name: tab })).toBeInTheDocument();
+    }
   });
 
   it('switches the view when a section is chosen', async () => {

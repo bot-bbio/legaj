@@ -119,11 +119,19 @@ func (s *Service) Current(ctx context.Context) (Folder, error) {
 	return Folder{Path: path, Chosen: chosen, Synced: files.SyncedBy(path)}, nil
 }
 
-type querier interface {
+// Querier reads a row: the database's reader, or a transaction.
+type Querier interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-func (s *Service) chosen(ctx context.Context, q querier) (string, bool, error) {
+// ChosenIn returns the folder the user chose, read through q. Read in a
+// write transaction, it's the folder as it is while the writer is held,
+// after any change of folder has committed (G3-S3-2).
+func (s *Service) ChosenIn(ctx context.Context, q Querier) (path string, chosen bool, err error) {
+	return s.chosen(ctx, q)
+}
+
+func (s *Service) chosen(ctx context.Context, q Querier) (string, bool, error) {
 	var raw string
 	err := q.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, settingsKey).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -168,7 +176,11 @@ func (s *Service) Check(path string) Check {
 		probeIn = parent
 	}
 	c.Exists = probeIn == clean
-	if err := probe(probeIn); err != nil {
+	check := probe
+	if !c.Exists {
+		check = probeNew
+	}
+	if err := check(probeIn); err != nil {
 		c.Reason = apperr.UserMessage(err)
 		return c
 	}
@@ -193,6 +205,24 @@ func (s *Service) validPath(path string) (string, error) {
 
 // probe creates and deletes a file in dir: the only sure test that
 // LeGaJ can write there (R54).
+// probeNew checks that a folder can be made in dir and a file saved in
+// it, as Choose does for a folder that doesn't exist yet: a drive root
+// such as C:\ lets users make folders but not files (G3-CR3).
+func probeNew(dir string) error {
+	sub, err := os.MkdirTemp(dir, ".legaj-write-test-*")
+	if err != nil {
+		if errors.Is(err, fs.ErrPermission) {
+			return apperr.Wrap(err, apperr.CodeInvalid, "Windows doesn't let LeGaJ make that folder. Choose another one.")
+		}
+		return apperr.Wrap(err, apperr.CodeInvalid, "LeGaJ couldn't make that folder. Choose another one.")
+	}
+	err = probe(sub)
+	if rmErr := os.Remove(sub); rmErr != nil && err == nil {
+		err = apperr.Wrap(rmErr, apperr.CodeInvalid, "LeGaJ could make a folder there but not delete it. Choose another one.")
+	}
+	return err
+}
+
 func probe(dir string) error {
 	f, err := os.CreateTemp(dir, ".legaj-write-test-*")
 	if err != nil {
@@ -324,7 +354,9 @@ func (s *Service) move(ctx context.Context, tx *sql.Tx, from, to string, done *u
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(to, f.rel)), 0o700); err != nil {
 			return apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't create its folders there.")
 		}
-		rel, err := files.FreeName(to, f.rel, func(dst string) error { return files.MoveNoReplace(src, dst) })
+		// MoveAll: across drives, a file that couldn't leave the old folder
+		// fails the move rather than staying behind as a copy (G3-S3-3).
+		rel, err := files.FreeName(to, f.rel, func(dst string) error { return files.MoveAll(src, dst) })
 		if err != nil {
 			return apperr.Wrap(err, apperr.CodeStorage, fmt.Sprintf("LeGaJ couldn't move %s. If it's open in another program, close it and try again. Nothing was moved.", filepath.Base(f.rel)))
 		}

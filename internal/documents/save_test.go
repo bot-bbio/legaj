@@ -46,7 +46,7 @@ func (f *fixture) withSaveFolder(t *testing.T) (string, *binner) {
 	t.Helper()
 	save := t.TempDir()
 	b := &binner{}
-	f.svc.UseSaveFolder(func(context.Context) (string, bool, error) { return save, true, nil })
+	f.svc.UseSaveFolder(func(context.Context, documents.Querier) (string, bool, error) { return save, true, nil })
 	f.svc.UseFiles(b)
 	return save, b
 }
@@ -249,7 +249,7 @@ func TestR55_NoWriteReplacesAFile(t *testing.T) {
 // (R56).
 func TestR55_UntilAFolderIsChosenLettersStayInTheDataFolder(t *testing.T) {
 	f := newFixture(t)
-	f.svc.UseSaveFolder(func(context.Context) (string, bool, error) { return `C:\never`, false, nil })
+	f.svc.UseSaveFolder(func(context.Context, documents.Querier) (string, bool, error) { return `C:\never`, false, nil })
 	got := f.approve(t, f.app(t, "Acme", "Dev"), "Hi.")
 	if !strings.HasPrefix(got, filepath.Join(f.dir, documents.Folder)+`\`) {
 		t.Fatalf("path = %q, want the data folder", got)
@@ -487,6 +487,95 @@ func TestR55_ARecordPointingOutsideIsNeverFollowed(t *testing.T) {
 	}
 	if _, err := os.Stat(outside); err != nil {
 		t.Fatal("the file outside the save folder was deleted")
+	}
+}
+
+// TestR55_TheSaveFolderIsReadWhereTheLetterIsRecorded: an approval, Make
+// it again and Locate… read the save folder inside their write
+// transaction, so a change of folder that commits while they wait for the
+// writer is the one they use: a letter is never written into the old
+// folder and recorded against the new one (G3-S3-2). The callback answers
+// the reader with the old folder, as a reader's snapshot can during the
+// change, and the transaction with the new one.
+func TestR55_TheSaveFolderIsReadWhereTheLetterIsRecorded(t *testing.T) {
+	f := newFixture(t)
+	old, moved := t.TempDir(), t.TempDir()
+	f.svc.UseSaveFolder(func(_ context.Context, q documents.Querier) (string, bool, error) {
+		if _, inTx := q.(*sql.Tx); inTx {
+			return moved, true, nil
+		}
+		return old, true, nil
+	})
+	f.svc.UseFiles(&binner{})
+	letters := func(dir string) []string {
+		t.Helper()
+		found, err := filepath.Glob(filepath.Join(dir, "*", "*.pdf"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return found
+	}
+	id := f.app(t, "Acme", "Dev")
+	if _, err := f.svc.WriteLetter(ctx, id, letter("One.")); err != nil {
+		t.Fatal(err)
+	}
+	if got := letters(moved); len(got) != 1 || len(letters(old)) != 0 {
+		t.Fatalf("approval: %v in the new folder, %v in the old one; want it in the new one", got, letters(old))
+	}
+	if err := os.Remove(letters(moved)[0]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Remake(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if got := letters(moved); len(got) != 1 || len(letters(old)) != 0 {
+		t.Fatalf("Make it again: %v in the new folder, %v in the old one; want it in the new one", got, letters(old))
+	}
+	// Locate… checked the file against the old folder: it's refused, to
+	// be chosen again in the new one.
+	stray := filepath.Join(old, "Cover Letters", "Acme.pdf")
+	if err := os.MkdirAll(filepath.Dir(stray), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(stray, []byte("%PDF-1.7\nx\n%%EOF\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Locate(ctx, id, stray); apperr.CodeOf(err) != apperr.CodeConflict {
+		t.Fatalf("Locate across a change of folder = %v, want a conflict", err)
+	}
+}
+
+// TestR81_LocateRefusesTheResumeCopy: Locate… never points a letter at the
+// copy of a resume LeGaJ keeps in the save folder, whatever its case: the
+// next resume files that copy in Old Docs, and the letter would go
+// missing (G3-CR4).
+func TestR81_LocateRefusesTheResumeCopy(t *testing.T) {
+	f := newFixture(t)
+	save, _ := f.withSaveFolder(t)
+	mine := f.app(t, "Acme", "Dev")
+	if err := os.Remove(f.approve(t, mine, "One.")); err != nil {
+		t.Fatal(err)
+	}
+	copied := filepath.Join(save, "Resumes", "Ada CV.pdf")
+	if err := os.MkdirAll(filepath.Dir(copied), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(copied, []byte("%PDF-1.7\nAda\n%%EOF\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := f.db.Tx(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO resume_files (file_name, stored_path, mime_type, sha256, size_bytes, uploaded_at, saved_path)
+			VALUES ('Ada CV.pdf', 'resumes/ada.pdf', 'application/pdf', 'ada', 1, '2026-12-22T09:00:00.000Z', ?)`, filepath.Join("Resumes", "ada cv.pdf"))
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Locate(ctx, mine, copied); apperr.CodeOf(err) != apperr.CodeInvalid || !strings.Contains(apperr.UserMessage(err), "resume") {
+		t.Fatalf("Locate(the resume's copy) = %v, want refused, naming the resume", err)
+	}
+	if lf, err := f.svc.LatestFile(ctx, mine); err != nil || !lf.Missing {
+		t.Fatalf("a refused Locate changed the letter: %+v, %v", lf, err)
 	}
 }
 

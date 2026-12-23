@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,9 +35,15 @@ func rereadReply(ai.Request) (string, error) {
 
 func newRereadApp(t *testing.T) (*App, *core.Core) {
 	t.Helper()
+	return newRereadAppWith(t, rereadReply)
+}
+
+// newRereadAppWith is newRereadApp with every read answered by respond.
+func newRereadAppWith(t *testing.T, respond func(ai.Request) (string, error)) (*App, *core.Core) {
+	t.Helper()
 	c, st, err := core.Boot(context.Background(), core.Options{
 		Dir: testenv.Isolate(t), Now: time.Now, Emitter: &events.Recorder{},
-		Secrets: secrets.NewMemory(), Autostart: noAutostart{}, AI: &aitest.Fake{Respond: rereadReply},
+		Secrets: secrets.NewMemory(), Autostart: noAutostart{}, AI: &aitest.Fake{Respond: respond},
 		KeyTester: func(context.Context, string) error { return nil },
 		Exe:       func() (string, error) { return `C:\LeGaJ\legaj.exe`, nil },
 		Launcher:  &launches{},
@@ -134,6 +141,44 @@ func TestR64_ReReadThroughTheBindings(t *testing.T) {
 				t.Errorf("%s: %+v", id, c)
 			}
 		}
+	}
+}
+
+// TestR62_AReReadListsWhatWasLeftOut: the re-read the Profile tab shows
+// lists what the read left out, by section, and the draft lacks it
+// (G3-S1A-2).
+func TestR62_AReReadListsWhatWasLeftOut(t *testing.T) {
+	app, _ := newRereadAppWith(t, func(ai.Request) (string, error) {
+		b, err := json.Marshal(map[string]any{
+			"fullName": "Ada King", "email": "ada at king dot example", "phone": "", "location": "Ockham",
+			"headline": "Countess", "summary": "First programmer.",
+			"links":       []any{map[string]any{"label": "Code", "url": "javascript:alert(1)"}},
+			"experiences": []any{}, "education": []any{}, "projects": []any{}, "skills": []any{}, "sections": []any{},
+		})
+		return string(b), err
+	})
+	api := &ProfileAPI{app: app}
+	_, svc, err := app.services()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Resume.Store(app.ctx, "cv.txt", []byte("Ada King\nada at king dot example\n")); err != nil {
+		t.Fatal(err)
+	}
+	rr, err := api.ReReadResume()
+	if err != nil || rr.Draft == nil || rr.ParseError != "" {
+		t.Fatalf("re-read = %+v, %v", rr, err)
+	}
+	if rr.Draft.Email != "" || rr.Draft.GitHub != "" || len(rr.Draft.Links) != 0 {
+		t.Fatalf("the draft kept what was left out: %+v", rr.Draft)
+	}
+	var email, link bool
+	for _, is := range rr.Issues {
+		email = email || is.Section == "About you" && strings.Contains(is.What, "ada at king dot example")
+		link = link || is.Section == "Links" && strings.Contains(is.What, "javascript:alert(1)")
+	}
+	if !email || !link {
+		t.Fatalf("issues = %+v, want the email under About you and the link under Links", rr.Issues)
 	}
 }
 

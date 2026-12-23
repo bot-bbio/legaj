@@ -18,7 +18,7 @@ const maxImportExperiences = 20
 // Issue is one field a resume read left blank or one list entry it left
 // out (R62), for the review step to list.
 type Issue struct {
-	Section string `json:"section"` // Contact, Links, Experience, Education, Projects, Skills, Sections
+	Section string `json:"section"` // a Profile heading: About you, Links, Experience and so on
 	Item    string `json:"item"`    // the entry ("Intern, AT&T"), or "" for the section itself
 	What    string `json:"what"`    // what was blanked or left out, and why
 }
@@ -124,6 +124,18 @@ func cut[T any](r *reader, section, nouns string, in []T, n int, name func(T) st
 	return in[:n]
 }
 
+// The sections a read's issues name are the Profile screen's headings, so
+// the user finds what was left out where they edit it (R62, G3-S1A-5).
+const (
+	sectionAbout      = "About you"
+	sectionLinks      = "Links"
+	sectionExperience = "Experience"
+	sectionEducation  = "Education"
+	sectionProjects   = "Projects"
+	sectionSkills     = "Skills"
+	sectionExtra      = "Extra sections"
+)
+
 // entry names a list entry by its two main fields ("Intern, AT&T").
 func entry(fallback string, parts ...string) string {
 	var keep []string
@@ -149,7 +161,7 @@ func read(text string) (Draft, error) {
 		return Draft{}, errors.New("model output does not decode")
 	}
 	r := &reader{issues: []Issue{}}
-	const contact = "Contact"
+	const contact = sectionAbout
 	p := profile.Profile{
 		FullName: r.text(contact, "", "Name", m.FullName, profile.MaxShort),
 		Phone:    r.text(contact, "", "Phone", m.Phone, profile.MaxShort),
@@ -182,7 +194,7 @@ func read(text string) (Draft, error) {
 // linkedin.com link, the first github.com link, then the first other link
 // (a personal site). The rest stay other links.
 func (r *reader) links(p *profile.Profile, in []modelLink) {
-	const section = "Links"
+	const section = sectionLinks
 	var others []profile.Link
 	for i, l := range in {
 		item := entry(fmt.Sprintf("Link %d", i+1), l.Label)
@@ -205,7 +217,7 @@ func (r *reader) links(p *profile.Profile, in []modelLink) {
 }
 
 func (r *reader) experiences(p *profile.Profile, in []modelExperience) {
-	const section = "Experience"
+	const section = sectionExperience
 	for i, e := range in {
 		item := entry(fmt.Sprintf("Job %d", i+1), e.Title, e.Company)
 		x := profile.Experience{
@@ -228,7 +240,7 @@ func (r *reader) experiences(p *profile.Profile, in []modelExperience) {
 }
 
 func (r *reader) education(p *profile.Profile, in []modelEducation) {
-	const section = "Education"
+	const section = sectionEducation
 	for i, e := range in {
 		item := entry(fmt.Sprintf("Entry %d", i+1), e.Degree, e.School)
 		x := profile.Education{
@@ -252,7 +264,7 @@ func (r *reader) education(p *profile.Profile, in []modelEducation) {
 }
 
 func (r *reader) projects(p *profile.Profile, in []modelProject) {
-	const section = "Projects"
+	const section = sectionProjects
 	for i, pr := range in {
 		item := entry(fmt.Sprintf("Project %d", i+1), pr.Name)
 		x := profile.Project{
@@ -274,7 +286,7 @@ func (r *reader) projects(p *profile.Profile, in []modelProject) {
 }
 
 func (r *reader) skills(p *profile.Profile, in []modelSkillGroup) {
-	const section = "Skills"
+	const section = sectionSkills
 	for i, g := range in {
 		item := entry(fmt.Sprintf("Group %d", i+1), g.Category)
 		x := profile.SkillGroup{
@@ -289,7 +301,7 @@ func (r *reader) skills(p *profile.Profile, in []modelSkillGroup) {
 }
 
 func (r *reader) sections(p *profile.Profile, in []modelSection) {
-	const section = "Sections"
+	const section = sectionExtra
 	for i, s := range in {
 		item := entry(fmt.Sprintf("Section %d", i+1), s.Title)
 		x := profile.Section{

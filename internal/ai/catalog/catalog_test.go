@@ -58,15 +58,23 @@ func (m *memMeta) SetMeta(_ context.Context, key, value string) error {
 	return nil
 }
 
-// fakeLister returns its models or its error and counts the calls.
+// fakeLister returns its models or its error and counts the calls. during,
+// when set, runs while a listing is under way.
 type fakeLister struct {
 	mu     sync.Mutex
 	models []ai.ModelInfo
 	err    error
 	calls  int
+	during func()
 }
 
 func (f *fakeLister) ListModels(context.Context) ([]ai.ModelInfo, error) {
+	f.mu.Lock()
+	during := f.during
+	f.mu.Unlock()
+	if during != nil {
+		during()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls++
@@ -197,6 +205,67 @@ func TestR67_ListedAtMostOncePer24Hours(t *testing.T) {
 	}
 	if n := h.lister.count(); n != 2 {
 		t.Fatalf("%d listings after 24 h, want 2", n)
+	}
+}
+
+// TestR67_ResetListsAgainAndDropsNothing: a new key's catalog lists again
+// at once, within the 24 hours too, and a model the old key's list had
+// isn't announced as gone: the two lists belong to different keys. A
+// listing that was under way when the key changed is the old key's, so
+// it's dropped (G3-S1A-4).
+func TestR67_ResetListsAgainAndDropsNothing(t *testing.T) {
+	h := newHarness()
+	h.lister.set(infos(newLite, newFlash), nil)
+	h.choices = []catalog.Choice{{ID: newFlash, On: true}}
+	c := h.catalog()
+	if err := c.RefreshIfStale(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Reset(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Order(ctx); !slices.Equal(got, []string{seedID}) {
+		t.Fatalf("Order after a reset = %v, want the seed until the new key lists", got)
+	}
+	if again := h.catalog(); !slices.Equal(again.Order(ctx), []string{seedID}) {
+		t.Fatalf("a restart after a reset ordered %v: the reset isn't on disk", again.Order(ctx))
+	}
+	h.now = t0.Add(time.Hour)
+	h.lister.set(infos(newLite), nil)
+	if err := c.RefreshIfStale(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := h.lister.count(); n != 2 {
+		t.Fatalf("%d listings, want a new one for the new key", n)
+	}
+	if got := c.Order(ctx); !slices.Equal(got, []string{newLite}) {
+		t.Fatalf("Order = %v, want the new key's list", got)
+	}
+	if gone := c.Gone(ctx); len(gone) != 0 {
+		t.Fatalf("gone = %v; a model the old key had isn't gone", gone)
+	}
+
+	// The key changes while a listing is under way: its answer is dropped.
+	h.lister.set(infos(oldLite), nil)
+	h.lister.during = func() {
+		if err := c.Reset(ctx); err != nil {
+			t.Error(err)
+		}
+	}
+	h.now = t0.Add(26 * time.Hour)
+	if err := c.RefreshIfStale(ctx); err != nil {
+		t.Fatal(err)
+	}
+	h.lister.during = nil
+	if got := c.Order(ctx); !slices.Equal(got, []string{seedID}) {
+		t.Fatalf("Order = %v; the old key's listing was kept", got)
+	}
+	h.lister.set(infos(newFlash), nil)
+	if err := c.RefreshIfStale(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Order(ctx); !slices.Equal(got, []string{newFlash}) {
+		t.Fatalf("Order = %v, want the new key's list after the dropped one", got)
 	}
 }
 

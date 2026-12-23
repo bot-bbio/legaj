@@ -162,19 +162,22 @@ func TestR54_ChoosingMakesFoldersAndCopiesTheResume(t *testing.T) {
 }
 
 // TestR54_FoldersLeGaJCantUseAreRefused: a folder LeGaJ can't write, a
-// file, a relative path, a missing drive, or one overlapping the data
-// folder is refused with the reason, and nothing is recorded.
+// missing one it can't make, a file, a relative path, a missing drive, or
+// one overlapping the data folder is refused with the reason, and nothing
+// is recorded.
 func TestR54_FoldersLeGaJCantUseAreRefused(t *testing.T) {
 	f := newFixture(t)
 	locked := t.TempDir()
 	testenv.DenyNewFiles(t, locked)
+	sealed := t.TempDir()
+	testenv.DenyNewEntries(t, sealed)
 	file := filepath.Join(t.TempDir(), "notes.txt")
 	write(t, file, "x")
 	toData := filepath.Join(t.TempDir(), "Jobs")
 	junction(t, toData, f.dir)
 	refused := map[string]string{
 		locked:                          "doesn't let LeGaJ save files",
-		filepath.Join(locked, "LeGaJ"):  "doesn't let LeGaJ save files",
+		filepath.Join(sealed, "LeGaJ"):  "doesn't let LeGaJ make that folder",
 		file:                            "a file, not a folder",
 		`Documents\LeGaJ`:               "full path",
 		"":                              "full path",
@@ -201,6 +204,30 @@ func TestR54_FoldersLeGaJCantUseAreRefused(t *testing.T) {
 	}
 	if got, _ := f.svc.Current(ctx); got.Chosen {
 		t.Fatalf("a refused folder was recorded: %+v", got)
+	}
+}
+
+// TestR54_AMissingFolderIsCheckedAsChooseMakesIt: a folder that doesn't
+// exist yet, under a parent that lets users make folders but not files
+// (as C:\ does), passes the check, since Choose makes it and saves inside
+// it; the check leaves nothing behind (G3-CR3).
+func TestR54_AMissingFolderIsCheckedAsChooseMakesIt(t *testing.T) {
+	f := newFixture(t)
+	f.upload(t, "cv.pdf", cv)
+	parent := t.TempDir()
+	testenv.DenyNewFiles(t, parent)
+	target := filepath.Join(parent, "Job Docs")
+	if c := f.svc.Check(target); !c.OK || c.Exists {
+		t.Fatalf("check = %+v, want a folder Choose can make", c)
+	}
+	if left, err := os.ReadDir(parent); err != nil || len(left) != 0 {
+		t.Fatalf("the check left %v behind (%v)", left, err)
+	}
+	if _, err := f.svc.Choose(ctx, target); err != nil {
+		t.Fatalf("choose: %v", err)
+	}
+	if len(f.savedPaths(t)) != 1 {
+		t.Fatalf("the resume wasn't copied into the new folder: %v", f.savedPaths(t))
 	}
 }
 

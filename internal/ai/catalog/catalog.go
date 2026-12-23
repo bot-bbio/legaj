@@ -81,6 +81,7 @@ type Catalog struct {
 	mu     sync.Mutex
 	loaded bool
 	list   cached // valid entries only
+	key    int    // counts Resets: a listing begun under another key is dropped
 }
 
 // cached is the app_meta value.
@@ -171,7 +172,8 @@ func (c *Catalog) RefreshIfStale(ctx context.Context) error {
 	if c.cfg.Lister == nil {
 		return nil
 	}
-	if !c.stale(ctx) {
+	key, stale := c.staleUnder(ctx)
+	if !stale {
 		return nil
 	}
 	listed, err := c.cfg.Lister.ListModels(ctx)
@@ -189,6 +191,9 @@ func (c *Catalog) RefreshIfStale(ctx context.Context) error {
 	choices := c.cfg.Choices(ctx) // before the lock: it reads Settings
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.key != key {
+		return nil // the old key's models: the list is due again for the new one
+	}
 	c.load(ctx)
 	before := c.list.Models
 	if err := c.cfg.Meta.SetMeta(ctx, MetaKey, string(raw)); err != nil {
@@ -206,6 +211,22 @@ func (c *Catalog) RefreshIfStale(ctx context.Context) error {
 
 func hasModel(models []ai.ModelInfo, id string) bool {
 	return slices.ContainsFunc(models, func(m ai.ModelInfo) bool { return m.ID == id })
+}
+
+// Reset forgets the list for a new key, whose models may differ: it's due
+// for a listing at once, and until then Models is the seed. The next list
+// isn't compared with the old key's, so nothing on it is announced as
+// gone, and a listing under way is dropped (G3-S1A-4).
+func (c *Catalog) Reset(ctx context.Context) error {
+	raw, err := json.Marshal(cached{})
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.key++
+	c.list, c.loaded = cached{}, true // this session lists again even if the write fails
+	return c.cfg.Meta.SetMeta(ctx, MetaKey, string(raw))
 }
 
 // Forget drops a model the provider no longer offers (a 404, R68). It
@@ -291,13 +312,15 @@ func (c *Catalog) gone(ctx context.Context) []string {
 	return out
 }
 
-func (c *Catalog) stale(ctx context.Context) bool {
+// staleUnder reports whether the list is due, and the Reset count it was
+// judged under.
+func (c *Catalog) staleUnder(ctx context.Context) (key int, stale bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.load(ctx)
 	now := c.cfg.Now()
 	at := c.list.ListedAt // a missing stamp is year 1: always older than TTL
-	return len(c.list.Models) == 0 || at.After(now) || now.Sub(at) >= TTL
+	return c.key, len(c.list.Models) == 0 || at.After(now) || now.Sub(at) >= TTL
 }
 
 // load reads the cache once. Every entry is checked again on the way back

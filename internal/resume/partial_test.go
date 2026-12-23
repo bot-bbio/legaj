@@ -115,8 +115,8 @@ func TestR62_BadFieldsBlankedTheRestImported(t *testing.T) {
 		section, item string
 		words         []string
 	}{
-		{"Contact", "", []string{"Name", "too long"}},
-		{"Contact", "", []string{"Email", "lukasz at example dot com"}},
+		{"About you", "", []string{"Name", "too long"}},
+		{"About you", "", []string{"Email", "lukasz at example dot com"}},
 		{"Links", "Mail", []string{"mailto:lukasz@example.com"}},
 		{"Experience", "Intern, AT&T", []string{"start date", "Summer 2023"}},
 		{"Experience", "Intern, AT&T", []string{"bullet", "too long"}},
@@ -278,8 +278,8 @@ func TestR60_BadProjectAndSectionFields(t *testing.T) {
 		{"Projects", "", "no name"},
 		{"Projects", "legaj", "javascript:alert(1)"},
 		{"Projects", "legaj", "technology"},
-		{"Sections", "", "no title"},
-		{"Sections", "Awards", "too long"},
+		{"Extra sections", "", "no title"},
+		{"Extra sections", "Awards", "too long"},
 	} {
 		if !hasIssue(d, w.section, w.item, w.word) {
 			t.Errorf("no issue for %s / %q with %q: %+v", w.section, w.item, w.word, d.Issues)

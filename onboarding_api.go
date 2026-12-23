@@ -82,11 +82,14 @@ func (o *OnboardingAPI) OnboardingState() (onboarding.State, error) {
 
 // SaveKey tests and saves a pasted API key.
 func (o *OnboardingAPI) SaveKey(key string) (onboarding.KeyResult, error) {
-	_, svc, err := o.app.services()
+	c, svc, err := o.app.services()
 	if err != nil {
 		return onboarding.KeyResult{}, err
 	}
 	res, err := svc.Onboarding.SaveKey(o.app.ctx, key)
+	if err == nil {
+		c.KeyChanged(o.app.ctx) // the new key's own models (G3-S1A-4)
+	}
 	return res, o.app.public("OnboardingAPI.SaveKey", err)
 }
 

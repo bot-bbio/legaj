@@ -71,7 +71,7 @@ type v2Letter struct {
 func (s *Service) MoveToSaveFolder(ctx context.Context) (Migration, error) {
 	s.moving.Lock()
 	defer s.moving.Unlock()
-	dir, err := s.saveDir(ctx)
+	dir, err := s.saveDir(ctx, s.db.Reader())
 	if err != nil {
 		return Migration{}, readErr(err)
 	}

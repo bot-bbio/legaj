@@ -25,8 +25,16 @@ const (
 	rootSave = "save" // the save folder (R54)
 )
 
-// SaveFolder returns the save folder and whether the user has chosen it.
-type SaveFolder func(ctx context.Context) (path string, chosen bool, err error)
+// SaveFolder returns the save folder and whether the user has chosen it,
+// read through q.
+type SaveFolder func(ctx context.Context, q Querier) (path string, chosen bool, err error)
+
+// Querier reads a row: the database's reader, or a write transaction.
+// Where a letter goes is read in the transaction that records it, so a
+// change of folder that commits meanwhile is the one used (G3-S3-2).
+type Querier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
 
 // UseSaveFolder sets where approved letters go once chosen (R55). Call it
 // while wiring the app; until then letters stay in the data folder.
@@ -41,12 +49,13 @@ type Binner interface {
 // UseFiles sets what a purge sends letters to the Recycle Bin with (R81).
 func (s *Service) UseFiles(b Binner) { s.files = b }
 
-// saveDir is the chosen save folder, or "" when there's none (yet).
-func (s *Service) saveDir(ctx context.Context) (string, error) {
+// saveDir is the chosen save folder, or "" when there's none (yet), read
+// through q.
+func (s *Service) saveDir(ctx context.Context, q Querier) (string, error) {
 	if s.saveFolder == nil {
 		return "", nil
 	}
-	dir, chosen, err := s.saveFolder(ctx)
+	dir, chosen, err := s.saveFolder(ctx, q)
 	if err != nil || !chosen {
 		return "", err
 	}
@@ -161,7 +170,7 @@ func (s *Service) absFor(ctx context.Context, root, rel string) (string, error) 
 	if root != rootSave {
 		return s.abs(rel), nil
 	}
-	dir, err := s.saveDir(ctx)
+	dir, err := s.saveDir(ctx, s.db.Reader())
 	if err != nil {
 		return "", readErr(err)
 	}
@@ -195,7 +204,7 @@ func (s *Service) LatestFile(ctx context.Context, appID int64) (LetterFile, erro
 // PDF LeGaJ keeps for another letter is refused: purging that one would
 // bin it.
 func (s *Service) Locate(ctx context.Context, appID int64, path string) (LetterFile, error) {
-	dir, err := s.saveDir(ctx)
+	dir, err := s.saveDir(ctx, s.db.Reader())
 	if err != nil {
 		return LetterFile{}, readErr(err)
 	}
@@ -219,6 +228,13 @@ func (s *Service) Locate(ctx context.Context, appID int64, path string) (LetterF
 	}
 	var out LetterFile
 	err = events.Mutate(ctx, s.db, s.bus, events.Change(events.EntityDocument, appID), func(tx *sql.Tx) error {
+		// The file was checked against the folder as it was: a change of
+		// folder since then means choosing it again (G3-S3-2).
+		if now, err := s.saveDir(ctx, tx); err != nil {
+			return storageErr(err)
+		} else if !files.Same(now, dir) {
+			return apperr.New(apperr.CodeConflict, "Your save folder changed meanwhile. Choose the letter again, in the new folder.")
+		}
 		r, err := s.latest(ctx, tx, appID)
 		if err != nil {
 			return err
@@ -229,6 +245,12 @@ func (s *Service) Locate(ctx context.Context, appID int64, path string) (LetterF
 		}
 		if taken {
 			return apperr.New(apperr.CodeInvalid, "That PDF is another letter LeGaJ keeps. Choose this job's own letter.")
+		}
+		if taken, err = isResumeCopy(ctx, tx, rel); err != nil {
+			return storageErr(err)
+		}
+		if taken {
+			return apperr.New(apperr.CodeInvalid, "That PDF is the copy of your resume LeGaJ keeps. Choose this job's own letter.")
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE documents SET file_root = ?, file_path = ?, located = 1 WHERE id = ?`,
 			rootSave, rel, r.id); err != nil {
@@ -244,8 +266,21 @@ func (s *Service) Locate(ctx context.Context, appID int64, path string) (LetterF
 // save folder, a deleted job's included: its purge is still to come.
 // Windows compares paths without case.
 func keptElsewhere(ctx context.Context, tx *sql.Tx, id int64, rel string) (bool, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT file_path FROM documents
+	return anyIs(ctx, tx, rel, `SELECT file_path FROM documents
 		WHERE file_root = 'save' AND file_path IS NOT NULL AND id != ?`, id)
+}
+
+// isResumeCopy reports whether rel is the copy of a resume LeGaJ keeps in
+// the save folder (R54): the next resume files it in Old Docs, so a
+// letter located there would go missing (G3-CR4).
+func isResumeCopy(ctx context.Context, tx *sql.Tx, rel string) (bool, error) {
+	return anyIs(ctx, tx, rel, `SELECT saved_path FROM resume_files WHERE saved_path IS NOT NULL`)
+}
+
+// anyIs reports whether a save-folder path the query selects is rel.
+// Windows compares paths without case.
+func anyIs(ctx context.Context, tx *sql.Tx, rel, query string, args ...any) (bool, error) {
+	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return false, err
 	}
@@ -277,13 +312,13 @@ func (s *Service) Remake(ctx context.Context, appID int64) (LetterFile, error) {
 	if err != nil {
 		return LetterFile{}, err
 	}
-	dir, err := s.saveDir(ctx)
-	if err != nil {
-		return LetterFile{}, readErr(err)
-	}
 	var out LetterFile
 	written := "" // the PDF written again, removed if it doesn't commit
 	err = events.Mutate(ctx, s.db, s.bus, events.Change(events.EntityDocument, appID), func(tx *sql.Tx) error {
+		dir, err := s.saveDir(ctx, tx) // the folder as it is now (G3-S3-2)
+		if err != nil {
+			return storageErr(err)
+		}
 		cur, err := s.latest(ctx, tx, appID)
 		if err != nil {
 			return err
@@ -350,7 +385,7 @@ func (s *Service) purgeFiles(ctx context.Context, tx *sql.Tx, ids []int64) (func
 		}
 	}
 	return func() {
-		dir, err := s.saveDir(context.WithoutCancel(ctx))
+		dir, err := s.saveDir(context.WithoutCancel(ctx), s.db.Reader()) // after the commit
 		if err != nil || dir == "" || s.files == nil {
 			return
 		}

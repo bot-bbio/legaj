@@ -97,7 +97,7 @@ func TestR56_NothingMovesBeforeAFolderIsChosen(t *testing.T) {
 	}
 	check("no save folder")
 	dir := t.TempDir()
-	f.svc.UseSaveFolder(func(context.Context) (string, bool, error) { return dir, false, nil })
+	f.svc.UseSaveFolder(func(context.Context, documents.Querier) (string, bool, error) { return dir, false, nil })
 	check("the default folder, not chosen yet")
 	if got := names(t, dir); len(got) != 0 {
 		t.Fatalf("the unchosen folder holds %q", got)

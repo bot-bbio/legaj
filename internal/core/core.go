@@ -100,6 +100,8 @@ type Services struct {
 	// Models keeps the models the key can use and the order to try them
 	// in (R67); every AI call takes its model from here.
 	Models *catalog.Catalog
+	// listModels asks the background loop for a model listing now.
+	listModels chan<- struct{}
 	// AI is the fallback chain over Core.AI that every feature calls: a
 	// model out of quota hands the request to the next one (R68).
 	AI         *ai.Chain
@@ -329,7 +331,8 @@ func (c *Core) open(ctx context.Context) (store.Startup, error) {
 		Meta: db, Lister: lister, Seed: gemini.SeedModels(),
 		Valid: gemini.Eligible, SafeID: gemini.ValidModel, Choices: svc.modelChoices, Now: c.Now, Log: c.Log,
 	})
-	refreshNow := make(chan struct{}, 1) // a gone model asks for a new listing at once
+	refreshNow := make(chan struct{}, 1) // a gone model or a new key asks for a new listing at once
+	svc.listModels = refreshNow
 	svc.AI = ai.NewChain(ai.ChainConfig{
 		Provider: c.AI, Order: svc.Models.Order, Now: c.Now, Log: c.Log,
 		Gone: func(ctx context.Context, model string) { c.modelGone(ctx, svc, model, refreshNow) },
@@ -360,9 +363,8 @@ func (c *Core) open(ctx context.Context) (store.Startup, error) {
 		DefaultMaterials: svc.defaultMaterials,
 	})
 	svc.Documents = documents.NewService(db, c.Bus, c.Dir, c.Now)
-	svc.Documents.UseSaveFolder(func(ctx context.Context) (string, bool, error) {
-		f, err := svc.SaveFolder.Current(ctx)
-		return f.Path, f.Chosen, err
+	svc.Documents.UseSaveFolder(func(ctx context.Context, q documents.Querier) (string, bool, error) {
+		return svc.SaveFolder.ChosenIn(ctx, q)
 	})
 	svc.Documents.UseFiles(svc.Files)
 	// Choosing a save folder moves the data folder's letters into it (R56).
@@ -526,6 +528,24 @@ func (c *Core) modelGone(ctx context.Context, svc *Services, model string, refre
 	c.Bus.Emit(events.Change(events.EntitySettings))
 	select {
 	case refresh <- struct{}{}:
+	default: // a listing is already due
+	}
+}
+
+// KeyChanged follows a new key saved, in Settings or in setup: the model
+// list was the old key's, so it's dropped and the new key's models are
+// listed now (R67, G3-S1A-4). Before the database is ready there's no
+// list to drop.
+func (c *Core) KeyChanged(ctx context.Context) {
+	svc, err := c.Ready()
+	if err != nil {
+		return
+	}
+	if err := svc.Models.Reset(ctx); err != nil {
+		c.Log.Warn("model list not reset for the new key", "err", err)
+	}
+	select {
+	case svc.listModels <- struct{}{}:
 	default: // a listing is already due
 	}
 }

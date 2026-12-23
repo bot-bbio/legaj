@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -270,6 +271,29 @@ func TestR57_DeleteGoesToTheRecycleBin(t *testing.T) {
 	}
 }
 
+// TestR57_TheNoRecycleBinMessageIsTheOneFilesAsksOn: Wails gives the
+// frontend only an error's message, and the Files tab asks before deleting
+// for good when the message matches its NO_RECYCLE_BIN pattern, so the
+// backend's wording must keep matching it (G3-S3-5).
+func TestR57_TheNoRecycleBinMessageIsTheOneFilesAsksOn(t *testing.T) {
+	src, err := os.ReadFile("../../frontend/src/views/Files.svelte")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`const NO_RECYCLE_BIN = /([^/]+)/i;`).FindSubmatch(src)
+	if m == nil {
+		t.Fatal("Files.svelte has no NO_RECYCLE_BIN pattern")
+	}
+	ops, save, _ := setup(t)
+	ops.SetHasBin(func(string) bool { return false })
+	path := filepath.Join(save, "Old Docs", "cv.pdf")
+	write(t, path, "cv")
+	err = ops.Delete(ctx, path)
+	if msg := apperr.UserMessage(err); apperr.CodeOf(err) != apperr.CodeNoRecycleBin || !regexp.MustCompile(`(?i)`+string(m[1])).MatchString(msg) {
+		t.Fatalf("Delete said %q (%v); the Files tab asks first only on /%s/i", msg, err, m[1])
+	}
+}
+
 // TestR57_NoRecycleBinAsksFirst: on a drive without a Recycle Bin, Delete
 // deletes nothing and says so, so the user can be asked; only then does
 // DeletePermanently delete. The rule: a fixed NTFS or ReFS drive, not
@@ -409,5 +433,43 @@ func TestR57_DeleteForGoodOnlyWithoutARecycleBin(t *testing.T) {
 	write(t, path, "cv")
 	if err := ops.DeletePermanently(ctx, path); apperr.CodeOf(err) != apperr.CodeInvalid || !exists(path) {
 		t.Fatalf("delete for good with a Recycle Bin: %v (file there: %v)", err, exists(path))
+	}
+}
+
+// TestR54_ACrossDriveMoveThatKeepsItsSourceFails: across drives Windows
+// copies, then deletes the source, and says the move worked even when the
+// delete failed (the file open in a program that lets others read it but
+// not delete it). MoveAll then removes the copy and fails, so only the
+// source is left. A move on one drive is a rename and isn't checked
+// (G3-S3-3).
+func TestR54_ACrossDriveMoveThatKeepsItsSourceFails(t *testing.T) {
+	copyOnly := func(src, dst string) error { return files.CopyNew(src, dst) }
+	src := filepath.Join(t.TempDir(), "letter.pdf")
+	write(t, src, "letter")
+	dst := filepath.Join(t.TempDir(), "letter.pdf")
+	other := `\\?\` + src // the drive named another way, as another drive is
+	if err := files.MoveAllWith(other, dst, copyOnly); err == nil {
+		t.Fatal("a move that kept its source reported success")
+	}
+	if _, err := os.Stat(dst); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("the copy stayed: %v", err)
+	}
+	if got, err := os.ReadFile(src); err != nil || string(got) != "letter" {
+		t.Fatalf("the source = %q, %v", got, err)
+	}
+
+	if err := files.MoveAllWith(other, dst, files.MoveNoReplace); err != nil {
+		t.Fatalf("a move that took its source: %v", err)
+	}
+	if _, err := os.Stat(src); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("the source stayed: %v", err)
+	}
+	if got, err := os.ReadFile(dst); err != nil || string(got) != "letter" {
+		t.Fatalf("the moved file = %q, %v", got, err)
+	}
+
+	back := filepath.Join(filepath.Dir(src), "again.pdf")
+	if err := files.MoveAllWith(dst, back, copyOnly); err != nil {
+		t.Fatalf("a move on one drive was checked: %v", err)
 	}
 }

@@ -322,3 +322,38 @@ func TestR67_ADroppedChoiceIsAnnounced(t *testing.T) {
 		return false
 	})
 }
+
+// TestR67_ANewKeyListsItsOwnModels: once a new key is saved, the model list
+// is the new key's at once, not up to a day later, and a model only the
+// old key's list had isn't announced as gone (G3-S1A-4).
+func TestR67_ANewKeyListsItsOwnModels(t *testing.T) {
+	const lite, flash = "gemini-9.9-flash-lite", "gemini-9.9-flash" // test data, not real models
+	fake := &listingAI{models: []ai.ModelInfo{{ID: lite}, {ID: flash}}, started: make(chan struct{})}
+	o := opts(testenv.Isolate(t), time.Now())
+	o.AI = fake
+	c, _, err := core.Boot(ctx, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	svc, err := c.Ready()
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the first listing", func() bool { return slices.Contains(svc.Models.Order(ctx), flash) })
+	st, err := svc.Settings.Get(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Models = []settings.ModelChoice{{ID: flash, On: true}}
+	if _, err := svc.Settings.Save(ctx, st); err != nil {
+		t.Fatal(err)
+	}
+
+	fake.setModels(ai.ModelInfo{ID: lite}) // the new key can't use flash
+	c.KeyChanged(ctx)
+	waitFor(t, "the new key's list", func() bool { return slices.Equal(svc.Models.Order(ctx), []string{lite}) })
+	if gone := svc.Models.Gone(ctx); len(gone) != 0 {
+		t.Fatalf("gone = %v; the old key's model isn't gone, the key changed", gone)
+	}
+}

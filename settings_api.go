@@ -59,6 +59,7 @@ func (s *SettingsAPI) SaveAPIKey(key string) error {
 		return s.app.public("SettingsAPI.SaveAPIKey", err)
 	}
 	c.Log.Info("api key saved")
+	c.KeyChanged(s.app.ctx)
 	c.Bus.Emit(events.Change(events.EntitySettings))
 	return nil
 }

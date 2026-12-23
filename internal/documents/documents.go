@@ -110,15 +110,18 @@ func (s *Service) write(ctx context.Context, appID, draftID, draftRev int64, l p
 	if err != nil {
 		return Version{}, apperr.Wrap(err, apperr.CodeInternal, apperr.GenericMessage)
 	}
-	saveDir, err := s.saveDir(ctx)
-	if err != nil {
-		return Version{}, storageErr(err)
-	}
 	var out Version
 	written := "" // the PDF this approval wrote, removed if it doesn't commit
 	err = s.db.Tx(ctx, func(tx *sql.Tx) error {
+		// Where the letter goes is read here, with the writer held: a
+		// change of folder that committed meanwhile is the one used
+		// (G3-S3-2).
+		saveDir, err := s.saveDir(ctx, tx)
+		if err != nil {
+			return storageErr(err)
+		}
 		var company, role string
-		err := tx.QueryRowContext(ctx, `SELECT company, role FROM applications WHERE id = ? AND deleted_at IS NULL`, appID).Scan(&company, &role)
+		err = tx.QueryRowContext(ctx, `SELECT company, role FROM applications WHERE id = ? AND deleted_at IS NULL`, appID).Scan(&company, &role)
 		if errors.Is(err, sql.ErrNoRows) {
 			return errAppGone
 		}

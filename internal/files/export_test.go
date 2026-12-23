@@ -8,6 +8,9 @@ var BinOn = binOn
 // DOSPath is dosPath.
 var DOSPath = dosPath
 
+// MoveAllWith is MoveAll over another move.
+var MoveAllWith = moveAll
+
 // SetHasBin replaces the Recycle Bin check.
 func (o *Ops) SetHasBin(f func(path string) bool) { o.hasBin = f }
 

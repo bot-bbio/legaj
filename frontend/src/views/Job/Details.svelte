@@ -125,16 +125,20 @@
   // The live row moved on while the page is open (clip enrichment, another
   // view): the fields the user hasn't touched follow it, and edited ones
   // stay as typed (R51, R3).
+  // Only the newest look at the live row counts, and none begun before a
+  // save that has since finished: it read the row before the save.
+  let follow = 0;
   $effect(() => {
     const live = { id: row.id, company: row.company, role: row.role, location: row.location, url: row.url };
     untrack(() => {
       const was = saved?.row;
       if (!was || !form || was.id !== live.id) return;
       if (was.company === live.company && was.role === live.role && was.location === live.location && was.url === live.url) return;
+      const call = ++follow;
       api
         .getApplication(live.id)
         .then((fresh) => {
-          if (!saved || !form || saved.row.id !== live.id) return;
+          if (call !== follow || !saved || !form || saved.row.id !== live.id) return;
           const before = formOf(saved);
           const now = formOf(fresh);
           for (const k of Object.keys(before) as (keyof Form)[]) {
@@ -184,6 +188,7 @@
         duplicate = { id: v.duplicateOf, name };
         return;
       }
+      follow++; // a look at the row begun before this save is out of date
       saved = v.detail;
       form = formOf(v.detail);
       message = 'Saved.';

@@ -82,6 +82,7 @@ func TestR72_RuleBreakingDraftsRejectedAndRetriedOnce(t *testing.T) {
 		"Glassdoor":        {set("body", []any{"Glassdoor reviews drew me to Acme."}), "where the job was listed"},
 		"ZipRecruiter":     {set("whyOptions", []any{"Acme via ZipRecruiter.", "Acme two.", "Acme three."}), "where the job was listed"},
 		"job board":        {set("opening", "Acme's post on a job board caught my eye."), "where the job was listed"},
+		"job site":         {set("opening", "I found Acme's role on a job site."), "where the job was listed"},
 		"email":            {set("closing", "Write to ada@example.com any time."), "email address"},
 		"pipe":             {set("opening", "I'm applying for the Engineer | Remote role at Acme."), `"|"`},
 		"name in sign-off": {set("signOff", "Sincerely, Ada Lovelace"), "sign-off"},
@@ -119,12 +120,15 @@ func TestR72_AcceptedSignOffsAndBoardCompanies(t *testing.T) {
 			t.Errorf("sign-off %q: %v, %d requests", signOff, err, len(f.ai.Requests()))
 		}
 	}
-	for _, company := range []string{"LinkedIn", "Indeed", "Glassdoor Inc.", "Zip Recruiter"} {
+	for _, company := range []string{"LinkedIn", "Indeed", "Glassdoor Inc.", "Zip Recruiter", "Jobsite"} {
 		f := newFixture(t)
 		id := f.app(t, company, "JD")
 		f.ai.Push(reply(t, company, func(m map[string]any) {
-			if company == "Indeed" {
+			switch company {
+			case "Indeed":
 				m["closing"] = "I use indeed.com every day and would welcome a talk."
+			case "Jobsite":
+				m["closing"] = "I want more people to find work on a job site they trust."
 			}
 		}))
 		if _, err := f.svc.Draft(ctx, id); err != nil || len(f.ai.Requests()) != 1 {
@@ -168,6 +172,20 @@ func TestR72_ASiteTheProfileNamesMayBeNamed(t *testing.T) {
 	}
 	if reqs := f.ai.Requests(); len(reqs) != 4 || !strings.Contains(allText(reqs[3]), `listed ("Glassdoor")`) {
 		t.Fatalf("a site the profile doesn't name: %d requests, want a retry naming Glassdoor", len(reqs))
+	}
+
+	// Only the name written out is exempt: the project "Campus Job Board"
+	// and the school "Indeed Institute" don't excuse a bare job board or
+	// Indeed (G3R2-C2).
+	for i, opening := range []string{"I came across Acme's opening on a job board.", "I found Acme's role on Indeed."} {
+		f.ai.Push(reply(t, "Acme", func(m map[string]any) { m["opening"] = opening }))
+		f.ai.Push(reply(t, "Acme"))
+		if _, err := f.svc.Draft(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		if reqs := f.ai.Requests(); len(reqs) != 6+2*i || !strings.Contains(allText(reqs[len(reqs)-1]), "where the job was listed") {
+			t.Fatalf("%q: %d requests, want it retried", opening, len(reqs))
+		}
 	}
 
 	g := newFixture(t)

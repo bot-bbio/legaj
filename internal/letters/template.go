@@ -253,9 +253,9 @@ func nameForms(fullName string) []*regexp.Regexp {
 var (
 	// sourceRE finds where a listing was found: letters never say (R72).
 	// "Indeed" is also a word, so it counts only after "on", "via" and the
-	// like, or as indeed.com. "Job site" isn't one: it's also a building
-	// site.
-	sourceRE = regexp.MustCompile(`(?i)\b(linked\s?in|glassdoor|zip\s?recruiter|job\s?boards?|indeed\.com|(on|via|through|from|at|in)\s+indeed)\b`)
+	// like, or as indeed.com. "Job site" is also a building site, so it
+	// counts only as "on a job site" and the like (G3R2-CR3).
+	sourceRE = regexp.MustCompile(`(?i)\b(linked\s?in|glassdoor|zip\s?recruiter|job\s?boards?|(on|via|through|from)\s+an?\s+job\s?sites?|indeed\.com|(on|via|through|from|at|in)\s+indeed)\b`)
 	// signOffRE matches a sign-off line such as "Sincerely," or "Kind regards".
 	signOffRE = regexp.MustCompile(`(?i)^(sincerely|best|best regards|best wishes|kind regards|warm regards|warmly|regards|respectfully|thank you|thanks|many thanks|cheers|all the best|with gratitude|yours (sincerely|truly|faithfully))[,.!]?$`)
 )
@@ -302,13 +302,13 @@ func CheckTemplate(text string, p profile.Profile) []TemplateFlag {
 	if signOff >= 0 {
 		name = next(signOff)
 	}
-	names := ownNames(p, "")
+	own := ownNames(p)
 	for i, l := range lines {
 		switch {
 		case strings.TrimSpace(l) == "":
 		case name >= 0 && i > name:
 			flag(i, flagAfterName)
-		case listedAt(l, names) != "":
+		case listedAt(l, "", own) != "":
 			flag(i, flagSource)
 		}
 	}

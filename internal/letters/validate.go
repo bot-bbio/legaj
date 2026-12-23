@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/bot-bbio/legaj/internal/profile"
 	"github.com/bot-bbio/legaj/internal/store"
@@ -100,7 +102,7 @@ func check(a answer, app store.Application, p profile.Profile, rule CompanyRule)
 // letter to LinkedIn or Indeed itself may name it, and so may one from
 // someone who worked or studied there.
 func checkRules(s string, app store.Application, p profile.Profile) string {
-	if m := listedAt(s, ownNames(p, app.Company)); m != "" {
+	if m := listedAt(s, app.Company, ownNames(p)); m != "" {
 		return "it said where the job was listed (" + strconvQuote(m) + "); a letter never names the job board or site."
 	}
 	if emailRE.MatchString(s) {
@@ -113,35 +115,65 @@ func checkRules(s string, app store.Application, p profile.Profile) string {
 }
 
 // listedAt returns the first mention in s of a site where jobs are
-// listed that none of names holds, or "".
-func listedAt(s string, names []string) string {
-	for _, m := range sourceRE.FindAllString(s, -1) {
-		w := sourceWord(m)
-		if !slices.ContainsFunc(names, func(n string) bool { return strings.Contains(n, w) }) {
-			return m
+// listed, or "". A letter to LinkedIn or Indeed may name it anywhere. A
+// mention inside one of own, an employer, school or project the profile
+// names written out, is the user's history, not where the job was listed
+// ("At LinkedIn, I led search", G3-CR1); the project "Campus Job Board"
+// doesn't excuse a bare "job board" elsewhere (G3R2-C2). A profile link
+// exempts nothing: nearly everyone links to LinkedIn.
+func listedAt(s, company string, own []*regexp.Regexp) string {
+	co := squash(company)
+	var mine [][]int
+	for _, re := range own {
+		for _, at := range re.FindAllStringIndex(s, -1) {
+			before, _ := utf8.DecodeLastRuneInString(s[:at[0]])
+			after, _ := utf8.DecodeRuneInString(s[at[1]:])
+			if !isWordRune(before) && !isWordRune(after) {
+				mine = append(mine, at)
+			}
 		}
+	}
+	for _, at := range sourceRE.FindAllStringIndex(s, -1) {
+		m := s[at[0]:at[1]]
+		if co != "" && strings.Contains(co, sourceWord(m)) {
+			continue
+		}
+		if slices.ContainsFunc(mine, func(o []int) bool { return o[0] < at[1] && at[0] < o[1] }) {
+			continue
+		}
+		return m
 	}
 	return ""
 }
 
-// ownNames are the names, squashed, that may name a job site: the company
-// a letter is for, and the profile's employers, schools and projects. "At
-// LinkedIn, I led search" is the user's history, not where the job was
-// listed (G3-CR1). A profile link exempts nothing: nearly everyone links
-// to LinkedIn.
-func ownNames(p profile.Profile, company string) []string {
-	names := []string{squash(company)}
+// ownNames matches each employer, school and project the profile names,
+// in any case and spacing. listedAt checks that a match is whole words.
+func ownNames(p profile.Profile) []*regexp.Regexp {
+	var names []string
 	for _, e := range p.Experiences {
-		names = append(names, squash(e.Company))
+		names = append(names, e.Company)
 	}
 	for _, e := range p.Education {
-		names = append(names, squash(e.School))
+		names = append(names, e.School)
 	}
 	for _, pr := range p.Projects {
-		names = append(names, squash(pr.Name))
+		names = append(names, pr.Name)
 	}
-	return names
+	var out []*regexp.Regexp
+	for _, n := range names {
+		words := strings.Fields(n)
+		if len(words) == 0 {
+			continue
+		}
+		for i, w := range words {
+			words[i] = regexp.QuoteMeta(w)
+		}
+		out = append(out, regexp.MustCompile(`(?i)`+strings.Join(words, `\s+`)))
+	}
+	return out
 }
+
+func isWordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
 
 // squash lower-cases s and drops its spaces: "Linked In Corp" is
 // "linkedincorp".
@@ -152,6 +184,9 @@ func squash(s string) string { return strings.ToLower(strings.Join(strings.Field
 func sourceWord(m string) string {
 	words := strings.Fields(strings.ToLower(m))
 	if len(words) > 1 && slices.Contains([]string{"on", "via", "through", "from", "at", "in"}, words[0]) {
+		words = words[1:]
+	}
+	if len(words) > 1 && (words[0] == "a" || words[0] == "an") {
 		words = words[1:]
 	}
 	return strings.TrimSuffix(strings.Join(words, ""), ".com")

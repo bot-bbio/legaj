@@ -76,6 +76,7 @@
     act(async () => {
       const r = await api.locateLetter(row.id);
       if (r.cancelled) return;
+      asked++; // a look begun meanwhile (the dialog's focus) read the old record
       letter = r.file;
       notice = `Found: ${baseName(r.file.path)}.`;
     });
@@ -83,6 +84,7 @@
   const remake = (): Promise<void> =>
     act(async () => {
       const f = await api.remakeLetter(row.id);
+      asked++; // a look begun meanwhile read the old record
       letter = f;
       notice = `Made again as ${baseName(f.path)}.`;
     });

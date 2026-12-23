@@ -174,6 +174,26 @@ describe('R51 Details', () => {
     expect(api.updateApplication).toHaveBeenCalledWith(7, { createdAt: '', location: 'Lyon', notes: 'Called Mia twice' });
   });
 
+  it('an answer about the live row that predates a Save never undoes it (G3R2-CR2)', async () => {
+    const user = userEvent.setup();
+    const bare = { company: '' };
+    api.getApplication.mockResolvedValue(detail(bare));
+    const view = render(Details, { ...props(), row: row(bare) });
+    const notes = await screen.findByLabelText('Notes');
+    // Enrichment fills the company; its read is slow, still out at Save.
+    let late!: (d: ApplicationDetail) => void;
+    api.getApplication.mockReturnValueOnce(new Promise((resolve) => (late = resolve)));
+    await view.rerender({ ...props(), row: row() });
+    await vi.waitFor(() => expect(api.getApplication).toHaveBeenCalledTimes(2));
+    await user.type(notes, ' twice');
+    await user.click(saveButton());
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    late(detail(bare)); // read before the save committed
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.getByLabelText('Notes')).toHaveValue('Called Mia twice');
+    expect(screen.getByLabelText('Company')).toHaveValue('Acme');
+  });
+
   it('shows why a save failed, and keeps the edits', async () => {
     api.updateApplication.mockRejectedValue('Company, role and location must be under 200 characters.');
     const user = userEvent.setup();

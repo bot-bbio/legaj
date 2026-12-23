@@ -147,6 +147,13 @@ func TestR71_ASiteTheProfileNamesIsNotFlagged(t *testing.T) {
 	if flags := letters.CheckTemplate(text, named); len(flags) != 0 {
 		t.Errorf("the profile's employer and project were flagged: %+v", flags)
 	}
+	if flags := letters.CheckTemplate("I saw it on a job board.", named); len(flags) != 1 {
+		t.Errorf("a bare job board passed for the project's name: %+v", flags)
+	}
+	zip := profile.Profile{Experiences: []profile.Experience{{Company: "Zip"}}}
+	if flags := letters.CheckTemplate("I saw it on ZipRecruiter.", zip); len(flags) != 1 {
+		t.Errorf("the employer Zip excused ZipRecruiter: %+v", flags)
+	}
 	if flags := letters.CheckTemplate(text, profile.Profile{LinkedIn: "https://www.linkedin.com/in/ada"}); len(flags) != 2 {
 		t.Errorf("a profile link exempted a site: %+v, want lines 1 and 2", flags)
 	}
@@ -161,6 +168,7 @@ func TestR71_RuleBreakingLinesFlagged(t *testing.T) {
 		"Posted on Glassdoor and ZipRecruiter.":                                       {1},
 		"I browsed job boards and a job site.":                                        {1},
 		"Safety on the job site comes first.\n\nSincerely,\n\n[Full Name]":            {},
+		"I found this role on a job site.":                                            {1},
 		"Thank you.\n\nSincerely,\n\n[Full Name]":                                     {},
 		"Thanks!\nKind regards,\n[Full Name]\n[Email]":                                {4},
 		"Kind regards,\n[Full Name]\nlinkedin.com/in/ada\n\n[Email] | [Phone]":        {3, 5},

@@ -142,6 +142,26 @@ describe('R55/R58 the job page Files section', () => {
     expect(api.listFiles).toHaveBeenCalledTimes(2);
   });
 
+  it('a look again the file dialog started never undoes what Locate… found (G3R2-CR1)', async () => {
+    api.letterFile.mockResolvedValue({ documentId: 5, path: v2, missing: true });
+    const found = `${DIR}\\Cover Letters\\Sent\\Acme.pdf`;
+    let located!: (r: LocateResult) => void;
+    api.locateLetter.mockReturnValueOnce(new Promise((resolve) => (located = resolve)));
+    const user = userEvent.setup();
+    render(Files, { row: row(), onerror: () => {} });
+    await user.click(within(await screen.findByRole('alert')).getByRole('button', { name: 'Locate…' }));
+    // The dialog closes and the window gets focus back while Locate… is
+    // still recording the file: that look reads the old, missing record.
+    let stale!: (f: LetterFile) => void;
+    api.letterFile.mockReturnValueOnce(new Promise((resolve) => (stale = resolve)));
+    window.dispatchEvent(new Event('focus'));
+    located({ cancelled: false, file: { documentId: 5, path: found, missing: false } });
+    expect(await screen.findByRole('status')).toHaveTextContent('Found: Acme.pdf.');
+    stale({ documentId: 5, path: v2, missing: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('Make it again writes the approved letter again', async () => {
     api.letterFile.mockResolvedValue({ documentId: 5, path: v2, missing: true });
     api.remakeLetter.mockResolvedValue({ documentId: 6, path: v2, missing: false });
@@ -150,6 +170,23 @@ describe('R55/R58 the job page Files section', () => {
     await user.click(within(await screen.findByRole('alert')).getByRole('button', { name: 'Make it again' }));
     expect(api.remakeLetter).toHaveBeenCalledWith(7);
     expect(await screen.findByRole('status')).toHaveTextContent('Made again as Acme - Dev v2.pdf.');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('a look again begun while Make it again runs never undoes it (G3R2-CR1)', async () => {
+    api.letterFile.mockResolvedValue({ documentId: 5, path: v2, missing: true });
+    let made!: (f: LetterFile) => void;
+    api.remakeLetter.mockReturnValueOnce(new Promise((resolve) => (made = resolve)));
+    const user = userEvent.setup();
+    render(Files, { row: row(), onerror: () => {} });
+    await user.click(within(await screen.findByRole('alert')).getByRole('button', { name: 'Make it again' }));
+    let stale!: (f: LetterFile) => void;
+    api.letterFile.mockReturnValueOnce(new Promise((resolve) => (stale = resolve)));
+    window.dispatchEvent(new Event('focus'));
+    made({ documentId: 6, path: v2, missing: false });
+    expect(await screen.findByRole('status')).toHaveTextContent('Made again as Acme - Dev v2.pdf.');
+    stale({ documentId: 5, path: v2, missing: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(screen.queryByRole('alert')).toBeNull();
   });
 

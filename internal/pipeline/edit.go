@@ -19,21 +19,39 @@ const maxNotes = 10_000
 // typo like 0026 shouldn't be saved.
 var earliestAdded = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 
-// Edit is the job page's Details form (R51): every field the user may
-// change, saved together on Save.
+// Edit is the job page's Details form (R51): the fields the user changed,
+// saved together on Save. A field left nil keeps its stored value, so a
+// form opened before clip enrichment filled the company can't empty it
+// (D31), and one that doesn't show the description can't clear it (R16,
+// A9). A field sent empty is cleared: the user emptied it.
 type Edit struct {
-	Company  string `json:"company"`
-	Role     string `json:"role"`
-	Location string `json:"location"`
+	Company  *string `json:"company,omitempty"`
+	Role     *string `json:"role,omitempty"`
+	Location *string `json:"location,omitempty"`
 	// URL is the posting's link: http(s), or "" for none.
-	URL string `json:"url"`
+	URL *string `json:"url,omitempty"`
 	// CreatedAt is "Date added" as an RFC 3339 instant; "" keeps it. It
 	// changes what the app shows, not the stage history's own times.
-	CreatedAt string `json:"createdAt"`
-	// Description is the job description; nil keeps it, so a form that
-	// doesn't show it can't clear it (R16, A9).
+	CreatedAt   string  `json:"createdAt"`
 	Description *string `json:"description,omitempty"`
-	Notes       string  `json:"notes"`
+	Notes       *string `json:"notes,omitempty"`
+}
+
+// trimmed trims a sent field in place; nil stays nil.
+func trimmed(p *string) *string {
+	if p == nil {
+		return nil
+	}
+	v := strings.TrimSpace(*p)
+	return &v
+}
+
+// sent is a field's value for checking: "" when it wasn't sent.
+func sent(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
 }
 
 // EditResult is the saved row, or, when the edited link is already
@@ -47,12 +65,12 @@ type EditResult struct {
 // clears "Needs company" (R19), and clip enrichment, which fills only
 // empty fields, never overwrites what the user typed (D31).
 func (s *Service) Update(ctx context.Context, id int64, e Edit) (EditResult, error) {
-	e.Company, e.Role, e.Location = strings.TrimSpace(e.Company), strings.TrimSpace(e.Role), strings.TrimSpace(e.Location)
-	e.URL, e.Notes, e.CreatedAt = strings.TrimSpace(e.URL), strings.TrimSpace(e.Notes), strings.TrimSpace(e.CreatedAt)
-	if err := checkDetails(e.Company, e.Role, e.Location); err != nil {
+	e.Company, e.Role, e.Location = trimmed(e.Company), trimmed(e.Role), trimmed(e.Location)
+	e.URL, e.Notes, e.CreatedAt = trimmed(e.URL), trimmed(e.Notes), strings.TrimSpace(e.CreatedAt)
+	if err := checkDetails(sent(e.Company), sent(e.Role), sent(e.Location)); err != nil {
 		return EditResult{}, err
 	}
-	if utf8.RuneCountInString(e.Notes) > maxNotes {
+	if utf8.RuneCountInString(sent(e.Notes)) > maxNotes {
 		return EditResult{}, apperr.New(apperr.CodeInvalid, "Notes can be up to 10,000 characters.")
 	}
 	if e.Description != nil {
@@ -85,8 +103,8 @@ func (s *Service) Update(ctx context.Context, id int64, e Edit) (EditResult, err
 		// An unchanged link keeps its canonical form: a clipped page's
 		// address may be longer than a typed one may (maxClipURL).
 		canonical := oldCanonical
-		if e.URL != oldURL {
-			if canonical, err = CanonicalURL(e.URL); err != nil {
+		if e.URL != nil && *e.URL != oldURL {
+			if canonical, err = CanonicalURL(*e.URL); err != nil {
 				return err
 			}
 		}
@@ -101,8 +119,11 @@ func (s *Service) Update(ctx context.Context, id int64, e Edit) (EditResult, err
 				return storageErr(err)
 			}
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE applications SET company = ?, role = ?, location = ?, url = ?, canonical_url = ?,
-				description = coalesce(?, description), notes = ?, created_at = coalesce(nullif(?, ''), created_at), updated_at = ?
+		// A field not sent (NULL) keeps its value.
+		_, err = tx.ExecContext(ctx, `UPDATE applications SET company = coalesce(?, company), role = coalesce(?, role),
+				location = coalesce(?, location), url = coalesce(?, url), canonical_url = ?,
+				description = coalesce(?, description), notes = coalesce(?, notes),
+				created_at = coalesce(nullif(?, ''), created_at), updated_at = ?
 			WHERE id = ?`,
 			e.Company, e.Role, e.Location, e.URL, canonical, e.Description, e.Notes, added, store.FormatTime(now), id)
 		if err != nil {

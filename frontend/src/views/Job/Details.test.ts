@@ -38,16 +38,8 @@ const detail = (over: Partial<ApplicationRow> = {}, notes = 'Called Mia', descri
   notes,
 });
 
-/** The edit Save sends when only the given fields change. */
-const edit = (over: Partial<JobEdit> = {}): JobEdit => ({
-  company: 'Acme',
-  role: 'Dev',
-  location: 'Remote',
-  url: 'https://jobs.example.com/7',
-  createdAt: '',
-  notes: 'Called Mia',
-  ...over,
-});
+/** The edit Save sends: only the fields that changed (G3-S2-2). */
+const edit = (over: Partial<JobEdit> = {}): JobEdit => ({ createdAt: '', ...over });
 
 const saveButton = (): HTMLElement => screen.getByRole('button', { name: 'Save' });
 
@@ -63,8 +55,15 @@ describe('R51 Details', () => {
     vi.clearAllMocks();
     navigate('pipeline');
     api.getApplication.mockResolvedValue(detail());
+    // Like the backend, a field not sent keeps its value.
     api.updateApplication.mockImplementation((_id, e) =>
-      Promise.resolve({ detail: detail({ company: e.company, role: e.role, location: e.location, url: e.url }, e.notes), duplicateOf: 0 }),
+      Promise.resolve({
+        detail: detail(
+          { company: e.company ?? 'Acme', role: e.role ?? 'Dev', location: e.location ?? 'Remote', url: e.url ?? 'https://jobs.example.com/7' },
+          e.notes ?? 'Called Mia',
+        ),
+        duplicateOf: 0,
+      }),
     );
   });
 
@@ -153,6 +152,26 @@ describe('R51 Details', () => {
     expect(screen.getByText('10 / 10,000')).toBeInTheDocument();
     await fireEvent.input(notes, { target: { value: 'x'.repeat(10_000) } });
     expect(screen.getByText('10,000 / 10,000')).toBeInTheDocument();
+  });
+
+  it('a field filled meanwhile, by clip enrichment, shows up unless edited, and Save never empties it (G3-S2-2)', async () => {
+    const user = userEvent.setup();
+    const bare = { company: '', role: '', location: '' };
+    api.getApplication.mockResolvedValue(detail(bare));
+    const view = render(Details, { ...props(), row: row(bare) });
+    const location = await screen.findByLabelText('Location');
+    await user.type(location, 'Lyon');
+
+    // Enrichment fills company, role and location; the live row brings them.
+    api.getApplication.mockResolvedValue(detail());
+    await view.rerender({ ...props(), row: row() });
+    await vi.waitFor(() => expect(screen.getByLabelText('Company')).toHaveValue('Acme'));
+    expect(screen.getByLabelText('Role')).toHaveValue('Dev');
+    expect(location).toHaveValue('Lyon'); // typed by the user: kept
+
+    await user.type(screen.getByLabelText('Notes'), ' twice');
+    await user.click(saveButton());
+    expect(api.updateApplication).toHaveBeenCalledWith(7, { createdAt: '', location: 'Lyon', notes: 'Called Mia twice' });
   });
 
   it('shows why a save failed, and keeps the edits', async () => {

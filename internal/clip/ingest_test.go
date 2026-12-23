@@ -22,6 +22,9 @@ import (
 	"github.com/bot-bbio/legaj/internal/testenv"
 )
 
+// strp is a pointer to s, for an edit's sent fields.
+func strp(s string) *string { return &s }
+
 func TestMain(m *testing.M) { testenv.Main(m) }
 
 var ctx = context.Background()
@@ -242,7 +245,7 @@ func TestR19_EnrichmentKeepsUserEdits(t *testing.T) {
 		// The user names the company while the AI is still thinking.
 		mu.Lock()
 		defer mu.Unlock()
-		if _, err := f.p.Update(ctx, id, pipeline.Edit{Company: "Contoso (typed)", Role: "Data Analyst", URL: "https://careers.example.com/42"}); err != nil {
+		if _, err := f.p.Update(ctx, id, pipeline.Edit{Company: strp("Contoso (typed)"), Role: strp("Data Analyst"), URL: strp("https://careers.example.com/42")}); err != nil {
 			t.Error(err)
 		}
 		return reply("Contoso Ltd", "Data Analyst", "Lyon, France"), nil

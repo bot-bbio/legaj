@@ -11,6 +11,10 @@ import (
 // TestR51_JobDetailsThroughTheBindings: the job page reads a job in full
 // and saves its Details form; a duplicate link names the other row, and a
 // bad link is refused with a reason.
+
+// strp is a pointer to s, for an edit's sent fields.
+func strp(s string) *string { return &s }
+
 func TestR51_JobDetailsThroughTheBindings(t *testing.T) {
 	app, _, _ := newTestAppWithLaunches(t)
 	_, svc, _ := app.services()
@@ -33,7 +37,7 @@ func TestR51_JobDetailsThroughTheBindings(t *testing.T) {
 		t.Fatalf("GetApplication = %+v, %v", got, err)
 	}
 
-	saved, err := api.UpdateApplication(globex, pipeline.Edit{Company: "Globex Corp", Role: "Dev", URL: "https://jobs.example/2", Notes: "Call Ana."})
+	saved, err := api.UpdateApplication(globex, pipeline.Edit{Company: strp("Globex Corp"), Role: strp("Dev"), URL: strp("https://jobs.example/2"), Notes: strp("Call Ana.")})
 	if err != nil || saved.DuplicateOf != 0 {
 		t.Fatalf("UpdateApplication = %+v, %v", saved, err)
 	}
@@ -41,12 +45,12 @@ func TestR51_JobDetailsThroughTheBindings(t *testing.T) {
 		t.Fatalf("saved detail = %+v", saved.Detail)
 	}
 
-	dup, err := api.UpdateApplication(globex, pipeline.Edit{Company: "Globex Corp", Role: "Dev", URL: "https://jobs.example/1?utm_source=mail"})
+	dup, err := api.UpdateApplication(globex, pipeline.Edit{Company: strp("Globex Corp"), Role: strp("Dev"), URL: strp("https://jobs.example/1?utm_source=mail")})
 	if err != nil || dup.DuplicateOf != acme {
 		t.Fatalf("duplicate link: %+v, %v; want row %d offered", dup, err, acme)
 	}
 
-	_, err = api.UpdateApplication(globex, pipeline.Edit{Company: "Globex Corp", Role: "Dev", URL: "javascript:alert(1)"})
+	_, err = api.UpdateApplication(globex, pipeline.Edit{Company: strp("Globex Corp"), Role: strp("Dev"), URL: strp("javascript:alert(1)")})
 	if apperr.CodeOf(err) != apperr.CodeInvalid || apperr.UserMessage(err) == "" {
 		t.Fatalf("bad link: err = %v, want an invalid error with a message", err)
 	}

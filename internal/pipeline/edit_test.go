@@ -12,9 +12,9 @@ import (
 
 func ptr(s string) *string { return &s }
 
-// edit is a full Details form for a row, as the job page sends it.
+// edit is a Details form that sends every field it holds.
 func edit(company, role, url string) pipeline.Edit {
-	return pipeline.Edit{Company: company, Role: role, Location: "Remote", URL: url, Notes: "met at a meetup"}
+	return pipeline.Edit{Company: ptr(company), Role: ptr(role), Location: ptr("Remote"), URL: ptr(url), Notes: ptr("met at a meetup")}
 }
 
 // TestR51_EveryFieldRoundTrips: company, role, location, link, date added,
@@ -27,11 +27,11 @@ func TestR51_EveryFieldRoundTrips(t *testing.T) {
 	added := time.Date(2026, 10, 2, 11, 0, 0, 0, time.UTC)
 
 	res, err := sf.svc.Update(ctx, id, pipeline.Edit{
-		Company: "  Globex  ", Role: "Senior Dev", Location: "Lyon, France",
-		URL:         "https://careers.globex.example/jobs/7?utm_source=x",
+		Company: ptr("  Globex  "), Role: ptr("Senior Dev"), Location: ptr("Lyon, France"),
+		URL:         ptr("https://careers.globex.example/jobs/7?utm_source=x"),
 		CreatedAt:   added.Format(time.RFC3339),
 		Description: ptr("Build the engines.\nShip them."),
-		Notes:       "Line one.\nLine two, café.",
+		Notes:       ptr("Line one.\nLine two, café."),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -72,15 +72,46 @@ func TestR51_DescriptionKeptUnlessSent(t *testing.T) {
 	}
 }
 
+// TestR51_AnEditKeepsWhatItDoesntSend: a field the form leaves out keeps
+// its stored value. A job page opened before clip enrichment filled the
+// company and role, then saved with only a note, must not empty them: the
+// enrichment never runs again (D31, G3-S2-2).
+func TestR51_AnEditKeepsWhatItDoesntSend(t *testing.T) {
+	sf := newSvc(t)
+	res, err := sf.svc.AddClip(ctx, pipeline.ClipInput{URL: "https://example.com/7"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sf.svc.FillMissing(ctx, res.ID, pipeline.Found{Company: "Contoso", Role: "Analyst", Location: "Remote"}); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := sf.svc.Update(ctx, res.ID, pipeline.Edit{Notes: ptr("Called Mia.")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := saved.Application
+	if a.Company != "Contoso" || a.Role != "Analyst" || a.Location != "Remote" || a.URL != "https://example.com/7" || a.Notes != "Called Mia." {
+		t.Fatalf("saved %+v: only the note was sent, so only the note may change", a)
+	}
+	// An empty value that is sent does empty the field: the user cleared it.
+	cleared, err := sf.svc.Update(ctx, res.ID, pipeline.Edit{Location: ptr("")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cleared.Application.Location != "" || cleared.Application.Company != "Contoso" || cleared.Application.Notes != "Called Mia." {
+		t.Fatalf("saved %+v: the sent empty location clears only the location", cleared.Application)
+	}
+}
+
 func TestR51_NotesUpTo10000Characters(t *testing.T) {
 	sf := newSvc(t)
 	id := sf.add(t, "Acme", "Dev", "")
 	e := edit("Acme", "Dev", "")
-	e.Notes = strings.Repeat("é\n", 5000) // 10,000 characters, 15,000 bytes
+	e.Notes = ptr(strings.Repeat("é\n", 5000)) // 10,000 characters, 15,000 bytes
 	if _, err := sf.svc.Update(ctx, id, e); err != nil {
 		t.Fatalf("10,000 characters refused: %v", err)
 	}
-	e.Notes += "x"
+	e.Notes = ptr(*e.Notes + "x")
 	if _, err := sf.svc.Update(ctx, id, e); apperr.CodeOf(err) != apperr.CodeInvalid {
 		t.Fatalf("10,001 characters: err = %v, want invalid", err)
 	}

@@ -10,7 +10,7 @@
    * it saves as soon as it's picked, so it's outside Save and never counts
    * as an unsaved change (D71).
    */
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
 
   import MaterialsChoice from '../../components/MaterialsChoice.svelte';
   import { api, type ApplicationDetail, type ApplicationRow, type JobEdit } from '../../lib/api';
@@ -122,6 +122,30 @@
     };
   });
 
+  // The live row moved on while the page is open (clip enrichment, another
+  // view): the fields the user hasn't touched follow it, and edited ones
+  // stay as typed (R51, R3).
+  $effect(() => {
+    const live = { id: row.id, company: row.company, role: row.role, location: row.location, url: row.url };
+    untrack(() => {
+      const was = saved?.row;
+      if (!was || !form || was.id !== live.id) return;
+      if (was.company === live.company && was.role === live.role && was.location === live.location && was.url === live.url) return;
+      api
+        .getApplication(live.id)
+        .then((fresh) => {
+          if (!saved || !form || saved.row.id !== live.id) return;
+          const before = formOf(saved);
+          const now = formOf(fresh);
+          for (const k of Object.keys(before) as (keyof Form)[]) {
+            if (form[k] === before[k]) form[k] = now[k];
+          }
+          saved = fresh;
+        })
+        .catch(() => {}); // the page still works on what it has; the next change tries again
+    });
+  });
+
   // The question takes the focus, on its safe answer.
   let keep = $state<HTMLButtonElement | null>(null);
   $effect(() => {
@@ -140,16 +164,18 @@
     failure = '';
     duplicate = null;
     const edit: JobEdit = {
-      company: form.company,
-      role: form.role,
-      location: form.location,
-      url: form.url,
       // Noon, so the day is the same in every time zone.
       createdAt: changed.includes('added') ? new Date(`${form.added}T12:00:00`).toISOString() : '',
-      notes: form.notes,
     };
-    // Sent only when edited: the backend keeps it otherwise (A9).
+    // Only the edited fields are sent; the backend keeps the rest, so a
+    // field filled meanwhile, by clip enrichment, is never emptied (D31),
+    // and the description survives a save that didn't touch it (A9).
+    if (changed.includes('company')) edit.company = form.company;
+    if (changed.includes('role')) edit.role = form.role;
+    if (changed.includes('location')) edit.location = form.location;
+    if (changed.includes('url')) edit.url = form.url;
     if (changed.includes('description')) edit.description = form.description;
+    if (changed.includes('notes')) edit.notes = form.notes;
     try {
       const v = await api.updateApplication(id, edit);
       if (v.duplicateOf !== 0) {

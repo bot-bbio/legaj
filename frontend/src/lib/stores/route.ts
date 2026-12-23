@@ -53,7 +53,11 @@ export function guardLeave(hasUnsaved: () => boolean): () => void {
   };
 }
 
-function leave(move: () => void): void {
+/**
+ * Makes a move that leaves the view in sight, once the user agrees when
+ * that view holds unsaved edits. Every move away goes through here (R51).
+ */
+export function askToLeave(move: () => void): void {
   if (unsaved?.()) {
     pendingLeave.set(move);
     return;
@@ -77,7 +81,7 @@ export function keepEditing(): void {
 
 /** Shows a tab. A tab always opens on its own main view, so a job page closes. */
 export function navigate(section: SectionId): void {
-  leave(() => {
+  askToLeave(() => {
     jobRoute.set(null);
     route.set(section);
   });
@@ -85,7 +89,7 @@ export function navigate(section: SectionId): void {
 
 /** Opens a job's page inside the Pipeline tab (R50), on one of its sections. */
 export function openJob(id: number, section: JobSection = 'details', focus?: DetailsField): void {
-  leave(() => {
+  askToLeave(() => {
     route.set('pipeline');
     jobRoute.set(focus === undefined ? { id, section } : { id, section, focus });
   });
@@ -93,5 +97,5 @@ export function openJob(id: number, section: JobSection = 'details', focus?: Det
 
 /** Back to the Pipeline table, as it was left. */
 export function closeJob(): void {
-  leave(() => jobRoute.set(null));
+  askToLeave(() => jobRoute.set(null));
 }

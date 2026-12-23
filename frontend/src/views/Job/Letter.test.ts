@@ -49,7 +49,8 @@ const draft: Draft = {
 const api = {
   reviewQueue: vi.fn<() => Promise<ReviewItem[]>>(),
   getDraft: vi.fn<(id: number) => Promise<Draft>>(),
-  saveDraft: vi.fn<(id: number, d: Draft) => Promise<void>>(() => Promise.resolve()),
+  // Like the backend, a save answers with the draft as saved (R72's flag included).
+  saveDraft: vi.fn<(id: number, d: Draft) => Promise<Draft>>((_id, d) => Promise.resolve(d)),
   approveLetter: vi.fn<(id: number) => Promise<DocumentVersion>>(),
   generateLetters: vi.fn<(ids: number[]) => Promise<GenerateResult>>(),
   dismissJob: vi.fn<(id: number) => Promise<void>>(() => Promise.resolve()),
@@ -121,6 +122,17 @@ describe('R52 the Letter section', () => {
     render(Letter, { row: row(1, 'Acme') });
     await user.click(await screen.findByRole('button', { name: 'Generate letter' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(THIN);
+    await user.click(await screen.findByRole('button', { name: 'Go to Profile' }));
+    expect(get(route)).toBe('profile');
+  });
+
+  it('a letter job that failed for a thin profile links to Profile, as the queue reports it (R66, G3-S1B-3)', async () => {
+    const user = userEvent.setup();
+    // Generate queues the job; it's the draft that finds the profile too thin.
+    api.reviewQueue.mockResolvedValue([item(1, 'failed', { reason: THIN })]);
+    api.writingReady.mockResolvedValue({ ready: false, reason: THIN });
+    render(Letter, { row: row(1, 'Acme') });
+    expect(await screen.findByText(THIN)).toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: 'Go to Profile' }));
     expect(get(route)).toBe('profile');
   });

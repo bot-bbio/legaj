@@ -1,7 +1,7 @@
 <script lang="ts">
   /** Skipped setup steps, resumable at any time (R7). */
   import type { StepID } from '../lib/api';
-  import { isStepID, onboardingStore, openWizard } from '../lib/stores/onboarding';
+  import { isStepID, onboardingStore, openSetup } from '../lib/stores/onboarding';
 
   const labels: Record<StepID, string> = {
     key: 'Add your Gemini API key',
@@ -24,7 +24,7 @@
     <strong>Finish setting up LeGaJ</strong>
     <ul>
       {#each pending as id (id)}
-        <li><button type="button" class="link" onclick={() => openWizard(id)}>{labels[id]}</button></li>
+        <li><button type="button" class="link" onclick={() => openSetup(id)}>{labels[id]}</button></li>
       {/each}
     </ul>
   </aside>

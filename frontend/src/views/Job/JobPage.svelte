@@ -29,6 +29,7 @@
   let error = $state('');
 
   function show(section: JobSection): void {
+    if (section === route.section) return; // already open: nothing to leave
     error = '';
     openJob(route.id, section);
   }

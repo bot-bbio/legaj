@@ -16,7 +16,7 @@
   import { api, type RoundView } from '../lib/api';
   import { errorMessage } from '../lib/errors';
   import { FollowupSession, followupKey } from '../lib/followups.svelte';
-  import { kindLabel, userZone, wallClock } from '../lib/interviews';
+  import { kindLabel, userZone, wallClock, yourTime } from '../lib/interviews';
   import { applicationsStore } from '../lib/stores/applications';
   import { dueStore } from '../lib/stores/due';
   import { INTERVIEWS_TABS, takeInterviewsIntent, type InterviewsTab } from '../lib/stores/interviewsIntent';
@@ -36,8 +36,6 @@
   const due = $derived($dueStore.status === 'ready' ? $dueStore.data : []);
   const myZone = userZone();
 
-  const yourTime = (iso: string): string =>
-    new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
   async function saved(): Promise<void> {

@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
   ApplicationRow,
@@ -10,6 +10,7 @@ import type {
   FollowupKind,
   MailClient,
   RoundLists,
+  RoundView,
 } from '../../lib/api';
 
 vi.mock('../../lib/events', () => ({ onEntityChanged: () => () => {} }));
@@ -54,6 +55,50 @@ vi.mock('../../lib/api', () => ({ api }));
 
 const { default: JobInterviews } = await import('./Interviews.svelte');
 const { mailClient } = await import('../../lib/stores/mailClient');
+const { userZone } = await import('../../lib/interviews');
+
+const round = (id: number, zone: string): RoundView => ({
+  id,
+  appId: 1,
+  company: 'Acme',
+  role: 'Dev',
+  stage: 'interviewing',
+  local: '2026-11-03T18:00',
+  zone,
+  startsAt: '2026-11-04T00:00:00Z',
+  endsAt: '2026-11-04T01:00:00Z',
+  durationMin: 60,
+  kind: 'video',
+  location: '',
+  link: '',
+  interviewers: [],
+  prepNotes: '',
+  postNotes: '',
+  outcome: '',
+  questions: [],
+});
+
+describe("R30 the job page's rounds", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.followupsDue.mockResolvedValue([]);
+  });
+  afterEach(() => {
+    api.interviewLists.mockResolvedValue({ upcoming: [], past: [] });
+  });
+
+  it("a round in another zone also shows the user's own time, as the Interviews tab does (G3-S1B-5)", async () => {
+    const away = userZone() === 'Asia/Tokyo' ? 'Europe/Warsaw' : 'Asia/Tokyo';
+    api.interviewLists.mockResolvedValue({ upcoming: [round(5, away), round(6, userZone())], past: [] });
+    render(JobInterviews, { row: acme });
+    const items = await screen.findAllByRole('listitem');
+    expect(items).toHaveLength(2);
+    const [first, second] = items;
+    expect(first).toHaveTextContent(`(${away})`);
+    expect(first).toHaveTextContent(/Your time: /);
+    expect(second).not.toHaveTextContent(/Your time/);
+  });
+});
 
 describe("R73 the job page's follow-ups", () => {
   beforeEach(() => {

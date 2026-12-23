@@ -9,7 +9,7 @@
   import SendWith from '../../components/SendWith.svelte';
   import type { ApplicationRow } from '../../lib/api';
   import { FollowupSession, followupKey } from '../../lib/followups.svelte';
-  import { kindLabel, wallClock } from '../../lib/interviews';
+  import { kindLabel, userZone, wallClock, yourTime } from '../../lib/interviews';
   import { dueStore } from '../../lib/stores/due';
   import { roundsStore } from '../../lib/stores/rounds';
   import { navigate } from '../../lib/stores/route';
@@ -22,6 +22,7 @@
   const due = $derived($dueStore.status === 'ready' ? $dueStore.data.filter((d) => d.appId === row.id) : []);
 
   const session = new FollowupSession();
+  const myZone = userZone();
 </script>
 
 <div class="interviews">
@@ -49,7 +50,12 @@
         <p class="muted">None scheduled.</p>
       {:else}
         <ul>
-          {#each upcoming as r (r.id)}<li>{kindLabel(r.kind)} · {wallClock(r.local)} <span class="muted">({r.zone})</span></li>{/each}
+          {#each upcoming as r (r.id)}
+            <li>
+              {kindLabel(r.kind)} · {wallClock(r.local)} <span class="muted">({r.zone})</span>
+              {#if r.zone !== myZone}<br /><span class="muted">Your time: {yourTime(r.startsAt)}</span>{/if}
+            </li>
+          {/each}
         </ul>
       {/if}
     </section>

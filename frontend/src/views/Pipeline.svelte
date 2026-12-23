@@ -106,6 +106,13 @@
   }
 
   const rows = $derived($applicationsStore.status === 'ready' ? $applicationsStore.data : []);
+  // A refresh that fails keeps the last rows for an open job page, so it
+  // stays open with its edits; the next change refreshes again (R51).
+  let lastRows = $state<ApplicationRow[]>([]);
+  $effect(() => {
+    if ($applicationsStore.status === 'ready') lastRows = $applicationsStore.data;
+  });
+  const jobRows = $derived($applicationsStore.status === 'error' ? lastRows : rows);
   const visible = $derived(filterRows(rows, filter));
   const counts = $derived(
     rows.reduce<Record<string, number>>((acc, r) => ((acc[r.stage] = (acc[r.stage] ?? 0) + 1), acc), {}),
@@ -268,7 +275,7 @@
   {@const job = $jobRoute}
   <JobPage
     route={job}
-    row={rows.find((r) => r.id === job.id)}
+    row={jobRows.find((r) => r.id === job.id)}
     loading={$applicationsStore.status === 'loading'}
     next={nextDraft(job.id)}
     onback={closeJob}

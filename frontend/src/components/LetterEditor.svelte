@@ -57,7 +57,9 @@
     const run = queue.then(() => api.saveDraft(appId, snap));
     queue = run.catch(() => undefined);
     try {
-      await run;
+      const saved = await run;
+      // The backend decides whether the edit still fits one page (R72).
+      if (draft) draft.tooLong = saved.tooLong;
       failure = '';
       return true;
     } catch (e) {
@@ -180,6 +182,9 @@
       <input autocomplete="off" type="text" bind:value={draft.signOff} onchange={persist} disabled={busy} />
     </label>
 
+    {#if draft.tooLong}
+      <p class="notice" role="status">This letter doesn’t fit on one page. Shorten it before you approve it.</p>
+    {/if}
     <div class="cols">
       <button type="button" disabled={busy} onclick={() => approve()}>Approve letter</button>
       {#if onapprovednext}

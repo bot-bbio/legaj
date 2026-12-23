@@ -10,6 +10,7 @@ import type {
   EditView,
   GenerateResult,
   JobEdit,
+  OnboardingState,
   ReviewItem,
   RoundLists,
   StageResult,
@@ -62,11 +63,14 @@ const api = {
   openPosting: vi.fn<(id: number) => Promise<void>>(() => Promise.resolve()),
   setMaterials: vi.fn<(id: number, m: string) => Promise<ApplicationRow>>(),
   updateApplication: vi.fn<(id: number, e: JobEdit) => Promise<EditView>>(),
+  onboardingState: vi.fn<() => Promise<OnboardingState>>(),
 };
 vi.mock('../lib/api', () => ({ api }));
 
 const { default: Pipeline } = await import('./Pipeline.svelte');
+const { default: SetupChecklist } = await import('../components/SetupChecklist.svelte');
 const { jobRoute, navigate, route } = await import('../lib/stores/route');
+const { closeWizard, wizard } = await import('../lib/stores/onboarding');
 
 async function rowOf(company: string): Promise<HTMLElement> {
   const box = await screen.findByRole('checkbox', { name: new RegExp(`^select ${company},`, 'i') });
@@ -297,6 +301,47 @@ describe('R51 leaving with unsaved changes asks first', () => {
     expect(await screen.findByRole('tabpanel', { name: 'Letter' })).toBeInTheDocument();
   });
 
+  it('a setup checklist link asks too, and Discard changes opens setup there (G3-S2-1)', async () => {
+    closeWizard();
+    api.onboardingState.mockResolvedValue({
+      finished: true,
+      steps: [
+        { id: 'key', done: true },
+        { id: 'clipper', done: false },
+      ],
+    });
+    const user = userEvent.setup();
+    render(SetupChecklist);
+    render(Pipeline);
+    await editAcme(user);
+    await user.click(await screen.findByRole('button', { name: 'Install the clipper' }));
+    expect(get(wizard).open).toBe(false);
+    await user.click(within(question()).getByRole('button', { name: 'Discard changes' }));
+    expect(get(wizard)).toEqual({ open: true, step: 'clipper' });
+    closeWizard();
+  });
+
+  it('a refresh that fails keeps the page and its edits (G3-S2-5)', async () => {
+    const user = userEvent.setup();
+    render(Pipeline);
+    await editAcme(user);
+    api.listApplications.mockRejectedValue('LeGaJ couldn’t read your applications.');
+    emit({ entity: 'application', ids: [1] });
+    await waitFor(() => expect(api.listApplications).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByText('This application no longer exists.')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Company')).toHaveValue('Acme Corp');
+  });
+
+  it("the open section's own tab changes nothing and asks nothing (G3-S2-3)", async () => {
+    const user = userEvent.setup();
+    render(Pipeline);
+    await editAcme(user);
+    await user.click(screen.getByRole('tab', { name: 'Details', selected: true }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Company')).toHaveValue('Acme Corp');
+  });
+
   it('a tab in the top bar asks too', async () => {
     const user = userEvent.setup();
     render(Pipeline);
@@ -311,7 +356,11 @@ describe('R51 leaving with unsaved changes asks first', () => {
     api.updateApplication.mockImplementation((_id, e) => {
       const acme = rows[0];
       if (!acme) throw new Error('no Acme');
-      return Promise.resolve({ detail: { row: { ...acme, company: e.company }, description: 'Build things.', notes: e.notes }, duplicateOf: 0 });
+      // Like the backend, a field not sent keeps its value.
+      return Promise.resolve({
+        detail: { row: { ...acme, company: e.company ?? acme.company }, description: 'Build things.', notes: e.notes ?? acme.notes },
+        duplicateOf: 0,
+      });
     });
     const user = userEvent.setup();
     render(Pipeline);

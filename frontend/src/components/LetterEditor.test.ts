@@ -47,6 +47,25 @@ describe('R22 letter review editor', () => {
     expect(lastSaved().chosenWhy).toBe(2);
   });
 
+  it("a letter that doesn't fit one page says so, and each save brings the backend's answer (R72, G3-S1B-1)", async () => {
+    api.getDraft.mockResolvedValue({ ...draft(), tooLong: true });
+    api.saveDraft.mockImplementation((_id, d) => Promise.resolve({ ...d, tooLong: d.closing.length > 40 }));
+    const user = userEvent.setup();
+    render(LetterEditor, { appId: 5 });
+    const note = await screen.findByRole('status');
+    expect(note).toHaveTextContent('This letter doesn’t fit on one page. Shorten it before you approve it.');
+
+    const closing = screen.getByDisplayValue('I would welcome a conversation.');
+    await user.clear(closing);
+    await user.type(closing, 'Thanks.');
+    await user.tab();
+    await vi.waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
+
+    await user.type(screen.getByDisplayValue('Thanks.'), ' I would very much welcome a conversation soon.');
+    await user.tab();
+    expect(await screen.findByRole('status')).toHaveTextContent('doesn’t fit on one page');
+  });
+
   it('regenerating a paragraph replaces only that paragraph on screen', async () => {
     const regenerated = { ...draft(), body: ['A fresh body paragraph about Acme.'] };
     api.regenerateParagraph.mockResolvedValue(regenerated);

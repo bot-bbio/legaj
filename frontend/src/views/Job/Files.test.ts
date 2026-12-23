@@ -131,6 +131,17 @@ describe('R55/R58 the job page Files section', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('a letter renamed outside LeGaJ while the page is open reads "File not found" once the window has focus again (G3-S3-4)', async () => {
+    render(Files, { row: row(), onerror: () => {} });
+    await screen.findByRole('list', { name: 'Files for this job' });
+    expect(screen.queryByRole('alert')).toBeNull();
+    api.letterFile.mockResolvedValue({ documentId: 5, path: v2, missing: true });
+    api.listFiles.mockResolvedValue({ ...listing, files: listing.files.filter((f) => f.path !== v2) });
+    window.dispatchEvent(new Event('focus'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('File not found: Acme - Dev v2.pdf');
+    expect(api.listFiles).toHaveBeenCalledTimes(2);
+  });
+
   it('Make it again writes the approved letter again', async () => {
     api.letterFile.mockResolvedValue({ documentId: 5, path: v2, missing: true });
     api.remakeLetter.mockResolvedValue({ documentId: 6, path: v2, missing: false });

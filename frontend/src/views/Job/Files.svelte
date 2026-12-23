@@ -18,27 +18,36 @@
   let busy = $state(false);
   let notice = $state('');
 
-  // The newest letter's file, asked again whenever its version changes.
+  // The newest letter's file, asked again whenever its version changes and
+  // whenever the window gets focus back: it may have been moved, renamed
+  // or deleted outside LeGaJ meanwhile (R55). Only the newest answer counts.
+  let asked = 0;
+  function askLetter(id: number, version: number): void {
+    const call = ++asked;
+    if (version <= 0) return;
+    api
+      .letterFile(id)
+      .then((f) => {
+        if (call === asked) letter = f;
+      })
+      .catch((err: unknown) => {
+        if (call === asked) onerror(errorMessage(err));
+      });
+  }
   $effect(() => {
     const id = row.id;
     const version = row.letterVersion;
-    let stale = false;
     letter = null;
     notice = '';
-    if (version > 0) {
-      api
-        .letterFile(id)
-        .then((f) => {
-          if (!stale) letter = f;
-        })
-        .catch((err: unknown) => {
-          if (!stale) onerror(errorMessage(err));
-        });
-    }
+    askLetter(id, version);
     return () => {
-      stale = true;
+      asked++; // a page that changed job, or closed, drops its answer
     };
   });
+  function lookAgain(): void {
+    askLetter(row.id, row.letterVersion);
+    void filesStore.refresh();
+  }
 
   // Windows compares paths without case.
   const same = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
@@ -80,6 +89,8 @@
 
   const nothing = $derived(!row.url && row.appliedAt === '' && row.letterVersion === 0 && mine.length === 0);
 </script>
+
+<svelte:window onfocus={lookAgain} />
 
 <div class="files">
   {#if notice}<p class="notice" role="status">{notice}</p>{/if}

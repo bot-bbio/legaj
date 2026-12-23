@@ -376,6 +376,26 @@ describe('R65 setup wizard', () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
+  it('the profile step shows the named links and saves them, a web address only (R59, G3-S1A-1)', async () => {
+    savedProfile = { ...parsed(), linkedIn: 'https://www.linkedin.com/in/ada', website: 'https://ada.example.com' };
+    render(App);
+    await screen.findByRole('heading', { name: /set up legaj/i });
+    await goTo('Review profile');
+
+    expect(await screen.findByLabelText('LinkedIn')).toHaveValue('https://www.linkedin.com/in/ada');
+    expect(screen.getByLabelText('Portfolio or website')).toHaveValue('https://ada.example.com');
+    const gitHub = screen.getByLabelText('GitHub');
+    expect(gitHub).toHaveValue('');
+    await userEvent.type(gitHub, 'github.com/ada');
+    expect(screen.getByRole('button', { name: /save profile/i })).toBeDisabled();
+    await userEvent.clear(gitHub);
+    await userEvent.type(gitHub, 'https://github.com/ada');
+    await userEvent.click(screen.getByRole('button', { name: /save profile/i }));
+    expect(api.saveProfile).toHaveBeenCalledWith(
+      expect.objectContaining({ linkedIn: 'https://www.linkedin.com/in/ada', gitHub: 'https://github.com/ada', website: 'https://ada.example.com' }),
+    );
+  });
+
   it('the profile step says why when the saved profile can’t be read', async () => {
     api.getProfile.mockRejectedValueOnce('LeGaJ couldn’t read your profile.');
     render(App);

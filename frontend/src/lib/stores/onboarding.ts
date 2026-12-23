@@ -2,6 +2,7 @@ import { writable } from 'svelte/store';
 
 import { api, type StepID } from '../api';
 import { entityStore } from './entity';
+import { askToLeave } from './route';
 
 /**
  * Setup progress (R7). Steps complete as their data appears, so the store
@@ -24,6 +25,14 @@ export const wizard = writable<{ open: boolean; step: WizardStep }>({ open: fals
 /** Opens the wizard; first run and "Run setup again" open it at Welcome (R65). */
 export function openWizard(step: WizardStep = 'welcome'): void {
   wizard.set({ open: true, step });
+}
+
+/**
+ * Opens the wizard from inside the app, such as from the setup checklist:
+ * like any move away, it asks first when there are unsaved edits (R51).
+ */
+export function openSetup(step: WizardStep = 'welcome'): void {
+  askToLeave(() => openWizard(step));
 }
 
 export function closeWizard(): void {

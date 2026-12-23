@@ -1,21 +1,25 @@
 <script lang="ts">
   /**
-   * Check the saved profile and say what job you want (R65). A resume read
-   * was already checked and saved on the Resume step (R64), so this step
-   * starts from what's saved. The target role is saved exactly as typed
-   * (R7, U1).
+   * Check the saved profile, its named links included (R59), and say what
+   * job you want (R65). A resume read was already checked and saved on the
+   * Resume step (R64), so this step starts from what's saved. The target
+   * role is saved exactly as typed (R7, U1).
    */
   import { onMount } from 'svelte';
 
+  import UrlField from '../../components/UrlField.svelte';
   import { api, type Profile } from '../../lib/api';
   import { formatYearMonth } from '../../lib/dates';
   import { errorMessage } from '../../lib/errors';
+  import { createValidity } from '../../lib/formValidity';
 
   let { onnext }: { onnext: () => void } = $props();
 
   let base = $state<Profile | null>(null);
   let failure = $state('');
   let busy = $state(false);
+  // A link that isn't a web address keeps Save off, as on Profile (R59).
+  const invalid = createValidity();
 
   onMount(() => {
     api
@@ -58,6 +62,11 @@
       <label class="field"><span>Phone</span><input autocomplete="off" type="tel" bind:value={base.phone} /></label>
       <label class="field"><span>Location</span><input autocomplete="off" type="text" bind:value={base.location} /></label>
     </div>
+    <div class="cols">
+      <UrlField label="LinkedIn" bind:value={base.linkedIn} />
+      <UrlField label="GitHub" bind:value={base.gitHub} />
+      <UrlField label="Portfolio or website" bind:value={base.website} />
+    </div>
     <label class="field">
       <span>Target role (the job you’re looking for)</span>
       <input autocomplete="off" type="text" bind:value={base.targetRole} />
@@ -89,7 +98,7 @@
 
     {#if failure}<p class="error" role="alert">{failure}</p>{/if}
     <div class="actions">
-      <button type="submit" disabled={busy}>Save profile</button>
+      <button type="submit" disabled={busy || invalid.size > 0}>Save profile</button>
       <button type="button" class="secondary" onclick={onnext}>Skip for now</button>
     </div>
   </form>

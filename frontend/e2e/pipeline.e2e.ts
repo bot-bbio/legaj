@@ -185,6 +185,30 @@ test.describe('R47 and R50 the job page', () => {
   });
 });
 
+// Every job section at every size and scheme, as every other screen is
+// (R50, R70, G3-S2-4).
+for (const viewport of VIEWPORTS) {
+  for (const scheme of SCHEMES) {
+    test.describe(`R50 the job page at ${viewport.width}×${viewport.height} ${scheme}`, () => {
+      test.use({ viewport, colorScheme: scheme });
+
+      test('R50: every section fits, with no side column and no bare field', async ({ page }) => {
+        await openPipeline(page);
+        await page.getByRole('table', { name: 'Applications' }).getByRole('row').nth(1).locator('[data-field="role"]').click();
+        for (const name of ['Details', 'Letter', 'Answers', 'Interviews', 'Files']) {
+          await page.getByRole('tab', { name }).click();
+          await expect(page.getByRole('tabpanel', { name })).toBeVisible();
+          expect(await horizontalOverflow(page), name).toEqual([]);
+          expect(await sideColumns(page), name).toEqual([]);
+          expect(await unstyledFields(page), name).toEqual([]);
+          await snapshot(page, `job-${name.toLowerCase()}`, scheme);
+        }
+        await expectAllHandled(page);
+      });
+    });
+  }
+}
+
 test.describe('R76 the stage control', () => {
   test.use({ viewport: VIEWPORTS[2] });
 

@@ -179,7 +179,7 @@ func (s *Service) RegenerateParagraph(ctx context.Context, appID int64, part Par
 			reason = "it named another company, " + strconvQuote(other) + ", instead of " + strconvQuote(app.Company) + "."
 			continue
 		}
-		if reason = checkRules(out.Paragraph, app); reason != "" {
+		if reason = checkRules(out.Paragraph, app, p); reason != "" {
 			continue
 		}
 		paragraph := strings.TrimSpace(out.Paragraph)

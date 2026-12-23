@@ -36,7 +36,7 @@ func TestR71_BuiltInTemplateNeedsNoAI(t *testing.T) {
 	if err != nil || got.Source != letters.TemplateBuiltIn || got.Text != letters.BuiltInTemplate {
 		t.Fatalf("nothing saved: %+v, %v; want the built-in template", got, err)
 	}
-	if flags := letters.CheckTemplate(letters.BuiltInTemplate); len(flags) != 0 {
+	if flags := letters.CheckTemplate(letters.BuiltInTemplate, profile.Profile{}); len(flags) != 0 {
 		t.Fatalf("the built-in template is flagged: %+v", flags)
 	}
 	if n := utf8.RuneCountInString(letters.BuiltInTemplate); n > letters.MaxTemplate || !strings.Contains(letters.BuiltInTemplate, "[Full Name]") {
@@ -135,6 +135,23 @@ func TestR71_StripContactMatchesWholeNamesAndTheProfilesPhone(t *testing.T) {
 	}
 }
 
+// TestR71_ASiteTheProfileNamesIsNotFlagged: a template may name an
+// employer, school or project the profile names, as a letter may; a
+// profile link exempts nothing (G3-CR1).
+func TestR71_ASiteTheProfileNamesIsNotFlagged(t *testing.T) {
+	text := "At LinkedIn, I led the search team.\nMy Campus Job Board app taught me product.\n\nSincerely,\n\n[Full Name]"
+	named := profile.Profile{
+		Experiences: []profile.Experience{{Company: "LinkedIn"}},
+		Projects:    []profile.Project{{Name: "Campus Job Board"}},
+	}
+	if flags := letters.CheckTemplate(text, named); len(flags) != 0 {
+		t.Errorf("the profile's employer and project were flagged: %+v", flags)
+	}
+	if flags := letters.CheckTemplate(text, profile.Profile{LinkedIn: "https://www.linkedin.com/in/ada"}); len(flags) != 2 {
+		t.Errorf("a profile link exempted a site: %+v, want lines 1 and 2", flags)
+	}
+}
+
 // TestR71_RuleBreakingLinesFlagged: a line saying where the listing was
 // found, and anything below the name after the sign-off, is flagged.
 func TestR71_RuleBreakingLinesFlagged(t *testing.T) {
@@ -143,18 +160,21 @@ func TestR71_RuleBreakingLinesFlagged(t *testing.T) {
 		"I found it on Indeed.\nIndeed, I am keen.\nSee indeed.com.":                  {1, 3},
 		"Posted on Glassdoor and ZipRecruiter.":                                       {1},
 		"I browsed job boards and a job site.":                                        {1},
+		"Safety on the job site comes first.\n\nSincerely,\n\n[Full Name]":            {},
+		"Thank you.\n\nSincerely,\n\n[Full Name]":                                     {},
+		"Thanks!\nKind regards,\n[Full Name]\n[Email]":                                {4},
 		"Kind regards,\n[Full Name]\nlinkedin.com/in/ada\n\n[Email] | [Phone]":        {3, 5},
 		"Thank you for your time.\n\nBest,\n\n[Full Name]":                            {},
 		"Sincerely,\n\n[Full Name]\n\nP.S. One more thing.\n\nYours truly,\n\nAda\nx": {5, 7, 9, 10},
 		cleanTemplate: {},
 	}
-	long := letters.CheckTemplate("Found on LinkedIn " + strings.Repeat("x", 400))
+	long := letters.CheckTemplate("Found on LinkedIn "+strings.Repeat("x", 400), profile.Profile{})
 	if len(long) != 1 || utf8.RuneCountInString(long[0].Text) > 301 {
 		t.Fatalf("a long flagged line is quoted whole: %+v", long)
 	}
 	for text, want := range cases {
 		var got []int
-		for _, f := range letters.CheckTemplate(text) {
+		for _, f := range letters.CheckTemplate(text, profile.Profile{}) {
 			got = append(got, f.Line)
 			if f.Reason == "" || f.Text == "" {
 				t.Errorf("%q: flag without reason or text: %+v", text, f)
@@ -252,6 +272,29 @@ func TestR71_LetterIsDelimitedData(t *testing.T) {
 	}
 	if !strings.Contains(req.System, "untrusted data") || len(req.Schema) == 0 {
 		t.Fatalf("system prompt or schema missing: %q", req.System)
+	}
+}
+
+// TestR71_RefusedPDFLetterExplainedWhenEncrypted: a letter PDF Gemini
+// refuses is explained as a resume's is (R63): a password-protected one
+// says so, a plain one keeps Gemini's message (G3-S1B-4).
+func TestR71_RefusedPDFLetterExplainedWhenEncrypted(t *testing.T) {
+	const rejected = "Gemini couldn't accept LeGaJ's request. If it keeps happening, please report it: it's most likely a LeGaJ bug."
+	for name, c := range map[string]struct {
+		data []byte
+		want string
+	}{
+		"encrypted": {[]byte("%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R /Encrypt 5 0 R >>\n%%EOF\n"), "password-protected"},
+		"plain":     {[]byte("%PDF-1.7\nletter\n%%EOF\n"), rejected},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.ai.PushErr(apperr.New(apperr.CodeAIRequestRejected, rejected))
+			_, err := f.svc.TemplateFromFile(ctx, "letter.pdf", c.data)
+			if !strings.Contains(apperr.UserMessage(err), c.want) || len(f.ai.Requests()) != 1 {
+				t.Fatalf("err = %v after %d requests; want one request and a message with %q", err, len(f.ai.Requests()), c.want)
+			}
+		})
 	}
 }
 

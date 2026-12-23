@@ -133,6 +133,55 @@ func TestR72_AcceptedSignOffsAndBoardCompanies(t *testing.T) {
 	}
 }
 
+// TestR72_ASiteTheProfileNamesMayBeNamed: an employer, school or project
+// the profile names, such as LinkedIn or a "Campus Job Board", is the
+// user's own history, not where the job was listed: a letter may name it,
+// and so may a rewritten paragraph. A site the profile doesn't name is
+// still refused, and a profile link to LinkedIn exempts nothing (G3-CR1,
+// G3-S1B-6).
+func TestR72_ASiteTheProfileNamesMayBeNamed(t *testing.T) {
+	f := newFixture(t)
+	if _, err := f.prof.Save(ctx, profile.Profile{
+		FullName:    "Ada Lovelace",
+		Experiences: []profile.Experience{{Company: "LinkedIn", Title: "Engineer"}},
+		Education:   []profile.Education{{School: "Indeed Institute"}},
+		Projects:    []profile.Project{{Name: "Campus Job Board"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	id := f.app(t, "Acme", "JD")
+	f.ai.Push(reply(t, "Acme", func(m map[string]any) {
+		m["body"] = []any{"At LinkedIn, I led the search team.", "I studied at Indeed Institute.", "I built the Campus Job Board."}
+	}))
+	if _, err := f.svc.Draft(ctx, id); err != nil || len(f.ai.Requests()) != 1 {
+		t.Fatalf("a letter naming the profile's employer, school and project: %v, %d requests", err, len(f.ai.Requests()))
+	}
+	f.ai.Push(`{"paragraph": "At LinkedIn, I shipped the search Acme now needs."}`)
+	if _, err := f.svc.RegenerateParagraph(ctx, id, letters.PartBody, 0); err != nil || len(f.ai.Requests()) != 2 {
+		t.Fatalf("a rewrite naming the profile's employer: %v, %d requests", err, len(f.ai.Requests()))
+	}
+
+	f.ai.Push(reply(t, "Acme", func(m map[string]any) { m["opening"] = "At LinkedIn, I saw Acme's role on Glassdoor." }))
+	f.ai.Push(reply(t, "Acme"))
+	if _, err := f.svc.Draft(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if reqs := f.ai.Requests(); len(reqs) != 4 || !strings.Contains(allText(reqs[3]), `listed ("Glassdoor")`) {
+		t.Fatalf("a site the profile doesn't name: %d requests, want a retry naming Glassdoor", len(reqs))
+	}
+
+	g := newFixture(t)
+	if _, err := g.prof.Save(ctx, profile.Profile{FullName: "Ada Lovelace", Summary: "Programmer.", LinkedIn: "https://www.linkedin.com/in/ada"}); err != nil {
+		t.Fatal(err)
+	}
+	other := g.app(t, "Acme", "JD")
+	g.ai.Push(reply(t, "Acme", func(m map[string]any) { m["opening"] = "I saw the Engineer role at Acme on LinkedIn." }))
+	g.ai.Push(reply(t, "Acme"))
+	if _, err := g.svc.Draft(ctx, other); err != nil || len(g.ai.Requests()) != 2 {
+		t.Fatalf("a LinkedIn link exempted LinkedIn: %v, %d requests", err, len(g.ai.Requests()))
+	}
+}
+
 // TestR72_RoleWithoutTheBoardsExtras: the prompt names the role without
 // what a job board adds after "|".
 func TestR72_RoleWithoutTheBoardsExtras(t *testing.T) {
@@ -185,7 +234,9 @@ func (f *fixture) appWithRole(t *testing.T, company, role string) int64 {
 }
 
 // TestR72_LongLetterRedraftedShorterOnce: a letter overflowing one page is
-// redrafted shorter once; the shorter one is kept if it fits.
+// redrafted shorter once, told how long the first one was and how long to
+// be, whatever the template's length (G3-S1B-2); the shorter one is kept
+// if it fits.
 func TestR72_LongLetterRedraftedShorterOnce(t *testing.T) {
 	f := newFixture(t)
 	id := f.app(t, "Acme", "JD")
@@ -198,6 +249,12 @@ func TestR72_LongLetterRedraftedShorterOnce(t *testing.T) {
 	reqs := f.ai.Requests()
 	if len(reqs) != 2 || !strings.Contains(allText(reqs[1]), "doesn't fit on one page") {
 		t.Fatalf("%d requests; want one shorter redraft", len(reqs))
+	}
+	// overflowing's printed paragraphs: an opening of 134 words, the first
+	// why paragraph of 133, three body paragraphs of 168 and a closing of
+	// 88 make 859 words; a fifth shorter is 687.
+	if text := allText(reqs[1]); !strings.Contains(text, "859 words") || !strings.Contains(text, "at most 687 words") || !strings.Contains(text, "TEMPLATE") {
+		t.Fatalf("the redraft isn't told the first letter's length and a target: %q", text)
 	}
 	if d.TooLong || len(d.Opening) > 100 {
 		t.Fatalf("draft = %+v, want the shorter one, not flagged", d)

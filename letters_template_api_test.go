@@ -61,7 +61,10 @@ func TestR71_LetterTemplateThroughTheBindings(t *testing.T) {
 	close(app.booted)
 	api := &LettersAPI{app: app}
 	prof := &ProfileAPI{app: app}
-	if _, err := prof.SaveProfile(profile.Profile{FullName: "Grace Hopper", Email: "grace.sentinel@example.org", Summary: "Compiler pioneer."}); err != nil {
+	if _, err := prof.SaveProfile(profile.Profile{
+		FullName: "Grace Hopper", Email: "grace.sentinel@example.org", Summary: "Compiler pioneer.",
+		Experiences: []profile.Experience{{Company: "Glassdoor", Title: "Engineer"}},
+	}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -94,8 +97,13 @@ func TestR71_LetterTemplateThroughTheBindings(t *testing.T) {
 			t.Fatalf("the letter wasn't sent: %q", req.Parts[0].Text)
 		}
 	}
-	if flags := api.CheckLetterTemplate(up.Draft.Text + "\nlinkedin.com/in/grace"); len(flags) != 1 {
-		t.Fatalf("flags = %+v, want the line below the name", flags)
+	if flags, err := api.CheckLetterTemplate(up.Draft.Text + "\nlinkedin.com/in/grace"); err != nil || len(flags) != 1 {
+		t.Fatalf("flags = %+v, %v; want the line below the name", flags, err)
+	}
+	// The profile's employer may be named, a site it doesn't name may not
+	// (G3-CR1).
+	if flags, err := api.CheckLetterTemplate("At Glassdoor, I ran the data team.\nI saw it on Indeed."); err != nil || len(flags) != 1 || flags[0].Line != 2 {
+		t.Fatalf("flags = %+v, %v; want only the Indeed line", flags, err)
 	}
 	saved, err := api.SaveLetterTemplate(letters.Template{Source: letters.TemplateOwn, Text: up.Draft.Text})
 	if err != nil || saved.Source != letters.TemplateOwn {

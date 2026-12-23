@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/big"
 	"strings"
 	"time"
@@ -124,7 +125,7 @@ func (s *Service) Draft(ctx context.Context, appID int64) (Draft, error) {
 	// one overflows too, fails a check or can't be had, the first is kept
 	// and flagged (R72). A cancelled request fails the save just below.
 	if d.TooLong = s.overflows(d, p, app); d.TooLong {
-		shorter, shorterModel, reason, err := s.attempt(ctx, app, p, tpl, rule, shorterNote)
+		shorter, shorterModel, reason, err := s.attempt(ctx, app, p, tpl, rule, shorterNote(ToPDF(d, p, app, s.cfg.Now())))
 		if err == nil && reason == "" {
 			d, model = draftOf(shorter), shorterModel
 			d.TooLong = s.overflows(d, p, app)
@@ -138,8 +139,19 @@ func (s *Service) Draft(ctx context.Context, appID int64) (Draft, error) {
 	return d, nil
 }
 
-// shorterNote is the retry reason for a letter that overflowed one page.
-const shorterNote = "it doesn't fit on one page. Write it about a fifth shorter, keeping the same structure."
+// shorterNote is the retry reason for a letter l that overflowed one page.
+// The model doesn't see its first answer, so the note says how long the
+// printed paragraphs were and sets a target a fifth shorter, which wins
+// over the template's length (G3-S1B-2).
+func shorterNote(l pdf.Letter) string {
+	words := 0
+	for _, para := range l.Paragraphs {
+		words += len(strings.Fields(para))
+	}
+	return fmt.Sprintf("it doesn't fit on one page: its opening, first why paragraph, body and closing came to %d words. "+
+		"Write it again so those come to at most %d words, keeping the same structure, even if that's shorter than the TEMPLATE.",
+		words, words*4/5)
+}
 
 func draftOf(a answer) Draft {
 	return Draft{

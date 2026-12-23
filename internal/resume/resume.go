@@ -382,6 +382,17 @@ func pdfEncrypted(data []byte) bool {
 	return bytes.Contains(data, []byte("/Encrypt"))
 }
 
+// PDFRefusal explains err, the AI's answer to the PDF data, when Gemini
+// refused the request and the PDF is password-protected: the file is
+// blamed only for what LeGaJ checked itself (R63). Any other err, nil
+// included, is returned as it is. Resumes and uploaded letters share it.
+func PDFRefusal(err error, data []byte) error {
+	if apperr.CodeOf(err) == apperr.CodeAIRequestRejected && pdfEncrypted(data) {
+		return apperr.Wrap(err, apperr.CodeInvalid, "Gemini couldn't open this PDF, probably because it's password-protected. Save a copy without a password, or use the Word version.")
+	}
+	return err
+}
+
 // Parse sends a stored resume to the AI and returns a profile draft for
 // the user to review, with the fields it had to leave out (R8, R62, A15).
 // Nothing is saved here.
@@ -428,9 +439,8 @@ func (s *Service) Parse(ctx context.Context, id int64) (Draft, error) {
 		Schema:      Schema(),
 	})
 	if err != nil {
-		// Blame the file only for what LeGaJ checked itself (R63).
-		if info.MIMEType == MIMEPDF && apperr.CodeOf(err) == apperr.CodeAIRequestRejected && pdfEncrypted(data) {
-			return Draft{}, apperr.Wrap(err, apperr.CodeInvalid, "Gemini couldn't open this PDF, probably because it's password-protected. Save a copy without a password, or use the Word version.")
+		if info.MIMEType == MIMEPDF {
+			err = PDFRefusal(err, data)
 		}
 		return Draft{}, err
 	}

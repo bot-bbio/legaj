@@ -74,7 +74,7 @@ func check(a answer, app store.Application, p profile.Profile, rule CompanyRule)
 		if m := placeholder.FindString(s); m != "" {
 			return "it contained the placeholder " + strconvQuote(m) + "."
 		}
-		if reason := checkRules(s, app); reason != "" {
+		if reason := checkRules(s, app, p); reason != "" {
 			return reason
 		}
 	}
@@ -97,12 +97,11 @@ func check(a answer, app store.Application, p profile.Profile, rule CompanyRule)
 // checkRules applies V1's letter rules to one paragraph (R72): it never
 // says where the job was listed, holds no contact details (the header has
 // them), and calls the role without a job board's "| Remote | $80k". A
-// letter to LinkedIn or Indeed itself may name it.
-func checkRules(s string, app store.Application) string {
-	for _, m := range sourceRE.FindAllString(s, -1) {
-		if !strings.Contains(squash(app.Company), sourceWord(m)) {
-			return "it said where the job was listed (" + strconvQuote(m) + "); a letter never names the job board or site."
-		}
+// letter to LinkedIn or Indeed itself may name it, and so may one from
+// someone who worked or studied there.
+func checkRules(s string, app store.Application, p profile.Profile) string {
+	if m := listedAt(s, ownNames(p, app.Company)); m != "" {
+		return "it said where the job was listed (" + strconvQuote(m) + "); a letter never names the job board or site."
 	}
 	if emailRE.MatchString(s) {
 		return "it included an email address; contact details are in the letter's header, not its text."
@@ -111,6 +110,37 @@ func checkRules(s string, app store.Application) string {
 		return "it copied a \"|\" from the job title; call the role " + strconvQuote(CleanRole(app.Role)) + "."
 	}
 	return ""
+}
+
+// listedAt returns the first mention in s of a site where jobs are
+// listed that none of names holds, or "".
+func listedAt(s string, names []string) string {
+	for _, m := range sourceRE.FindAllString(s, -1) {
+		w := sourceWord(m)
+		if !slices.ContainsFunc(names, func(n string) bool { return strings.Contains(n, w) }) {
+			return m
+		}
+	}
+	return ""
+}
+
+// ownNames are the names, squashed, that may name a job site: the company
+// a letter is for, and the profile's employers, schools and projects. "At
+// LinkedIn, I led search" is the user's history, not where the job was
+// listed (G3-CR1). A profile link exempts nothing: nearly everyone links
+// to LinkedIn.
+func ownNames(p profile.Profile, company string) []string {
+	names := []string{squash(company)}
+	for _, e := range p.Experiences {
+		names = append(names, squash(e.Company))
+	}
+	for _, e := range p.Education {
+		names = append(names, squash(e.School))
+	}
+	for _, pr := range p.Projects {
+		names = append(names, squash(pr.Name))
+	}
+	return names
 }
 
 // squash lower-cases s and drops its spaces: "Linked In Corp" is

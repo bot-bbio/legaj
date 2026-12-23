@@ -29,9 +29,18 @@ func (l *LettersAPI) LetterTemplate() (letters.Template, error) {
 func (l *LettersAPI) BuiltInLetterTemplate() letters.Template { return letters.BuiltIn() }
 
 // CheckLetterTemplate lists the lines of a template that break the letter
-// rules, so the editor can mark them as the user types.
-func (l *LettersAPI) CheckLetterTemplate(text string) []letters.TemplateFlag {
-	return letters.CheckTemplate(text)
+// rules, so the editor can mark them as the user types. The profile's
+// employers, schools and projects may be named, as Save allows.
+func (l *LettersAPI) CheckLetterTemplate(text string) ([]letters.TemplateFlag, error) {
+	_, svc, err := l.app.services()
+	if err != nil {
+		return nil, err
+	}
+	p, err := svc.Profile.Get(l.app.ctx)
+	if err != nil {
+		return nil, l.app.public("LettersAPI.CheckLetterTemplate", err)
+	}
+	return letters.CheckTemplate(text, p), nil
 }
 
 // TemplateFromLetterText turns a pasted letter into a template for review.

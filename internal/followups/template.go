@@ -17,6 +17,8 @@ type Kind string
 const (
 	KindAppliedNudge Kind = "applied_nudge"
 	KindThankYou     Kind = "thank_you"
+	KindCheckIn      Kind = "check_in" // after an interview goes quiet (R84)
+	KindCustom       Kind = "custom"   // blank, never due (R84)
 )
 
 // Template is a subject and body with {placeholders}.

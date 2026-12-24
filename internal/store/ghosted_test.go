@@ -93,7 +93,8 @@ func TestR49_GhostedMigrationKeepsEveryRow(t *testing.T) {
 	}
 
 	c.advance(time.Minute)
-	db = mustOpen(t, store.Options{Dir: dir, Now: c.now})
+	// Up to 0007 only: later migrations may add columns of their own (R85).
+	db = mustOpen(t, store.Options{Dir: dir, Now: c.now, Migrations: migrationsUpTo(t, 7)})
 	applied, err := db.AppliedVersions(ctx)
 	if err != nil {
 		t.Fatal(err)

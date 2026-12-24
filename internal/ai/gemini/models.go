@@ -47,8 +47,9 @@ type listedModel struct {
 }
 
 // ListModels returns the models this key can use that LeGaJ works with, in
-// Automatic order: Flash-Lite before Flash (the cheaper quota first), newest
-// version first (R67). It walks every page of Gemini's models.list.
+// Automatic order: the seed (DefaultModel) first when listed (D76), then
+// Flash-Lite before Flash (the cheaper quota first), newest version first
+// (R67). It walks every page of Gemini's models.list.
 func (c *Client) ListModels(ctx context.Context) ([]ai.ModelInfo, error) {
 	key, err := c.key()
 	if err != nil {
@@ -114,6 +115,15 @@ func (c *Client) ListModels(ctx context.Context) ([]ai.ModelInfo, error) {
 		token = page.NextPageToken
 	}
 	slices.SortFunc(found, func(a, b listedModel) int {
+		// The seed first whenever the key lists it (D76): 3.1 Flash-Lite
+		// writes letters the way V1 did (V3 fix F1). Once it's retired, the
+		// listing drops it and the order below decides alone.
+		if seedA, seedB := a.info.ID == DefaultModel, b.info.ID == DefaultModel; seedA != seedB {
+			if seedA {
+				return -1
+			}
+			return 1
+		}
 		if a.lite != b.lite {
 			if a.lite {
 				return -1

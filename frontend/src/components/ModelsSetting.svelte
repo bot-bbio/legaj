@@ -1,9 +1,10 @@
 <script lang="ts">
   /**
-   * Settings › Models (R67, D65): Automatic (Flash-Lite before Flash, newest
-   * first) or the user's own order, each model on or off. A change saves at
-   * once (R80), over the saved settings, so an unsaved edit elsewhere on the
-   * page isn't saved with it. The last line names the model LeGaJ uses now.
+   * Settings › Models (R67, D65, D76): Automatic (the seed model first, then
+   * Flash-Lite before Flash, newest first) or the user's own order, each model
+   * on or off. A change saves at once (R80), over the saved settings, so an
+   * unsaved edit elsewhere on the page isn't saved with it. The last line
+   * names the model LeGaJ uses now.
    */
   import { onMount } from 'svelte';
 
@@ -78,7 +79,7 @@
 <div class="modes" role="radiogroup" aria-label="Model choice">
   <label class="check">
     <input type="radio" name="models-mode" checked={!custom} disabled={busy} onchange={() => void save([])} />
-    <span>Automatic: Flash-Lite before Flash, newest first</span>
+    <span>Automatic: LeGaJ’s default model first, then Flash-Lite before Flash, newest first</span>
   </label>
   <label class="check">
     <input

@@ -72,12 +72,13 @@ func TestR67_ListModelsKeepsStableFlashModels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"gemini-10-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-3.1-flash", "gemini-2.5-flash"}
+	// The seed first (D76), then Flash-Lite before Flash, newest first.
+	want := []string{"gemini-3.1-flash-lite", "gemini-10-flash-lite", "gemini-2.5-flash-lite", "gemini-3.1-flash", "gemini-2.5-flash"}
 	if got := ids(models); !slices.Equal(got, want) {
 		t.Fatalf("models = %q\nwant      %q", got, want)
 	}
-	if models[1].DisplayName != "Display gemini-3.1-flash-lite" {
-		t.Fatalf("display name = %q", models[1].DisplayName)
+	if models[0].DisplayName != "Display gemini-3.1-flash-lite" {
+		t.Fatalf("display name = %q", models[0].DisplayName)
 	}
 }
 
@@ -226,10 +227,11 @@ func TestR67_ListedDisplayNamesCleaned(t *testing.T) {
 
 // TestR67_RealListingOrder: the eligible models a real key listed in the
 // live run of 2026-12-21 (item 2; only the eligible part was recorded),
-// sent in random order, come back in Automatic order.
+// sent in random order, come back in Automatic order: the seed first
+// (D76), then Flash-Lite before Flash, newest first.
 func TestR67_RealListingOrder(t *testing.T) {
 	recorded := []string{
-		"gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite",
+		"gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-2.5-flash-lite",
 		"gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash", "gemini-2.5-flash",
 	}
 	page := map[string][]string{}
@@ -243,6 +245,41 @@ func TestR67_RealListingOrder(t *testing.T) {
 	}
 	if got := ids(models); !slices.Equal(got, recorded) {
 		t.Fatalf("models = %q\nwant      %q", got, recorded)
+	}
+}
+
+// TestD76_AutomaticTriesTheSeedFirst: given a listing with the seed and
+// newer Flash-Lite models, the seed comes first and the rest keep R67's
+// order.
+func TestD76_AutomaticTriesTheSeedFirst(t *testing.T) {
+	page := map[string][]string{gemini.DefaultModel: nil}
+	for _, id := range []string{"gemini-9-flash-lite", "gemini-4-flash-lite", "gemini-9-flash"} {
+		page[id] = nil
+	}
+	h := newHarness(t, reply{status: 200, body: listing(t, "", page)})
+	models, err := h.client.ListModels(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{gemini.DefaultModel, "gemini-9-flash-lite", "gemini-4-flash-lite", "gemini-9-flash"}
+	if got := ids(models); !slices.Equal(got, want) {
+		t.Fatalf("models = %q\nwant      %q", got, want)
+	}
+}
+
+// TestD76_SeedMissingFallsThroughToR67Order: once Google retires the seed,
+// the listing alone decides, with no error.
+func TestD76_SeedMissingFallsThroughToR67Order(t *testing.T) {
+	h := newHarness(t, reply{status: 200, body: listing(t, "", map[string][]string{
+		"gemini-9-flash": nil, "gemini-4-flash-lite": nil, "gemini-9-flash-lite": nil,
+	})})
+	models, err := h.client.ListModels(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"gemini-9-flash-lite", "gemini-4-flash-lite", "gemini-9-flash"}
+	if got := ids(models); !slices.Equal(got, want) {
+		t.Fatalf("models = %q\nwant      %q", got, want)
 	}
 }
 

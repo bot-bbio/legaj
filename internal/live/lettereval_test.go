@@ -1,0 +1,370 @@
+//go:build live
+
+package live_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/bot-bbio/legaj/internal/ai"
+	"github.com/bot-bbio/legaj/internal/apperr"
+	"github.com/bot-bbio/legaj/internal/apphome"
+	"github.com/bot-bbio/legaj/internal/documents"
+	"github.com/bot-bbio/legaj/internal/events"
+	"github.com/bot-bbio/legaj/internal/letters"
+	"github.com/bot-bbio/legaj/internal/live"
+	"github.com/bot-bbio/legaj/internal/profile"
+	"github.com/bot-bbio/legaj/internal/store"
+	"github.com/bot-bbio/legaj/internal/testenv"
+)
+
+// v1Prompt is V1's bulk letter prompt, verbatim (v1-final gui.go:3786).
+// Its arguments: name, role, company, template, role, company, job
+// description, profile JSON. The baseline arm sends it as V1 did: one user
+// message, no system instruction, no temperature, no schema, plain text.
+const v1Prompt = `Write a professional 4-paragraph cover letter for %s for the role of "%s" at "%s".
+
+Important: Base the tone, style, and structure on the following generic template:
+---
+%s
+---
+
+Structure the cover letter exactly as follows:
+Paragraph 1: State the position applied for ("%s" at "%s") and a hook showing alignment with company mission based on the provided job description:
+"%s"
+Paragraph 2-3: Map 2 specific, quantified achievements from the provided profile to the target requirements.
+Paragraph 4: Professional closing and call to action.
+
+Use the following profile details: %s
+
+Strict Mandates:
+1. Do NOT mention where the job listing was found or reference referral sources (such as LinkedIn, Indeed, etc.).
+2. At the end of the letter, output only the sign-off 'Sincerely,' followed by the applicant's name. Do NOT output any other details (such as address, phone number, email, date, etc.) below the name or signature.
+
+Output ONLY the cover letter text, no conversational intro or outro.`
+
+// evalPause spaces the drafts out under the free tier's requests per
+// minute; a rate-limited draft also waits and tries again.
+const evalPause = 4 * time.Second
+
+// evalJob is one application of the evaluation data with a description.
+type evalJob struct {
+	app store.Application
+}
+
+func (j evalJob) label() string { return j.app.Company + " - " + letters.CleanRole(j.app.Role) }
+
+// evalEnv is the production services on a scratch copy of the evaluation
+// data folder.
+type evalEnv struct {
+	db      *store.DB
+	profile *profile.Service
+	letters *letters.Service
+}
+
+// drafter writes one letter for a job and returns its text and, when the
+// reply went through the letter splitter, "ok" or "failed".
+type drafter func(ctx context.Context, job evalJob) (text, split string, err error)
+
+// evalArms sets up each arm in its own scratch copy (R96).
+var evalArms = map[string]func(t *testing.T, e *evalEnv, provider ai.Provider) drafter{
+	"baseline": func(t *testing.T, e *evalEnv, provider ai.Provider) drafter {
+		return func(ctx context.Context, job evalJob) (string, string, error) {
+			p, err := e.profile.Get(ctx)
+			if err != nil {
+				return "", "", err
+			}
+			tpl, err := e.letters.Template(ctx)
+			if err != nil {
+				return "", "", err
+			}
+			profileJSON, err := json.Marshal(p)
+			if err != nil {
+				return "", "", err
+			}
+			// The cleaned role (R72) in both arms, so they differ only in
+			// the prompt.
+			role := letters.CleanRole(job.app.Role)
+			prompt := fmt.Sprintf(v1Prompt, p.FullName, role, job.app.Company, tpl.Text, role, job.app.Company, job.app.Description, profileJSON)
+			resp, err := provider.Generate(ctx, ai.Request{Model: liveModel(), Parts: []ai.Part{ai.Text(prompt)}})
+			return resp.Text, "", err
+		}
+	},
+	"built": func(t *testing.T, e *evalEnv, provider ai.Provider) drafter {
+		return func(ctx context.Context, job evalJob) (string, string, error) {
+			d, err := e.letters.Draft(ctx, job.app.ID)
+			if err != nil {
+				return "", "", err
+			}
+			p, err := e.profile.Get(ctx)
+			if err != nil {
+				return "", "", err
+			}
+			l := letters.ToPDF(d, p, job.app, time.Now())
+			parts := append([]string{l.Salutation}, l.Paragraphs...)
+			return strings.Join(append(parts, l.Closing, l.Signature), "\n\n"), "", nil
+		}
+	},
+	"no-mandate-4": func(t *testing.T, e *evalEnv, provider ai.Provider) drafter {
+		t.Fatal("the no-mandate-4 arm needs Strict Mandate 4, which comes with the V1 prompt (R90, item 63)")
+		return nil
+	},
+}
+
+// TestLetterEval (R96) drafts letters from a copy of a real data folder in
+// each arm and writes them with report.md, for live runs A and B. It runs
+// only when LEGAJ_EVAL_HOME is set; the rest of the live suite never needs
+// it. Settings:
+//
+//	LEGAJ_EVAL_HOME  a LeGaJ data folder (never LeGaJ's own; only read)
+//	LEGAJ_EVAL_OUT   where the letters and report.md go (not inside HOME)
+//	LEGAJ_EVAL_ARMS  comma-separated arms (default baseline,built)
+//	LEGAJ_EVAL_RUNS  drafts per job and arm (default 6)
+//	LEGAJ_EVAL_JOBS  company names, comma-separated (default: every job
+//	                 with a description)
+//
+// The letters carry the data folder's real profile, so they're written
+// only to LEGAJ_EVAL_OUT, never to the test log.
+func TestLetterEval(t *testing.T) {
+	src := strings.TrimSpace(os.Getenv("LEGAJ_EVAL_HOME"))
+	if src == "" {
+		t.Skip("LEGAJ_EVAL_HOME is not set: the letter evaluation runs only when asked (R96)")
+	}
+	out := strings.TrimSpace(os.Getenv("LEGAJ_EVAL_OUT"))
+	if out == "" {
+		t.Fatal("LEGAJ_EVAL_OUT is not set: name the folder for the letters and report.md")
+	}
+	src, out = absPath(t, src), absPath(t, out)
+	if real, err := apphome.DefaultDir(); err == nil && within(src, absPath(t, real)) {
+		t.Fatal("LEGAJ_EVAL_HOME is LeGaJ's own data folder: point it at a copy (R36)")
+	}
+	if within(out, src) {
+		t.Fatal("LEGAJ_EVAL_OUT is inside LEGAJ_EVAL_HOME: the data folder is never written to")
+	}
+	arms, err := live.ParseArms(os.Getenv("LEGAJ_EVAL_ARMS"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs, err := live.ParseRuns(os.Getenv("LEGAJ_EVAL_RUNS"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := liveClient(t)
+
+	var scored []live.Scored
+	stopped := ""
+	for _, arm := range arms {
+		t.Run(arm, func(t *testing.T) {
+			if stopped != "" {
+				t.Skip(stopped)
+			}
+			e := openEval(t, src, provider)
+			draft := evalArms[arm](t, e, provider)
+			ctx := context.Background()
+			p, err := e.profile.Get(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var employers []string
+			for _, x := range p.Experiences {
+				employers = append(employers, x.Company)
+			}
+			tpl, err := e.letters.Template(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tplBody := live.TemplateBody(tpl.Text)
+			for _, job := range e.jobs(t, os.Getenv("LEGAJ_EVAL_JOBS")) {
+				for run := 1; run <= runs && stopped == ""; run++ {
+					s := live.Sample{Arm: arm, Job: job.label(), Run: run, Model: liveModel()}
+					text, split, err := draftWithRetry(job, draft)
+					if err != nil {
+						s.Err = fmt.Sprintf("%s (%s)", apperr.UserMessage(err), apperr.CodeOf(err))
+						if dailyQuota(err) {
+							stopped = "the model's daily quota ran out: the report has what was drafted before"
+						}
+					} else {
+						s.Text, s.Split = text, split
+						writeLetter(t, out, s)
+					}
+					scored = append(scored, live.Score(s, tplBody, job.app.Description, employers))
+					time.Sleep(evalPause)
+				}
+			}
+		})
+	}
+	report := filepath.Join(out, "report.md")
+	if err := os.WriteFile(report, []byte(live.Report(scored, arms)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("%d letters drafted; report: %s", len(scored), report)
+	if stopped != "" {
+		t.Error(stopped)
+	}
+}
+
+// draftWithRetry drafts one letter, waiting out a per-minute rate limit up
+// to three times.
+func draftWithRetry(job evalJob, draft drafter) (string, string, error) {
+	for try := 1; ; try++ {
+		ctx, cancel := context.WithTimeout(context.Background(), liveTimeout)
+		text, split, err := draft(ctx, job)
+		cancel()
+		if err == nil || apperr.CodeOf(err) != apperr.CodeAIRateLimited || dailyQuota(err) || try == 3 {
+			return text, split, err
+		}
+		wait := time.Minute
+		var q ai.QuotaReset
+		if errors.As(err, &q) {
+			if _, d := q.Quota(); d > 0 {
+				wait = d + time.Second
+			}
+		}
+		time.Sleep(wait)
+	}
+}
+
+func dailyQuota(err error) bool {
+	var q ai.QuotaReset
+	if errors.As(err, &q) {
+		daily, _ := q.Quota()
+		return daily
+	}
+	return false
+}
+
+// openEval copies the data folder's database into a scratch home and
+// opens the production services on the copy. The source is only read.
+func openEval(t *testing.T, src string, provider ai.Provider) *evalEnv {
+	t.Helper()
+	dir := testenv.Isolate(t)
+	for _, name := range []string{store.FileName, store.FileName + "-wal"} {
+		if err := copyFile(filepath.Join(src, name), filepath.Join(dir, name)); err != nil {
+			if name != store.FileName && errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			t.Fatalf("copying the evaluation data: %v", err)
+		}
+	}
+	db, st, err := store.Open(context.Background(), store.Options{Dir: dir})
+	if err != nil || st.Kind != store.StartupReady {
+		t.Fatalf("open the copy: %v %+v", err, st)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	bus := events.NewBus(&events.Recorder{})
+	prof := profile.NewService(db, bus, time.Now)
+	return &evalEnv{
+		db: db, profile: prof,
+		letters: letters.NewService(letters.Config{
+			DB: db, Bus: bus, AI: provider, Profile: prof, Now: time.Now,
+			Documents: documents.NewService(db, bus, dir, time.Now),
+			Model:     func(context.Context) string { return liveModel() },
+			// Drafts only: nothing is approved or turned into a PDF file.
+			SkipReview: func(context.Context) bool { return false },
+		}),
+	}
+}
+
+// jobs are the live applications with a description, in the order they
+// were added, narrowed to the companies named in names (comma-separated,
+// case ignored) when it isn't empty.
+func (e *evalEnv) jobs(t *testing.T, names string) []evalJob {
+	t.Helper()
+	rows, err := e.db.Reader().QueryContext(context.Background(), `SELECT id, company, role, location, description FROM applications
+		WHERE deleted_at IS NULL AND trim(description) != '' ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var all []evalJob
+	for rows.Next() {
+		var j evalJob
+		if err := rows.Scan(&j.app.ID, &j.app.Company, &j.app.Role, &j.app.Location, &j.app.Description); err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, j)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(names) == "" {
+		if len(all) == 0 {
+			t.Fatal("the evaluation data has no job with a description")
+		}
+		return all
+	}
+	var picked []evalJob
+	for _, name := range strings.Split(names, ",") {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		found := false
+		for _, j := range all {
+			if strings.EqualFold(j.app.Company, name) {
+				picked, found = append(picked, j), true
+			}
+		}
+		if !found {
+			t.Fatalf("LEGAJ_EVAL_JOBS names %q, which has no job with a description in the evaluation data", name)
+		}
+	}
+	return picked
+}
+
+var unsafeFileChars = regexp.MustCompile(`[\\/:*?"<>|\x00-\x1f]+`)
+
+// writeLetter saves one letter as <out>/<arm>/<company - role> - <run>.txt.
+func writeLetter(t *testing.T, out string, s live.Sample) {
+	t.Helper()
+	dir := filepath.Join(out, s.Arm)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	name := fmt.Sprintf("%s - %d.txt", strings.TrimSpace(unsafeFileChars.ReplaceAllString(s.Job, " ")), s.Run)
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(s.Text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func copyFile(from, to string) error {
+	in, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	outFile, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(outFile, in); err != nil {
+		outFile.Close()
+		return err
+	}
+	return outFile.Close()
+}
+
+func absPath(t *testing.T, p string) string {
+	t.Helper()
+	a, err := filepath.Abs(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Clean(a)
+}
+
+// within reports whether path is root or inside it (case ignored, as on
+// Windows).
+func within(path, root string) bool {
+	rel, err := filepath.Rel(strings.ToLower(root), strings.ToLower(path))
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}

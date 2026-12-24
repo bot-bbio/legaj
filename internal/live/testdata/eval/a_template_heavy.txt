@@ -1,0 +1,13 @@
+To Whom it May Concern,
+
+My name is Alex Rivera and I write to you regarding the Operations Analyst role at Northwind Traders. My background in logistics analytics, paired with a focus on carrier performance, aligns perfectly with Northwind Traders’s mission to deliver every order on time and complete. I am eager to transition into a high-impact environment where I can turn delivery data into decisions.
+
+In my current role as a Logistics Data Analyst at Contoso Freight, I manage the weekly carrier scorecard, consistently cutting late deliveries by 18% over two quarters. I have focused on driving growth through root-cause reviews, a direct parallel to the delivery reporting Northwind Traders seeks. Previously, at Fabrikam Retail, I led stock reconciliation across 40 stores, gaining deep familiarity with the inventory controls and the industry-standard tools used today.
+
+My experience as an Inventory Analyst at Fabrikam Retail demonstrated my ability to lead through significant transformation. Overseeing a 40-store portfolio, I overhauled our reconciliation pipelines during a critical period. This self-directed leadership in a high-pressure environment reflects the entrepreneurial mindset necessary to fix late deliveries at the source. I am comfortable bridging the gap between carrier operations and the people who read the dashboards to ensure high-performing features deliver real value.
+
+I am confident that my blend of SQL, Power BI, and Python will make me a strong asset to the Operations team. I look forward to discussing this opportunity further and I hope to hear from you soon!
+
+Sincerely,
+
+Alex Rivera

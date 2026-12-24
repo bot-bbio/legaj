@@ -3,6 +3,12 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\live.ps1
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\live.ps1 -Run 'Diagnose|ResumeRead' -Model gemini-3.1-flash-lite
 #
+# The letter evaluation (R96) runs only with LEGAJ_EVAL_HOME set to a copy of
+# a data folder and LEGAJ_EVAL_OUT to an output folder (TestLetterEval's doc
+# comment lists LEGAJ_EVAL_ARMS, _RUNS and _JOBS):
+#   $env:LEGAJ_EVAL_HOME = 'C:\path\to\copy'; $env:LEGAJ_EVAL_OUT = 'C:\path\to\out'
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\live.ps1 -Run TestLetterEval
+#
 # The key is asked for with hidden input, so it never lands in PowerShell's
 # history file. It lives only in this process's environment for the run and
 # is removed afterwards. The suite uses a scratch LEGAJ_HOME in %TEMP%, never
@@ -58,7 +64,8 @@ New-Item -ItemType Directory -Path $scratch | Out-Null
 $env:LEGAJ_HOME = $scratch
 if ($Model) { $env:LEGAJ_LIVE_GEMINI_MODEL = $Model }
 
-$testArgs = @('test', '-tags', 'live', '-count=1', '-v')
+# An evaluation run drafts dozens of letters, past go test's 10-minute default.
+$testArgs = @('test', '-tags', 'live', '-count=1', '-v', '-timeout', '3h')
 if ($Run) { $testArgs += @('-run', $Run) }
 $testArgs += './internal/live/...'
 

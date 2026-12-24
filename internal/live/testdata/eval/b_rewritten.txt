@@ -1,0 +1,13 @@
+Dear Hiring Team,
+
+I am applying for the Operations Analyst role at Northwind Traders because your promise that every order arrives on time and complete is the problem I have spent four years solving. My background in logistics analytics, paired with a focus on carrier performance, fits the delivery reporting work you describe.
+
+At Contoso Freight I rebuilt the weekly carrier scorecard in SQL and Power BI, and late deliveries fell by 18% over two quarters. I also ran root-cause reviews of missed deliveries with three regional carriers, which is the same work your posting asks for when it mentions finding the causes of late deliveries.
+
+Before that, at Fabrikam Retail, I automated stock reconciliation across 40 stores and saved the finance team about 30 hours a month. That project taught me to explain data to people who don’t live in spreadsheets, and to keep a report simple enough that store managers actually opened it every Monday morning before their first delivery of the week arrived at the loading dock.
+
+I would welcome the chance to bring this experience to the Operations team at Northwind Traders. I look forward to discussing this opportunity further and I hope to hear from you soon!
+
+Sincerely,
+
+Alex Rivera

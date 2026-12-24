@@ -1,0 +1,3 @@
+Northwind Traders delivers groceries to 200 towns across the Midwest, and our mission is that every order arrives on time and complete.
+We are hiring an Operations Analyst to own our delivery performance reporting: build dashboards in SQL and Power BI, find the causes of late deliveries, and work with carriers to fix them.
+You have 3+ years in logistics or supply-chain analytics, strong SQL, and you can explain data to people who don't live in spreadsheets.

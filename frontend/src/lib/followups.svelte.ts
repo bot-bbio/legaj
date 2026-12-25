@@ -39,7 +39,9 @@ const NAMES: Record<FollowupKind, string> = {
 /** A kind's name in the pickers. */
 export const kindName = (k: FollowupKind): string => NAMES[k];
 
-export const followupName = (d: DueView): string => d.company || d.role || 'Untitled application';
+/** The name a follow-up goes by: its company, else its role (an application row works too). */
+export const followupName = (d: Pick<DueView, 'company' | 'role'>): string =>
+  d.company || d.role || 'Untitled application';
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 const when = (iso: string): string =>

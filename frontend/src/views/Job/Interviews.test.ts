@@ -299,6 +299,22 @@ describe('R84 any follow-up from the job page', () => {
     expect(api.followupDraft).toHaveBeenCalledTimes(4);
   });
 
+  it("R84: the job page's start control has no job picker", async () => {
+    const user = userEvent.setup();
+    api.interviewLists.mockResolvedValue({ upcoming: [video], past: [phone] });
+    render(JobInterviews, { row: acme });
+    const start = await startForm();
+    const roundPicker = await within(start).findByRole('combobox', { name: 'Round' });
+    expect(within(start).queryByRole('combobox', { name: 'Job' })).not.toBeInTheDocument();
+    expect(within(start).getAllByRole('combobox')).toEqual([within(start).getByRole('combobox', { name: 'Kind' }), roundPicker]);
+    // It's about this job already: Write is ready at once, with this job's id.
+    const button = within(start).getByRole('button', { name: 'Write' });
+    expect(button).toBeEnabled();
+    await write(user, 'check_in', 6);
+    expect(api.followupDraft).toHaveBeenCalledWith('check_in', 1, 6);
+    expect(await screen.findByRole('article', { name: 'Check-in: Acme' })).toBeInTheDocument();
+  });
+
   it('R84: a check-in due item opens its draft', async () => {
     api.followupsDue.mockResolvedValue([checkIn, otherJob]);
     render(JobInterviews, { row: acme });

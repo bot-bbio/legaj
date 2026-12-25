@@ -60,6 +60,48 @@ for (const viewport of VIEWPORTS) {
         await snapshot(page, 'interviews-followups', scheme);
         await expectAllHandled(page);
       });
+
+      test('R84: Follow-ups starts a follow-up for a chosen job, and My mail app says where it is set', async ({ page }) => {
+        await openInterviews(page);
+        await page.getByRole('tab', { name: 'Follow-ups (2)' }).click();
+        const panel = page.getByRole('tabpanel', { name: 'Follow-ups (2)' });
+        const sendWith = panel.getByRole('combobox', { name: /^Send with/ });
+        await sendWith.selectOption('mailto');
+        const note = panel.getByText('Opens your default mail app. To change it: Windows Settings › Apps › Default apps.');
+        await expect(note).toBeVisible();
+        await expect(sendWith).toHaveAccessibleDescription(/^Opens your default mail app\./);
+
+        // The fourth fixture job (id 4) is at Interviewing, with a round coming up and one past.
+        const start = panel.getByRole('form', { name: 'Write a follow-up' });
+        const write = start.getByRole('button', { name: 'Write' });
+        await expect(write).toBeDisabled();
+        await start.getByRole('combobox', { name: 'Job' }).selectOption('4');
+        await start.getByRole('combobox', { name: 'Kind' }).selectOption('thank_you');
+        const round = start.getByRole('combobox', { name: 'Round' });
+        await expect(round.locator('option')).toHaveText(['No round', /^Video · /, /^Phone · /]);
+        await round.selectOption({ index: 2 });
+        await write.click();
+
+        const item = panel.getByRole('article', { name: /^Thank-you: Wide World/ });
+        await expect(item.getByRole('textbox', { name: 'Message' })).toBeVisible();
+        await expect(item.getByRole('button', { name: 'Open in your mail app' })).toBeVisible();
+        await expect(panel.getByRole('article')).toHaveCount(3);
+        // Open all due and the tab still count the due ones only.
+        await expect(panel.getByRole('button', { name: 'Open all due (2)' })).toBeVisible();
+        await expect(page.getByRole('tab', { name: 'Follow-ups (2)' })).toBeVisible();
+
+        const [itemBox, panelBox] = await Promise.all([item.boundingBox(), panel.boundingBox()]);
+        if (!itemBox || !panelBox) throw new Error('the list or its item is not laid out');
+        expect(Math.abs(itemBox.width - panelBox.width)).toBeLessThanOrEqual(1);
+        expect(await horizontalOverflow(page)).toEqual([]);
+        expect(await sideColumns(page)).toEqual([]);
+        expect(await unstyledFields(page)).toEqual([]);
+        await note.scrollIntoViewIfNeeded();
+        await snapshot(page, 'interviews-followups-mail-app', scheme);
+        await start.scrollIntoViewIfNeeded();
+        await snapshot(page, 'interviews-followups-started', scheme);
+        await expectAllHandled(page);
+      });
     });
   }
 }

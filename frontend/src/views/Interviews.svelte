@@ -5,15 +5,19 @@
    * Add to calendar exports an .ics file. Follow-ups lists the application
    * nudges and interview thank-yous due, in one list, longest due first
    * (D29). A draft opens in place at full width and goes to the user's mail
-   * client; LeGaJ never sends anything itself.
+   * client; LeGaJ never sends anything itself. Any kind can also be started
+   * there for a chosen job, with or without one of its rounds (R84); it's
+   * listed after the due ones until it's logged, and Open all due and the
+   * tab's count leave it out.
    */
   import { tick } from 'svelte';
 
   import FollowUpComposer from '../components/FollowUpComposer.svelte';
+  import FollowUpStart from '../components/FollowUpStart.svelte';
   import QuestionsPanel from '../components/QuestionsPanel.svelte';
   import RoundEditor from '../components/RoundEditor.svelte';
   import SendWith from '../components/SendWith.svelte';
-  import { api, type RoundView } from '../lib/api';
+  import { api, type FollowupKind, type RoundView } from '../lib/api';
   import { errorMessage } from '../lib/errors';
   import { FollowupSession, followupKey } from '../lib/followups.svelte';
   import { kindLabel, userZone, wallClock, yourTime } from '../lib/interviews';
@@ -75,6 +79,25 @@
   async function openAll(): Promise<void> {
     confirming = false;
     notOpened = await session.openAll(due);
+  }
+
+  // Follow-ups the user started that no due one's composer shows (R84).
+  const started = $derived(session.shown(due));
+
+  /** Starts a follow-up for the chosen job, built from its row as the job page does. */
+  function write(kind: FollowupKind, roundId: number, appId: number): void {
+    const row = apps.find((a) => a.id === appId);
+    if (!row) return;
+    void session.start({
+      kind,
+      appId: row.id,
+      roundId,
+      company: row.company,
+      role: row.role,
+      interviewer: '',
+      dueSince: '',
+      daysSince: 0,
+    });
   }
 </script>
 
@@ -210,6 +233,14 @@
       {#each due as d (followupKey(d))}
         <FollowUpComposer {session} due={d} />
       {/each}
+    {/if}
+    {#if $dueStore.status === 'ready'}
+      {#each started as s (s.id)}
+        <FollowUpComposer {session} due={s.item} />
+      {/each}
+      {#if apps.length > 0}
+        <FollowUpStart jobs={apps} rounds={[...lists.upcoming, ...lists.past]} onwrite={write} />
+      {/if}
     {/if}
   {/if}
 </div>

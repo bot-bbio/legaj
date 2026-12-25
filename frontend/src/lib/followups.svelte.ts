@@ -39,6 +39,25 @@ const NAMES: Record<FollowupKind, string> = {
 /** A kind's name in the pickers. */
 export const kindName = (k: FollowupKind): string => NAMES[k];
 
+/**
+ * Guide it's premade directions for each kind (R87, D90 (a)). Each asks only
+ * for a change of tone or length, which needs no facts beyond the draft
+ * (D86); custom has none, as it starts from a direction the user types.
+ */
+export const GUIDE_CHIPS: Record<FollowupKind, readonly string[]> = {
+  applied_nudge: ['Keep it short', 'Restate my interest', 'Ask about next steps'],
+  thank_you: ['Keep it to two lines', 'Warmer', 'More formal'],
+  check_in: ['Ask about the timeline', 'Keep it short', 'Restate my interest'],
+  custom: [],
+};
+
+/** The text and model a guided rewrite replaced, which Undo restores (R87, D90 (c)). */
+export interface GuideUndo {
+  subject: string;
+  body: string;
+  model: string;
+}
+
 /** The name a follow-up goes by: its company, else its role (an application row works too). */
 export const followupName = (d: Pick<DueView, 'company' | 'role'>): string =>
   d.company || d.role || 'Untitled application';
@@ -106,6 +125,8 @@ export class FollowupSession {
   editing = $state<Record<string, boolean>>({});
   opened = $state<Record<string, boolean>>({});
   errors = $state<Record<string, string>>({});
+  /** What each draft's last guided rewrite replaced, while Undo can restore it (one step). */
+  undo = $state<Record<string, GuideUndo>>({});
   busy = $state(false);
   /** Started follow-ups, oldest first; replaced whole on every change. */
   started = $state.raw<StartedFollowup[]>([]);
@@ -245,6 +266,8 @@ export class FollowupSession {
     this.busy = true;
     try {
       const next = await api.switchFollowup(input(draft), kind);
+      // A template replaced the text, so a guided rewrite's Undo goes.
+      Reflect.deleteProperty(this.undo, key);
       if (!entry) {
         this.keep(key, next);
         return true;
@@ -263,9 +286,64 @@ export class FollowupSession {
     }
   }
 
+  /**
+   * Has Gemini rewrite the draft as shown the way `direction` asks (R87),
+   * after the save in flight, as a switch waits. The rewrite replaces the
+   * draft, and what it replaced becomes the one step Undo restores. The
+   * text the backend last returned stays the template's, so the rewrite
+   * counts as edited and a kind switch asks first. On a failure the draft
+   * and the Undo step stay as they were, and the error shows.
+   */
+  async guide(d: DueView, direction: string): Promise<void> {
+    const key = followupKey(d);
+    await this.saving[key];
+    const draft = this.drafts[key];
+    if (!draft) return;
+    this.busy = true;
+    this.errors[key] = '';
+    try {
+      const before: GuideUndo = { subject: draft.subject, body: draft.body, model: draft.model };
+      const next = await api.guideFollowup(input(draft), direction);
+      this.undo[key] = before;
+      this.drafts[key] = next;
+    } catch (err) {
+      this.errors[key] = errorMessage(err);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /**
+   * Undo (D90 (c)): stores the draft with the subject, body and model the
+   * last guided rewrite replaced, then shows it. One step: Undo then goes.
+   * If the save fails, the error shows and Undo stays.
+   */
+  async undoGuide(d: DueView): Promise<void> {
+    const key = followupKey(d);
+    await this.saving[key];
+    const draft = this.drafts[key];
+    const before = this.undo[key];
+    if (!draft || !before) return;
+    this.busy = true;
+    this.errors[key] = '';
+    try {
+      this.drafts[key] = await api.saveFollowupDraft(input({ ...draft, ...before }));
+      Reflect.deleteProperty(this.undo, key);
+    } catch (err) {
+      this.errors[key] = errorMessage(err);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /** The user changed the subject or body: Undo would throw that edit away, so it goes. */
+  dropUndo(key: string): void {
+    Reflect.deleteProperty(this.undo, key);
+  }
+
   /** Every record keyed by composer. */
   private records(): Record<string, unknown>[] {
-    return [this.drafts, this.editing, this.opened, this.errors, this.returned, this.saving];
+    return [this.drafts, this.editing, this.opened, this.errors, this.returned, this.saving, this.undo];
   }
 
   /** Moves one composer's state to a new key. */
@@ -353,6 +431,7 @@ export class FollowupSession {
       };
       await api.logFollowup(draft ? input(draft) : fallback, status);
       this.opened[key] = false;
+      Reflect.deleteProperty(this.undo, key);
       const gone = this.started.filter((s) => s.item === d || covers(d, s.item));
       if (gone.length > 0) {
         this.started = this.started.filter((s) => !gone.includes(s));

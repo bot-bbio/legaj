@@ -256,6 +256,14 @@ export const api = {
    */
   switchFollowup: (d: FollowupInput, kind: FollowupKind): Promise<FollowupDraft> =>
     FollowupsAPI.Switch(followups.DraftInput.createFrom(d), kind),
+  /**
+   * Has Gemini rewrite the draft as shown the way `direction` asks (R87,
+   * "Guide it"), sending only its kind, the job's company and role, the
+   * subject, the body and the direction. The rewrite is stored with its
+   * model; on any failure the stored draft is unchanged.
+   */
+  guideFollowup: (d: FollowupInput, direction: string): Promise<FollowupDraft> =>
+    FollowupsAPI.Guide(followups.DraftInput.createFrom(d), direction),
   /** Opens a compose window in the user's mail client; nothing is sent from LeGaJ (D10). */
   openCompose: (d: FollowupInput, client: MailClient): Promise<void> =>
     FollowupsAPI.OpenCompose(followups.DraftInput.createFrom(d), client),

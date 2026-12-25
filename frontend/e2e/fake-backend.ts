@@ -5,7 +5,8 @@
  * `window.runtime.*`, so the suite serves the real production build and
  * defines those objects before the app loads. Reads return the typed data
  * below; the writes the suite makes (a stage change, a follow-up draft
- * saved or switched) succeed and change nothing. A call the fake doesn't handle is rejected and recorded in
+ * saved, switched or guided) succeed and change nothing. A call the fake
+ * doesn't handle is rejected and recorded in
  * `window.__legajUnhandled`, which `expectAllHandled` turns into a failure
  * naming the method, instead of a mysterious blank screen.
  */
@@ -144,6 +145,20 @@ export async function installFakeBackend(page: Page, data: FakeData): Promise<vo
           problems: [],
           warnings: [],
         }),
+        // Guide it (R87): the body's first line, a new one, then the rest, as a model wrote it.
+        Guide: (input, direction) => {
+          if (String(direction).trim().length > 80) throw new Error('A direction is at most 80 characters.');
+          const draft = input as { body: string };
+          const [first = '', ...rest] = draft.body.split('\n');
+          return {
+            ...(input as Record<string, unknown>),
+            body: [first, 'Thanks again for your time.', ...rest].join('\n'),
+            model: 'gemini-2.5-flash',
+            edited: false,
+            problems: [],
+            warnings: [],
+          };
+        },
       },
       InterviewsAPI: {
         Lists: () => d.rounds,

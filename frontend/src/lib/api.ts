@@ -132,6 +132,8 @@ export const api = {
 
   getSettings: (): Promise<SettingsView> => SettingsAPI.GetSettings(),
   saveSettings: (s: Settings): Promise<SettingsView> => SettingsAPI.SaveSettings(settings.Settings.createFrom(s)),
+  /** The Gmail account drafts open in (R89), alone; returns it as stored, trimmed. */
+  saveGmailAddress: (address: string): Promise<string> => SettingsAPI.SaveGmailAddress(address),
   saveApiKey: (key: string): Promise<void> => SettingsAPI.SaveAPIKey(key),
   removeApiKey: (): Promise<void> => SettingsAPI.RemoveAPIKey(),
   /** Models Gemini stopped offering that the user hasn't been told about (R68). */

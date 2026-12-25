@@ -61,7 +61,9 @@ for (const viewport of VIEWPORTS) {
         await expectAllHandled(page);
       });
 
-      test('R84: Follow-ups starts a follow-up for a chosen job, and My mail app says where it is set', async ({ page }) => {
+      test('R84: Follow-ups starts a follow-up for a chosen job, My mail app says where it is set, and Gmail names its account (R89)', async ({
+        page,
+      }) => {
         await openInterviews(page);
         await page.getByRole('tab', { name: 'Follow-ups (2)' }).click();
         const panel = page.getByRole('tabpanel', { name: 'Follow-ups (2)' });
@@ -100,6 +102,23 @@ for (const viewport of VIEWPORTS) {
         await snapshot(page, 'interviews-followups-mail-app', scheme);
         await start.scrollIntoViewIfNeeded();
         await snapshot(page, 'interviews-followups-started', scheme);
+
+        // With Gmail, the Gmail address names the account drafts open in (R89).
+        await sendWith.selectOption('gmail');
+        await expect(note).toBeHidden();
+        const gmail = panel.getByRole('textbox', { name: 'Gmail address' });
+        await expect(gmail).toBeEnabled();
+        await expect(gmail).toHaveAccessibleDescription('Optional: the Gmail account drafts open in.');
+        await gmail.fill('alex.rivera+jobs@gmail.com');
+        await gmail.blur();
+        await expect(item.getByRole('button', { name: 'Open in Gmail' })).toBeVisible();
+        await expect(gmail).toHaveValue('alex.rivera+jobs@gmail.com');
+        await expect(panel.getByRole('alert')).toHaveCount(0);
+        expect(await horizontalOverflow(page)).toEqual([]);
+        expect(await sideColumns(page)).toEqual([]);
+        expect(await unstyledFields(page)).toEqual([]);
+        await sendWith.scrollIntoViewIfNeeded();
+        await snapshot(page, 'interviews-followups-gmail', scheme);
         await expectAllHandled(page);
       });
     });

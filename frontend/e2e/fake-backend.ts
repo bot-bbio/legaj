@@ -5,8 +5,8 @@
  * `window.runtime.*`, so the suite serves the real production build and
  * defines those objects before the app loads. Reads return the typed data
  * below; the writes the suite makes (a stage change, a follow-up draft
- * saved, switched or guided) succeed and change nothing. A call the fake
- * doesn't handle is rejected and recorded in
+ * saved, switched or guided, the Gmail address) succeed and change
+ * nothing. A call the fake doesn't handle is rejected and recorded in
  * `window.__legajUnhandled`, which `expectAllHandled` turns into a failure
  * naming the method, instead of a mysterious blank screen.
  */
@@ -77,6 +77,12 @@ export async function installFakeBackend(page: Page, data: FakeData): Promise<vo
         }),
         SaveFolder: () => ({ path: d.files.folder, chosen: d.files.chosen, synced: '' }),
         LetterMove: () => ({ moved: 0, failed: [] }),
+        // Send with's Gmail address (R89): stored trimmed; one "@" or nothing.
+        SaveGmailAddress: (address) => {
+          const a = String(address).trim();
+          if (a !== '' && a.split('@').length !== 2) throw new Error('Enter one email address, like name@gmail.com, or leave it empty.');
+          return a;
+        },
       },
       ProfileAPI: { GetProfile: () => d.profile, CurrentResume: () => d.resume },
       OnboardingAPI: { OnboardingState: () => d.onboarding },

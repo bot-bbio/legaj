@@ -234,6 +234,8 @@ export const api = {
   approveAll: (appIds: number[]): Promise<ApproveAllResult> => LettersAPI.ApproveAll(appIds),
   reviewQueue: (): Promise<ReviewItem[]> => LettersAPI.ReviewQueue(),
   dismissJob: (appId: number): Promise<void> => LettersAPI.Dismiss(appId),
+  /** A redraft for review of an approved letter (R99): never approved straight away. */
+  redraftLetter: (appId: number): Promise<GenerateResult> => LettersAPI.Redraft(appId),
   /** The template letters follow: the saved one, or the built-in one (R71). */
   letterTemplate: (): Promise<LetterTemplate> => LettersAPI.LetterTemplate(),
   /** LeGaJ's built-in template; no AI call. */

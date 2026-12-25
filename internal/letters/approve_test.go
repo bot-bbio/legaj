@@ -104,6 +104,35 @@ func TestR23_SkipReviewMakesPDFDirectly(t *testing.T) {
 	}
 }
 
+// TestR99_RedraftNeverAutoApproves: with Skip review on, a redraft for
+// review still stops at an editable draft, and approving it makes the next
+// version (R22, D100).
+func TestR99_RedraftNeverAutoApproves(t *testing.T) {
+	f := newFixture(t)
+	f.skip.Store(true)
+	id := f.app(t, "Acme", "JD")
+	f.ai.Push(reply(t, "Acme"))
+	if err := f.svc.Generate(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if f.versions(t, id) != 1 {
+		t.Fatal("Skip review should have made version 1")
+	}
+	f.ai.Push(reply(t, "Acme"))
+	if err := f.svc.Redraft(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if f.versions(t, id) != 1 {
+		t.Fatal("a redraft for review was approved straight away")
+	}
+	if _, err := f.svc.CurrentDraft(ctx, id); err != nil {
+		t.Fatalf("the redraft should await review: %v", err)
+	}
+	if v, err := f.svc.Approve(ctx, id); err != nil || v.Version != 2 {
+		t.Fatalf("approving the redraft: %+v, %v; want version 2", v, err)
+	}
+}
+
 func TestR26_ApprovingTheLetterMakesALetterLeadReady(t *testing.T) {
 	f := newFixture(t)
 	letter := f.app(t, "Acme", "JD")

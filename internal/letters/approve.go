@@ -2,11 +2,13 @@ package letters
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"time"
 
 	"github.com/bot-bbio/legaj/internal/apperr"
 	"github.com/bot-bbio/legaj/internal/documents"
+	"github.com/bot-bbio/legaj/internal/events"
 	"github.com/bot-bbio/legaj/internal/store"
 )
 
@@ -23,6 +25,49 @@ func (s *Service) Generate(ctx context.Context, appID int64) error {
 	}
 	_, err := s.Approve(ctx, appID)
 	return err
+}
+
+// Redraft is one redraft for review (R99): a new draft, never approved
+// whatever Skip review says, so the user can edit it; approving it makes
+// the next version (R22).
+func (s *Service) Redraft(ctx context.Context, appID int64) error {
+	_, err := s.Draft(ctx, appID)
+	return err
+}
+
+// Failures maps each live application whose last letter draft failed to
+// the reason stored for it (R91); drafting it again clears it.
+func (s *Service) Failures(ctx context.Context) (map[int64]string, error) {
+	rows, err := s.cfg.DB.Reader().QueryContext(ctx, `SELECT id, letter_failure FROM applications
+		WHERE deleted_at IS NULL AND letter_failure != ''`)
+	if err != nil {
+		return nil, readErr(err)
+	}
+	defer rows.Close()
+	out := map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var reason string
+		if err := rows.Scan(&id, &reason); err != nil {
+			return nil, readErr(err)
+		}
+		out[id] = reason
+	}
+	if err := rows.Err(); err != nil {
+		return nil, readErr(err)
+	}
+	return out, nil
+}
+
+// ClearFailure forgets an application's stored failure: the user has
+// seen it and dismissed it.
+func (s *Service) ClearFailure(ctx context.Context, appID int64) error {
+	return events.Mutate(ctx, s.cfg.DB, s.cfg.Bus, events.Change(events.EntityApplication, appID), func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `UPDATE applications SET letter_failure = '' WHERE id = ?`, appID); err != nil {
+			return apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't dismiss that. Try again.")
+		}
+		return nil
+	})
 }
 
 // Failure is one application an action couldn't complete, with a

@@ -57,7 +57,8 @@ type Settings struct {
 	// Models is Settings › Models (R67): the user's own order, each model on
 	// or off. Empty is Automatic, the default (D65).
 	Models []ModelChoice `json:"models"`
-	// SkipReview makes bulk generation produce PDFs without review (R23).
+	// SkipReview makes Generate, single and bulk, produce PDFs without
+	// review (R23); on until the user turns it off (R99, D100).
 	SkipReview bool `json:"skipReview"`
 	// DefaultMaterials pre-fills each new application's materials choice (R26).
 	DefaultMaterials Materials `json:"defaultMaterials"`
@@ -96,7 +97,7 @@ func (s Settings) Equal(o Settings) bool {
 func Defaults() Settings {
 	return Settings{
 		Models:           []ModelChoice{},
-		SkipReview:       false,
+		SkipReview:       true,
 		DefaultMaterials: MaterialsLetter,
 		FollowUpDays:     7,
 		UpdateCheck:      true,

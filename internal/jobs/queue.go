@@ -37,6 +37,9 @@ type Job struct {
 	Status   Status `json:"status"`
 	Error    string `json:"error"` // user-safe reason when failed
 	Attempts int    `json:"attempts"`
+	// Review marks a redraft for review: it runs Config.Review, which
+	// never approves (R99).
+	Review bool `json:"review"`
 }
 
 // Worker does one job. It must honour ctx: cancellation is how a deleted
@@ -46,7 +49,9 @@ type Worker func(ctx context.Context, appID int64) error
 // Config wires the queue.
 type Config struct {
 	Work Worker
-	Bus  *events.Bus
+	// Review does a redraft for review (EnqueueReview); nil means none.
+	Review Worker
+	Bus    *events.Bus
 	// Concurrency is the number of parallel jobs; default 2 (R23).
 	Concurrency int
 	// Sleep waits between rate-limited attempts; tests inject a recorder.
@@ -136,7 +141,19 @@ func (q *Queue) emit(appIDs ...int64) {
 // Enqueue adds one job per application. An application that already has
 // a queued or running job isn't queued again, so a double click is still
 // one job (U6). It returns the jobs added.
-func (q *Queue) Enqueue(appIDs []int64) []Job {
+func (q *Queue) Enqueue(appIDs []int64) []Job { return q.enqueue(appIDs, false) }
+
+// EnqueueReview adds a redraft for review for each application: it runs
+// Config.Review instead of Work. Like Enqueue, a row already queued or
+// running, whatever its kind, isn't queued twice.
+func (q *Queue) EnqueueReview(appIDs []int64) []Job {
+	if q.cfg.Review == nil {
+		return nil
+	}
+	return q.enqueue(appIDs, true)
+}
+
+func (q *Queue) enqueue(appIDs []int64, review bool) []Job {
 	q.mu.Lock()
 	busy := map[int64]bool{}
 	for _, j := range q.jobs {
@@ -152,7 +169,7 @@ func (q *Queue) Enqueue(appIDs []int64) []Job {
 		}
 		busy[id] = true
 		q.nextID++
-		j := &Job{ID: q.nextID, AppID: id, Status: Queued}
+		j := &Job{ID: q.nextID, AppID: id, Status: Queued, Review: review}
 		q.jobs = append(q.jobs, j)
 		q.pending = append(q.pending, j)
 		added = append(added, *j)
@@ -272,7 +289,11 @@ func (q *Queue) worker() {
 			return
 		}
 		q.emit(j.AppID)
-		attempts, err := q.run(jctx, j.AppID)
+		work := q.cfg.Work
+		if j.Review {
+			work = q.cfg.Review
+		}
+		attempts, err := q.run(jctx, work, j.AppID)
 
 		q.mu.Lock()
 		j.Attempts = attempts
@@ -295,10 +316,10 @@ func (q *Queue) worker() {
 }
 
 // run does one job, retrying rate limits with a doubling wait.
-func (q *Queue) run(ctx context.Context, appID int64) (int, error) {
+func (q *Queue) run(ctx context.Context, work Worker, appID int64) (int, error) {
 	wait := q.cfg.BaseBackoff
 	for attempt := 1; ; attempt++ {
-		err := q.cfg.Work(ctx, appID)
+		err := work(ctx, appID)
 		if apperr.CodeOf(err) != apperr.CodeAIRateLimited || attempt == maxAttempts {
 			return attempt, err
 		}

@@ -31,9 +31,12 @@ type ApplicationRow struct {
 	// for the Notes column (R46); Details shows them whole.
 	Notes string `json:"notes"`
 	// DraftWaiting: a letter waits for review (R47's filter).
-	DraftWaiting bool   `json:"draftWaiting"`
-	CreatedAt    string `json:"createdAt"` // RFC 3339, UTC
-	AppliedAt    string `json:"appliedAt"` // "" when not applied
+	DraftWaiting bool `json:"draftWaiting"`
+	// LetterFailure is why the last letter draft failed, until it's drafted
+	// or dismissed: such a row waits for review too (R91, R99).
+	LetterFailure string `json:"letterFailure,omitempty"`
+	CreatedAt     string `json:"createdAt"` // RFC 3339, UTC
+	AppliedAt     string `json:"appliedAt"` // "" when not applied
 }
 
 // notesPreview caps a row's notes: 1,000 rows of 10,000 characters each
@@ -227,6 +230,10 @@ func (p *PipelineAPI) ListApplications() ([]ApplicationRow, error) {
 	if err != nil {
 		return nil, p.app.public("PipelineAPI.ListApplications", err)
 	}
+	failures, err := svc.Letters.Failures(p.app.ctx)
+	if err != nil {
+		return nil, p.app.public("PipelineAPI.ListApplications", err)
+	}
 	waiting := make(map[int64]bool, len(pending))
 	for _, d := range pending {
 		waiting[d.AppID] = true
@@ -236,6 +243,7 @@ func (p *PipelineAPI) ListApplications() ([]ApplicationRow, error) {
 		rows[i] = toRow(a)
 		rows[i].LetterVersion = letters[a.ID].Version
 		rows[i].DraftWaiting = waiting[a.ID]
+		rows[i].LetterFailure = failures[a.ID]
 	}
 	return rows, nil
 }

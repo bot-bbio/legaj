@@ -128,6 +128,16 @@ func TestR4_R34_SentinelScan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Skip review off, so the letter is drafted, then approved (R99 turns it
+	// on by default; this scan covers the review path's logs).
+	sv, err := (&SettingsAPI{app: app}).GetSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sv.Settings.SkipReview = false
+	if _, err := (&SettingsAPI{app: app}).SaveSettings(sv.Settings); err != nil {
+		t.Fatal(err)
+	}
 	letters := &LettersAPI{app: app}
 	if _, err := letters.Generate([]int64{pasted.ID}); err != nil {
 		t.Fatal(err)

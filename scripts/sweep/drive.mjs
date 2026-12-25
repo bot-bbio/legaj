@@ -731,6 +731,20 @@ async function mainPhase() {
     await shot('after-wizard');
   });
 
+  // Skip review is on by default (R99); the letter checks below drive the
+  // review path (a draft, then Approve), so the sweep turns it off first (SR2-4).
+  await check('item45', 'Turn Skip review off in Settings, so letters wait for review', async () => {
+    await focusApp();
+    await nav('Settings');
+    const box = await ui('Skip review*', 'find', { type: 'CheckBox' });
+    if (box.toggle === 'On') {
+      await ui('Skip review*', 'toggle', { type: 'CheckBox' });
+      await press('Save settings');
+    }
+    await until('Skip review off in the database', () => db("SELECT value FROM settings WHERE key = 'skipReview'")[0]?.value === 'false', 10000, 300);
+    return pass(`it was ${box.toggle}; now off`);
+  });
+
   // ---- First clip (R18)
   let port = clipPort();
   await check('R18', 'A real favorite click on a job page, then Save: the job is in Pipeline at once and "Install the clipper" leaves the checklist', async () => {

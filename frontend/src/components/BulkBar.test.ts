@@ -144,3 +144,34 @@ describe('R53 the bulk bar', () => {
     expect(await screen.findByText('Select at most 1,000 applications at a time.')).toBeInTheDocument();
   });
 });
+
+describe('R99 Skip review in the bulk bar', () => {
+  it('R99: the switch shows Skip review and turns it off and on', async () => {
+    const user = userEvent.setup();
+    const onskipreview = vi.fn<(on: boolean) => Promise<void>>(() => Promise.resolve());
+    const { rerender } = render(BulkBar, { rows: [hooli], ondeleted: vi.fn(), ongenerate: vi.fn(), skipReview: true, onskipreview });
+    const box = within(bar()).getByRole('switch', { name: 'Skip review' });
+    expect(box).toBeChecked();
+    await user.click(box);
+    expect(onskipreview).toHaveBeenCalledWith(false);
+    await rerender({ rows: [hooli], ondeleted: vi.fn(), ongenerate: vi.fn(), skipReview: false, onskipreview });
+    expect(box).not.toBeChecked();
+    await user.click(box);
+    expect(onskipreview).toHaveBeenLastCalledWith(true);
+  });
+
+  it('R99: the switch starts off when Skip review is off', async () => {
+    const user = userEvent.setup();
+    const onskipreview = vi.fn<(on: boolean) => Promise<void>>(() => Promise.resolve());
+    render(BulkBar, { rows: [hooli], ondeleted: vi.fn(), ongenerate: vi.fn(), skipReview: false, onskipreview });
+    const box = within(bar()).getByRole('switch', { name: 'Skip review' });
+    expect(box).not.toBeChecked();
+    await user.click(box);
+    expect(onskipreview).toHaveBeenCalledWith(true);
+  });
+
+  it('R99: no switch until the setting is known', () => {
+    setup([hooli]);
+    expect(within(bar()).queryByRole('switch', { name: 'Skip review' })).toBeNull();
+  });
+});

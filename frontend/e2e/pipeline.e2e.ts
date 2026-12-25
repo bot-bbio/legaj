@@ -129,6 +129,8 @@ for (const width of [1280, 1000]) {
       for (const name of ['Move', 'Generate letters', /^Approve all \(\d+\)$/, 'Open postings', 'Delete']) {
         await expect(bar.getByRole('button', { name, exact: true })).toBeVisible();
       }
+      // R99: Skip review sits in the bar too (off in the fixture).
+      await expect(bar.getByRole('switch', { name: 'Skip review' })).not.toBeChecked();
       await bar.getByRole('button', { name: 'Open postings', exact: true }).click();
       await expect(page.getByRole('group', { name: 'Open postings' })).toContainText('Open 1000 postings in your browser?');
       expect(await horizontalOverflow(page)).toEqual([]);

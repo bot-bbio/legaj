@@ -1,7 +1,9 @@
 package main
 
 import (
+	"maps"
 	"path/filepath"
+	"slices"
 
 	"github.com/bot-bbio/legaj/internal/apperr"
 	"github.com/bot-bbio/legaj/internal/documents"
@@ -71,9 +73,11 @@ type ReviewItem struct {
 // reviewItems merges the session's jobs with the drafts in the DB, one
 // item per live application. A queued or running job wins; then a draft
 // (carrying the reason if its job failed after drafting, e.g. a Skip-review
-// PDF that didn't fit); then a failure. Finished jobs with nothing left to
-// review drop out. Items keep the order they first appeared in.
-func reviewItems(js []jobs.Job, pending []letters.Pending, live map[int64]store.Application) []ReviewItem {
+// PDF that didn't fit); then the session's failure; then the failure stored
+// on the application, which outlives the session (R91, R99). Finished jobs
+// with nothing left to review drop out. Items keep the order they first
+// appeared in; stored failures come after, by application.
+func reviewItems(js []jobs.Job, pending []letters.Pending, failures map[int64]string, live map[int64]store.Application) []ReviewItem {
 	latest := map[int64]jobs.Job{}
 	var order []int64
 	for _, j := range js {
@@ -95,6 +99,12 @@ func reviewItems(js []jobs.Job, pending []letters.Pending, live map[int64]store.
 			}
 		}
 	}
+	stored := slices.Sorted(maps.Keys(failures))
+	for _, id := range stored {
+		if _, ok := latest[id]; !ok && !hasDraft[id] && failures[id] != "" {
+			order = append(order, id)
+		}
+	}
 	items := []ReviewItem{}
 	for _, id := range order {
 		a, ok := live[id]
@@ -113,6 +123,8 @@ func reviewItems(js []jobs.Job, pending []letters.Pending, live map[int64]store.
 			}
 		case hasJob && j.Status == jobs.Failed:
 			it.Status, it.Reason = "failed", j.Error
+		case failures[id] != "":
+			it.Status, it.Reason = "failed", failures[id]
 		default:
 			continue
 		}
@@ -136,11 +148,15 @@ func (l *LettersAPI) ReviewQueue() ([]ReviewItem, error) {
 	if err != nil {
 		return nil, l.app.public("LettersAPI.ReviewQueue", err)
 	}
+	failures, err := svc.Letters.Failures(l.app.ctx)
+	if err != nil {
+		return nil, l.app.public("LettersAPI.ReviewQueue", err)
+	}
 	live := make(map[int64]store.Application, len(apps))
 	for _, a := range apps {
 		live[a.ID] = a
 	}
-	return reviewItems(svc.Jobs.List(), pending, live), nil
+	return reviewItems(svc.Jobs.List(), pending, failures, live), nil
 }
 
 // GenerateResult names the applications that got a new generation job;
@@ -175,6 +191,25 @@ func (l *LettersAPI) Generate(appIDs []int64) (GenerateResult, error) {
 	return res, nil
 }
 
+// Redraft queues a redraft for review of one application (R99): an
+// editable draft whatever Skip review says, for a letter already approved.
+// The same rows as Generate are eligible.
+func (l *LettersAPI) Redraft(appID int64) (GenerateResult, error) {
+	_, svc, err := l.app.services()
+	if err != nil {
+		return GenerateResult{}, err
+	}
+	eligible, skipped, err := svc.Letters.Eligible(l.app.ctx, []int64{appID})
+	if err != nil {
+		return GenerateResult{}, l.app.public("LettersAPI.Redraft", err)
+	}
+	res := GenerateResult{Queued: []int64{}, Skipped: skipped}
+	for _, j := range svc.Jobs.EnqueueReview(eligible) {
+		res.Queued = append(res.Queued, j.AppID)
+	}
+	return res, nil
+}
+
 // ApproveAll approves every listed application's draft; each succeeds or
 // fails on its own (R23).
 func (l *LettersAPI) ApproveAll(appIDs []int64) (letters.ApproveAllResult, error) {
@@ -200,7 +235,7 @@ func (l *LettersAPI) Dismiss(appID int64) error {
 		return err
 	}
 	svc.Jobs.Dismiss([]int64{appID})
-	return nil
+	return l.app.public("LettersAPI.Dismiss", svc.Letters.ClearFailure(l.app.ctx, appID))
 }
 
 // OpenLetter opens an application's newest approved letter in the PDF

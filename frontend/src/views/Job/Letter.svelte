@@ -1,8 +1,9 @@
 <script lang="ts">
   /**
    * The job's cover letter (R52): the drafting in progress, the draft to
-   * edit and approve with the model that wrote it, a failure to retry or
-   * dismiss, or the approved version to open. Under the "Waiting for review"
+   * edit and approve with the model that wrote it, a failure with its reason
+   * to generate again or dismiss (R91), or the approved version to open or
+   * redraft for review (R99). Under the "Waiting for review"
    * filter, Approve & next opens the next draft in table order. Above it,
    * the letter's focus (R94), unless the job has no letter.
    */
@@ -45,6 +46,15 @@
       if (skip) failure = skip.reason;
     });
 
+  /** Redraft for review (R99): an editable draft, whatever Skip review says. */
+  const redraft = (): Promise<void> =>
+    act(async () => {
+      const r = await api.redraftLetter(row.id);
+      const skip = r.skipped[0];
+      if (skip) failure = skip.reason;
+      else await reviewStore.refresh();
+    });
+
   /** Approve & next: the next draft's id is the one shown when the button was pressed. */
   function approvedThen(nextId: number): (v: DocumentVersion) => void {
     const saved = name;
@@ -71,7 +81,7 @@
   {:else if item?.status === 'failed'}
     <p class="error">{item.reason}</p>
     <div class="actions">
-      <button type="button" disabled={busy} onclick={generate}>Try again</button>
+      <button type="button" disabled={busy} onclick={generate}>Generate again</button>
       <button type="button" class="secondary" disabled={busy} onclick={() => act(() => api.dismissJob(row.id))}>
         Dismiss
       </button>
@@ -91,6 +101,7 @@
       <button type="button" class="secondary" disabled={busy} onclick={() => act(() => api.showLetterFolder(row.id))}>
         Show in folder
       </button>
+      <button type="button" class="secondary" disabled={busy} onclick={redraft}>Redraft for review</button>
     </div>
   {:else if row.materials === 'answers'}
     <p class="muted">This job is set to answers only, so it has no letter.</p>

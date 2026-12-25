@@ -74,6 +74,7 @@ const api = {
   saveDraft: vi.fn<(id: number, d: Draft) => Promise<Draft>>((_id, d) => Promise.resolve(d)),
   approveLetter: vi.fn<(id: number) => Promise<DocumentVersion>>(),
   generateLetters: vi.fn<(ids: number[]) => Promise<GenerateResult>>(),
+  redraftLetter: vi.fn<(id: number) => Promise<GenerateResult>>(),
   dismissJob: vi.fn<(id: number) => Promise<void>>(() => Promise.resolve()),
   openLetter: vi.fn<(id: number) => Promise<void>>(() => Promise.resolve()),
   showLetterFolder: vi.fn<(id: number) => Promise<void>>(() => Promise.resolve()),
@@ -126,12 +127,12 @@ describe('R52 the Letter section', () => {
     expect(await screen.findByText(text)).toBeInTheDocument();
   });
 
-  it('a failed letter says why, and can be tried again or dismissed', async () => {
+  it('R91: a failed letter shows its reason and Generate again, or is dismissed', async () => {
     const user = userEvent.setup();
     api.reviewQueue.mockResolvedValue([item(1, 'failed', { reason: 'Gemini is unavailable.' })]);
     render(Letter, { row: row(1, 'Acme') });
     expect(await screen.findByText('Gemini is unavailable.')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await user.click(screen.getByRole('button', { name: 'Generate again' }));
     expect(api.generateLetters).toHaveBeenCalledWith([1]);
     await user.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(api.dismissJob).toHaveBeenCalledWith(1);
@@ -219,6 +220,29 @@ describe('R52 the Letter section', () => {
     await view.rerender({ row: row(7, 'Hooli', { draftWaiting: true }), next: undefined });
     await waitFor(() => expect(api.getDraft).toHaveBeenLastCalledWith(7));
     expect(screen.queryByText(/saved as version/)).toBeNull();
+  });
+
+  it('R99: Redraft for review opens an editable draft', async () => {
+    const user = userEvent.setup();
+    api.reviewQueue.mockResolvedValue([]);
+    api.redraftLetter.mockResolvedValue({ queued: [1], skipped: [] });
+    render(Letter, { row: row(1, 'Acme', { stage: 'ready', letterVersion: 2 }) });
+    expect(await screen.findByText('Version 2 is approved.')).toBeInTheDocument();
+    // The redraft is queued; the queue then holds its draft, whatever Skip review says.
+    api.reviewQueue.mockResolvedValue([item(1, 'draft')]);
+    await user.click(screen.getByRole('button', { name: 'Redraft for review' }));
+    expect(api.redraftLetter).toHaveBeenCalledWith(1);
+    expect(api.generateLetters).not.toHaveBeenCalled();
+    expect(await screen.findByRole('button', { name: 'Approve letter' })).toBeInTheDocument();
+  });
+
+  it('R99: a redraft the row can\'t have says why', async () => {
+    const user = userEvent.setup();
+    api.reviewQueue.mockResolvedValue([]);
+    api.redraftLetter.mockResolvedValue({ queued: [], skipped: [{ appId: 1, reason: 'Letters are drafted for Lead and Ready applications only.' }] });
+    render(Letter, { row: row(1, 'Acme', { stage: 'applied', letterVersion: 1 }) });
+    await user.click(await screen.findByRole('button', { name: 'Redraft for review' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Letters are drafted for Lead and Ready applications only.');
   });
 
   it('answers-only jobs have no letter; others can generate one', async () => {

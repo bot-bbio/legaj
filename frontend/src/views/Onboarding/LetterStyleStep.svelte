@@ -1,5 +1,9 @@
 <script lang="ts">
-  /** The wizard's Letter style step (R65, R71): the same choice as Profile › Letter style. */
+  /**
+   * The wizard's Letter style step (R65, R71): the same choice as Profile ›
+   * Letter style, except that the built-in template is saved without the
+   * editor (R99).
+   */
   import LetterStyle from '../../components/LetterStyle.svelte';
 
   let { alreadySaved, onnext }: { alreadySaved: boolean; onnext: () => void } = $props();
@@ -13,7 +17,7 @@
   it into a template, or start from LeGaJ’s built-in one. You can change it later in Profile.
 </p>
 
-<LetterStyle onsaved={() => (saved = true)} />
+<LetterStyle quickBuiltIn onsaved={() => (saved = true)} />
 
 <div class="actions">
   <button type="button" disabled={!(saved || alreadySaved)} onclick={onnext}>Next</button>

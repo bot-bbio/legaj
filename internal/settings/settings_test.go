@@ -81,8 +81,25 @@ func TestR37_DefaultsBeforeAnythingIsSaved(t *testing.T) {
 		t.Fatal("Start with Windows must be off by default (R37)")
 	}
 	// Automatic is the default model choice (D65).
-	if len(want.Models) != 0 || want.FollowUpDays != 7 || want.SkipReview {
+	if len(want.Models) != 0 || want.FollowUpDays != 7 || !want.SkipReview {
 		t.Fatalf("unexpected defaults: %+v", want)
+	}
+}
+
+// TestR99_SkipReviewOnByDefault: letters go straight to PDF until the user
+// turns Skip review off, and off stays off (D100).
+func TestR99_SkipReviewOnByDefault(t *testing.T) {
+	f := newFixture(t)
+	got, err := f.svc.Get(ctx)
+	if err != nil || !got.SkipReview {
+		t.Fatalf("before anything is saved: %+v, %v; want Skip review on", got, err)
+	}
+	got.SkipReview = false
+	if _, err := f.svc.Save(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.svc.Get(ctx); err != nil || got.SkipReview {
+		t.Fatalf("after turning it off: %+v, %v", got, err)
 	}
 }
 
@@ -135,7 +152,7 @@ func TestR37_InvalidSettingsRejectedAndNothingSaved(t *testing.T) {
 	for name, mutate := range bad {
 		t.Run(name, func(t *testing.T) {
 			s := settings.Defaults()
-			s.SkipReview = true // a valid change riding along must not persist either
+			s.SkipReview = false // a valid change riding along must not persist either
 			mutate(&s)
 			if _, err := f.svc.Save(ctx, s); apperr.CodeOf(err) != apperr.CodeInvalid {
 				t.Fatalf("err = %v, want invalid", err)

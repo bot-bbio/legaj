@@ -8,6 +8,7 @@ export interface RowAction {
 
 /** A row's one primary action (R48). */
 export type PrimaryKind =
+  | 'saved'
   | 'drafting'
   | 'failed'
   | 'review'
@@ -21,6 +22,7 @@ export type PrimaryKind =
 export type MenuKind = 'posting' | 'letter' | 'resume' | 'answers' | 'files' | 'delete';
 
 export const PRIMARY_LABELS: Readonly<Record<PrimaryKind, string>> = {
+  saved: 'Letter saved · Open',
   drafting: 'Drafting…',
   failed: 'Letter failed',
   review: 'Review',
@@ -46,6 +48,8 @@ export interface RowState {
   followUpDue: boolean;
   /** Its letter job, while one is waiting, drafting, or failed (R23). */
   letterJob?: 'queued' | 'running' | 'failed' | undefined;
+  /** This session's single Generate made its PDF straight away (R99), not yet opened. */
+  saved?: boolean;
 }
 
 /** A review item's status as a row's letter job; a waiting draft isn't one. */
@@ -58,9 +62,12 @@ export function letterJobOf(status: string): RowState['letterJob'] {
  * while its letter is queued or being written, Review when a draft waits,
  * Letter failed when the last try failed (each opens the Letter section),
  * else Generate letter, or Write answers when only answers are wanted. Ready: Open posting. Applied: Follow up when one is due.
- * Interviewing: Prepare. The closed stages and Offer: none.
+ * Interviewing: Prepare. The closed stages and Offer: none. Whatever the
+ * stage, Letter saved · Open first, once a single Generate with Skip review
+ * on has made the PDF (R99: a letter-only Lead is Ready by then).
  */
 export function primaryAction(row: ApplicationRow, state: RowState): PrimaryKind | null {
+  if (state.saved === true) return 'saved';
   switch (row.stage) {
     case 'lead':
       if (state.letterJob === 'queued' || state.letterJob === 'running') return 'drafting';

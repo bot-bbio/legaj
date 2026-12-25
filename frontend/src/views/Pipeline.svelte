@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
+  import { SvelteMap } from 'svelte/reactivity';
+
   import BulkBar from '../components/BulkBar.svelte';
   import PasteJob from '../components/PasteJob.svelte';
   import RowActions from '../components/RowActions.svelte';
@@ -25,6 +28,7 @@
   import { openFiles } from '../lib/stores/filesIntent';
   import { takePipelineIntent } from '../lib/stores/pipelineIntent';
   import { reviewStore } from '../lib/stores/review';
+  import { settingsStore } from '../lib/stores/settings';
   import { closeJob, isDetailsField, jobRoute, openJob } from '../lib/stores/route';
   import JobPage from './Job/JobPage.svelte';
 
@@ -50,6 +54,41 @@
   let pasting = $state(false);
   let openError = $state('');
 
+  // Skip review (R23, R99): on, Generate makes the PDF straight away, so a
+  // row's Generate stays on Pipeline. Not loaded yet counts as off: the job
+  // page then shows the letter's progress, as R52 always did.
+  const skipReview = $derived($settingsStore.status === 'ready' ? $settingsStore.data.settings.skipReview : undefined);
+  // The page keeps the setting loaded from the start, so a row's first
+  // Generate already knows it ($settingsStore alone subscribes on first read).
+  onMount(() => settingsStore.subscribe(() => undefined));
+
+  // Rows whose single Generate ran with Skip review on, with the letter
+  // version they had then: a newer one is "Letter saved · Open" until opened.
+  const saving = new SvelteMap<number, number>();
+
+  const SKIP_NOTE_KEY = 'legaj.skipReviewNoted';
+  const SKIP_NOTE = 'Letters go straight to PDF. Look over the first few on their job pages to make sure you like them.';
+  let skipNote = $state('');
+
+  /** The first letter made with Skip review on says so, once per device (R99). */
+  function noteSkipReview(): void {
+    if (skipReview !== true || localStorage.getItem(SKIP_NOTE_KEY) !== null) return;
+    localStorage.setItem(SKIP_NOTE_KEY, '1');
+    skipNote = SKIP_NOTE;
+  }
+
+  /** The bulk bar's Skip review switch: the same setting as Settings (R99). */
+  async function setSkipReview(on: boolean): Promise<void> {
+    if ($settingsStore.status !== 'ready') return;
+    openError = '';
+    try {
+      // The settings change event reloads the store, here and in Settings.
+      await api.saveSettings({ ...$settingsStore.data.settings, skipReview: on });
+    } catch (err) {
+      openError = errorMessage(err);
+    }
+  }
+
   /**
    * The bulk bar's Generate letters: queue them, and say where they show.
    * Each row follows its own letter, Drafting… then Review (R23, R48, R52).
@@ -62,16 +101,29 @@
     try {
       const r = await api.generateLetters(ids);
       const n = r.queued.length;
-      const drafting = n > 0 ? `Drafting ${n} ${n === 1 ? 'letter' : 'letters'}: each row shows Review when its draft is ready.` : '';
+      const letters = n === 1 ? 'letter' : 'letters';
+      // R99: with Skip review on the letters go straight to PDF; only one
+      // that needs a look (an overflow or a failure) waits for review.
+      const drafting =
+        n === 0
+          ? ''
+          : skipReview === true
+            ? `Making ${n} ${letters} straight to PDF. Any that need a look wait under "Waiting for review".`
+            : `Drafting ${n} ${letters}: each row shows Review when its draft is ready.`;
       const reasons = [...new Set(r.skipped.map((s) => s.reason))].join(' ');
       const skipped = r.skipped.length > 0 ? `${r.skipped.length} skipped: ${reasons}` : '';
       generateNote = [drafting, skipped].filter((s) => s !== '').join(' ');
+      if (n > 0) noteSkipReview();
     } catch (err) {
       openError = errorMessage(err);
     }
   }
 
-  /** A row's Generate letter: queue it, then open its job page on the letter (R52). */
+  /**
+   * A row's Generate letter: queue it. With Skip review on it stays on
+   * Pipeline, the row showing Drafting…, then Letter saved · Open (R99);
+   * off, it opens the job page on the letter (R52).
+   */
   async function generateOne(id: number): Promise<void> {
     openError = '';
     try {
@@ -79,6 +131,11 @@
       const skip = r.skipped[0];
       if (skip) {
         openError = skip.reason;
+        return;
+      }
+      if (skipReview === true) {
+        saving.set(id, rows.find((x) => x.id === id)?.letterVersion ?? 0);
+        noteSkipReview();
         return;
       }
       openJob(id, 'letter');
@@ -117,7 +174,8 @@
   const counts = $derived(
     rows.reduce<Record<string, number>>((acc, r) => ((acc[r.stage] = (acc[r.stage] ?? 0) + 1), acc), {}),
   );
-  const waitingCount = $derived(rows.filter((r) => r.draftWaiting).length);
+  // Drafts waiting and letters that failed (R99: both wait for review).
+  const waitingCount = $derived(rows.filter((r) => r.draftWaiting || (r.letterFailure ?? '') !== '').length);
   // The bulk bar's rows, in table order (R12).
   const selectedRows = $derived(rows.filter((r) => selected.has(r.id)));
 
@@ -140,8 +198,14 @@
     ),
   );
 
+  /** Saved: a single Generate's PDF is made: a newer version than at the click (R99). */
+  function isSaved(r: ApplicationRow): boolean {
+    const before = saving.get(r.id);
+    return before !== undefined && r.letterVersion > before;
+  }
+
   const primaryFor = (r: ApplicationRow): PrimaryKind | null =>
-    primaryAction(r, { followUpDue: followUpDue.has(r.id), letterJob: letterJobs.get(r.id) });
+    primaryAction(r, { followUpDue: followUpDue.has(r.id), letterJob: letterJobs.get(r.id), saved: isSaved(r) });
 
   /**
    * Approve & next's target (R52): under "Waiting for review", the next row
@@ -162,6 +226,10 @@
    */
   function runPrimary(kind: PrimaryKind, r: ApplicationRow): void {
     switch (kind) {
+      case 'saved':
+        saving.delete(r.id);
+        openJob(r.id, 'letter');
+        return;
       case 'drafting':
       case 'failed':
         openJob(r.id, 'letter');
@@ -320,10 +388,11 @@
   />
 
   {#if selected.size > 0}
-    <BulkBar rows={selectedRows} ondeleted={deleted} ongenerate={generate} />
+    <BulkBar rows={selectedRows} ondeleted={deleted} ongenerate={generate} {skipReview} onskipreview={setSkipReview} />
   {/if}
   {#if openError}<p class="error" role="alert">{openError}</p>{/if}
   {#if generateNote}<p class="muted" role="status">{generateNote}</p>{/if}
+  {#if skipNote}<p class="notice" role="status">{skipNote}</p>{/if}
 
   {#if rows.length === 0}
     <p class="muted">No applications yet. Clip a job from your browser, or use Paste job.</p>
@@ -405,6 +474,11 @@
 {/if}
 
 <style>
+  .notice {
+    padding: 0.5rem 0.75rem;
+    border-radius: 6px;
+    background: var(--accent-soft);
+  }
   .toasts {
     position: fixed;
     left: 50%;

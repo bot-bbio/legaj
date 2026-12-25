@@ -10,7 +10,8 @@
    * is made. For the user's own template, a guide sits by the editor and
    * the template mode and note follow it (R98). Below, R83's letter focus,
    * saved apart from the template.
-   * Used by Profile and by the wizard's Letter style step.
+   * Used by Profile and by the wizard's Letter style step, where choosing
+   * the built-in template saves it without the editor (quickBuiltIn, R99).
    */
   import { onDestroy, onMount } from 'svelte';
 
@@ -20,7 +21,7 @@
   import { api, type LetterTemplate, type TemplateFlag, type TemplateSource } from '../lib/api';
   import { errorMessage } from '../lib/errors';
 
-  let { onsaved }: { onsaved?: (t: LetterTemplate) => void } = $props();
+  let { onsaved, quickBuiltIn = false }: { onsaved?: (t: LetterTemplate) => void; quickBuiltIn?: boolean } = $props();
 
   const MAX = 6000;
   const CHECK_DELAY_MS = 300;
@@ -99,6 +100,13 @@
   const builtIn = (): Promise<void> =>
     run(async () => {
       const t = await api.builtInLetterTemplate();
+      if (quickBuiltIn) {
+        const saved = await api.saveLetterTemplate({ source: 'builtin', text: t.text });
+        current = saved;
+        note = 'Letters follow LeGaJ’s built-in template. Change it later in Profile › Letter style.';
+        onsaved?.(saved);
+        return;
+      }
       edit('builtin', t.text, []);
     });
 

@@ -233,7 +233,7 @@
         </label>
         <label class="check">
           <input type="checkbox" bind:checked={draft.skipReview} onchange={() => (dirty = true)} />
-          <span>Skip review: make PDFs straight away when generating in bulk</span>
+          <span>Skip review: make PDFs straight away when generating letters</span>
         </label>
         <label class="check">
           <input type="checkbox" bind:checked={draft.updateCheck} onchange={() => (dirty = true)} />

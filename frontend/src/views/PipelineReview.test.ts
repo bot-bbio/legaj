@@ -11,6 +11,7 @@ import type {
   GenerateResult,
   Materials,
   ReviewItem,
+  SettingsView,
 } from '../lib/api';
 import type { EntityChange } from '../lib/events';
 
@@ -59,7 +60,15 @@ const item = (appId: number, company: string, status: ReviewItem['status'], reas
   model: status === 'draft' ? 'gemini-3.1-flash-lite' : '',
 });
 
+/** Settings with Skip review on or off (R99: on by default; R52's tests run with it off). */
+const settingsView = (skipReview: boolean): SettingsView => ({
+  settings: { models: [], skipReview, defaultMaterials: 'letter', followUpDays: 7, updateCheck: true, startWithWindows: false, appearance: 'system' },
+  key: { saved: true, masked: '••••abcd' },
+});
+
 const api = {
+  getSettings: vi.fn<() => Promise<SettingsView>>(() => Promise.resolve(settingsView(false))),
+  saveSettings: vi.fn<(s: SettingsView['settings']) => Promise<SettingsView>>((s) => Promise.resolve({ settings: s, key: { saved: true, masked: '••••abcd' } })),
   // The job page's letter focus (R94): Default, no tags to pick.
   letterFocus: vi.fn(() =>
     Promise.resolve({
@@ -178,7 +187,7 @@ describe('R23/R43/R52 generate and review inside Pipeline', () => {
     await user.click(await screen.findByRole('button', { name: 'Letter failed for Acme' }));
     const letter = await screen.findByRole('tabpanel', { name: 'Letter' });
     expect(await within(letter).findByText(/gemini is busy/i)).toBeInTheDocument();
-    await user.click(within(letter).getByRole('button', { name: 'Try again' }));
+    await user.click(within(letter).getByRole('button', { name: 'Generate again' }));
     expect(api.generateLetters).toHaveBeenCalledWith([7]);
     await user.click(within(letter).getByRole('button', { name: 'Dismiss' }));
     expect(api.dismissJob).toHaveBeenCalledWith(7);
@@ -309,5 +318,138 @@ describe('R52 Approve & next under "Waiting for review"', () => {
       'aria-pressed',
       'true',
     );
+  });
+});
+
+describe('R99 bulk-first: Skip review on', () => {
+  const NOTE = 'Letters go straight to PDF. Look over the first few on their job pages to make sure you like them.';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    navigate('pipeline');
+    listeners.clear();
+    api.getSettings.mockResolvedValue(settingsView(true));
+    api.listApplications.mockResolvedValue([row(7, 'Acme', 'lead'), row(9, 'Initech', 'lead')]);
+    api.reviewQueue.mockResolvedValue([]);
+    api.generateLetters.mockImplementation((ids) => Promise.resolve({ queued: ids, skipped: [] }));
+  });
+
+  it('R99: single Generate stays on Pipeline and offers Open', async () => {
+    const user = userEvent.setup();
+    render(Pipeline);
+    // Settings load first: the row's Generate follows Skip review.
+    await waitFor(() => expect(api.getSettings).toHaveBeenCalled());
+    api.reviewQueue.mockResolvedValue([item(7, 'Acme', 'running')]);
+    await user.click(await screen.findByRole('button', { name: /generate letter for acme/i }));
+    expect(api.generateLetters).toHaveBeenCalledWith([7]);
+    expect(screen.queryByRole('button', { name: 'Letter saved · Open for Acme' })).toBeNull(); // not before the PDF
+    emit({ entity: 'job', ids: [7] });
+    expect(await screen.findByRole('button', { name: 'Drafting… for Acme' })).toBeInTheDocument();
+    expect(get(jobRoute)).toBeNull();
+    expect(screen.queryByRole('tabpanel', { name: 'Letter' })).toBeNull();
+
+    // The job made the PDF: the row is Ready with version 1.
+    api.reviewQueue.mockResolvedValue([]);
+    api.listApplications.mockResolvedValue([row(7, 'Acme', 'ready', 'letter', { letterVersion: 1 }), row(9, 'Initech', 'lead')]);
+    emit({ entity: 'document', ids: [7] });
+    await user.click(await screen.findByRole('button', { name: 'Letter saved · Open for Acme' }));
+    expect(await screen.findByRole('tabpanel', { name: 'Letter' })).toBeInTheDocument();
+    expect(get(route)).toBe('pipeline');
+    await back();
+    expect(screen.queryByRole('button', { name: 'Letter saved · Open for Acme' })).toBeNull(); // opened: done
+  });
+
+  it('R99: the one-time note shows once', async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(Pipeline);
+    await waitFor(() => expect(api.getSettings).toHaveBeenCalled());
+    await user.click(await screen.findByRole('button', { name: /generate letter for acme/i }));
+    expect(await screen.findByText(NOTE)).toBeInTheDocument();
+    unmount();
+    render(Pipeline);
+    await waitFor(() => expect(api.getSettings).toHaveBeenCalledTimes(2));
+    await user.click(await screen.findByRole('button', { name: /generate letter for initech/i }));
+    expect(api.generateLetters).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(NOTE)).toBeNull();
+  });
+
+  it('R99: with Skip review off, there is no note and Generate opens the job page (R52)', async () => {
+    const user = userEvent.setup();
+    api.getSettings.mockResolvedValue(settingsView(false));
+    render(Pipeline);
+    await waitFor(() => expect(api.getSettings).toHaveBeenCalled());
+    await user.click(await screen.findByRole('button', { name: /generate letter for acme/i }));
+    expect(await screen.findByRole('tabpanel', { name: 'Letter' })).toBeInTheDocument();
+    expect(screen.queryByText(NOTE)).toBeNull();
+    expect(localStorage.length).toBe(0);
+  });
+
+  it('R99: bulk Generate with Skip review on says the letters go straight to PDF', async () => {
+    const user = userEvent.setup();
+    render(Pipeline);
+    await select('Acme');
+    await select('Initech');
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Skip review' })).toBeChecked());
+    await user.click(screen.getByRole('button', { name: 'Generate letters' }));
+    expect(api.generateLetters).toHaveBeenCalledWith([7, 9]);
+    expect(
+      await screen.findByText('Making 2 letters straight to PDF. Any that need a look wait under "Waiting for review".'),
+    ).toBeInTheDocument();
+    expect(screen.getByText(NOTE)).toBeInTheDocument();
+    expect(get(jobRoute)).toBeNull();
+  });
+
+  it('R99: a bulk Generate that queues nothing says only why, with no note', async () => {
+    const user = userEvent.setup();
+    api.generateLetters.mockResolvedValue({ queued: [], skipped: [{ appId: 7, reason: 'Only leads get a letter.' }] });
+    render(Pipeline);
+    await select('Acme');
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Skip review' })).toBeChecked());
+    await user.click(screen.getByRole('button', { name: 'Generate letters' }));
+    expect(await screen.findByText('1 skipped: Only leads get a letter.')).toBeInTheDocument();
+    expect(screen.queryByText(/Making 0/)).toBeNull();
+    expect(screen.queryByText(NOTE)).toBeNull();
+    expect(localStorage.length).toBe(0);
+  });
+
+  it('R99: with Skip review off, bulk Generate keeps the review message and shows no note', async () => {
+    const user = userEvent.setup();
+    api.getSettings.mockResolvedValue(settingsView(false));
+    render(Pipeline);
+    await select('Acme');
+    await select('Initech');
+    expect(await screen.findByRole('switch', { name: 'Skip review' })).not.toBeChecked();
+    await user.click(screen.getByRole('button', { name: 'Generate letters' }));
+    expect(await screen.findByText('Drafting 2 letters: each row shows Review when its draft is ready.')).toBeInTheDocument();
+    expect(screen.queryByText(NOTE)).toBeNull();
+    expect(localStorage.length).toBe(0);
+  });
+
+  it('R99: the bulk bar switch saves Skip review', async () => {
+    const user = userEvent.setup();
+    render(Pipeline);
+    await select('Acme');
+    const box = await screen.findByRole('switch', { name: 'Skip review' });
+    await waitFor(() => expect(box).toBeChecked());
+    api.getSettings.mockResolvedValue(settingsView(false));
+    await user.click(box);
+    emit({ entity: 'settings', ids: [] }); // Go reports the change
+    expect(api.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ skipReview: false, followUpDays: 7, appearance: 'system' }));
+    await waitFor(() => expect(box).not.toBeChecked());
+  });
+
+  it('R99: a failed letter waits for review with its reason', async () => {
+    const user = userEvent.setup();
+    api.listApplications.mockResolvedValue([row(7, 'Acme', 'lead', 'letter', { letterFailure: 'Gemini is busy.' }), row(9, 'Initech', 'lead')]);
+    api.reviewQueue.mockResolvedValue([item(7, 'Acme', 'failed', 'Gemini is busy.')]);
+    render(Pipeline);
+    await user.click(await screen.findByRole('button', { name: /^Waiting for review 1/ }));
+    expect(await screen.findByRole('checkbox', { name: /^select acme,/i })).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: /^select initech,/i })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Letter failed for Acme' }));
+    const letter = await screen.findByRole('tabpanel', { name: 'Letter' });
+    expect(within(letter).getByText('Gemini is busy.')).toBeInTheDocument();
+    expect(within(letter).getByRole('button', { name: 'Generate again' })).toBeInTheDocument();
   });
 });

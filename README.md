@@ -64,7 +64,7 @@ Select several rows to move them to any stage, **Generate letters**, **Approve a
 3. On the job page's **Letter**, edit any of the letter's four paragraphs or regenerate a single one, then **Approve letter**. Under the **Waiting for review** chip, **Approve & next** opens the next draft.
 4. Each approval saves a one-page PDF in your save folder's `Cover Letters`, named after the company and role. Once its chosen materials are approved, a Lead moves to Ready on its own.
 
-With **Skip review** on (Settings), generated letters go straight to PDF.
+**Skip review** is on from the start (switch it in Settings or in the bulk bar): generated letters go straight to PDF, a row's **Generate letter** stays on Pipeline and the row then offers **Letter saved · Open**. Look over the first few on their job pages to make sure you like them. A letter that doesn't fit on one page stays as a draft to review, and one that couldn't be drafted waits under **Waiting for review** with the reason and **Generate again**. **Redraft for review** on an approved letter's job page always makes a draft to edit; approving it saves the next version. With Skip review off, every letter waits for review as in steps 3 and 4.
 
 ### Form answers
 

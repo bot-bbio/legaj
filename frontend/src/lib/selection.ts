@@ -17,6 +17,8 @@ interface Filterable {
   role: string;
   stage: string;
   draftWaiting?: boolean;
+  /** Why its last letter failed (R91): such a row waits for review too (R99). */
+  letterFailure?: string | undefined;
 }
 
 /** Letters that NFD doesn't decompose into base + accent. */
@@ -36,7 +38,7 @@ export function filterRows<T extends Filterable>(rows: readonly T[], f: RowFilte
   return rows.filter(
     (r) =>
       (f.stage === 'all' || r.stage === f.stage) &&
-      (f.waiting !== true || r.draftWaiting === true) &&
+      (f.waiting !== true || r.draftWaiting === true || (r.letterFailure ?? '') !== '') &&
       (q === '' || fold(`${r.company} ${r.role}`).includes(q)),
   );
 }

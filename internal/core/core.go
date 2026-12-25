@@ -378,7 +378,7 @@ func (c *Core) open(ctx context.Context) (store.Startup, error) {
 		DB: db, Bus: c.Bus, AI: svc.AI, Profile: svc.Profile, Model: svc.model, Now: c.Now,
 		Documents: svc.Documents, SkipReview: svc.skipReview,
 	})
-	svc.Jobs = jobs.New(jobs.Config{Bus: c.Bus, Work: svc.Letters.Generate})
+	svc.Jobs = jobs.New(jobs.Config{Bus: c.Bus, Work: svc.Letters.Generate, Review: svc.Letters.Redraft})
 	svc.Answers = answers.NewService(answers.Config{
 		DB: db, Bus: c.Bus, AI: svc.AI, Profile: svc.Profile, Machine: svc.Stages, Model: svc.model, Now: c.Now,
 	})

@@ -3,6 +3,8 @@
    * Actions on exactly the selected rows (R12, R53): Move to any stage
    * (R49), Generate letters, Approve all, Open postings and Delete with
    * Undo (R13). Each acts on the rows it applies to and says what it did.
+   * Beside Generate letters, the Skip review switch (R99), the same setting
+   * as Settings'.
    */
   import { untrack } from 'svelte';
 
@@ -16,9 +18,13 @@
     ondeleted: (result: DeleteResult) => void;
     /** Queue cover letters for these rows (R23). */
     ongenerate: (ids: number[]) => void;
+    /** The Skip review setting (R99); undefined until it's known, and no switch shows. */
+    skipReview?: boolean | undefined;
+    /** Saves Skip review on or off. */
+    onskipreview?: (on: boolean) => Promise<void> | void;
   }
 
-  let { rows, ondeleted, ongenerate }: Props = $props();
+  let { rows, ondeleted, ongenerate, skipReview, onskipreview }: Props = $props();
 
   const ids = $derived(rows.map((r) => r.id));
   // Drafts waiting among the selection: what Approve all approves.
@@ -122,6 +128,12 @@
   </label>
   <button type="button" disabled={busy} onclick={move}>Move</button>
   <button type="button" class="secondary" disabled={busy} onclick={() => ongenerate([...ids])}>Generate letters</button>
+  {#if skipReview !== undefined}
+    <label class="inline switch">
+      <input type="checkbox" role="switch" checked={skipReview} onchange={(e) => onskipreview?.(e.currentTarget.checked)} />
+      <span>Skip review</span>
+    </label>
+  {/if}
   {#if drafts.length > 0}
     <button type="button" class="secondary" disabled={busy} onclick={approve}>Approve all ({drafts.length})</button>
   {/if}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/bot-bbio/legaj/internal/apperr"
 	"github.com/bot-bbio/legaj/internal/opener"
+	"github.com/bot-bbio/legaj/internal/settings"
 )
 
 // Client is where the user writes email (D10): LeGaJ opens a compose
@@ -48,12 +49,20 @@ var recipientRE = regexp.MustCompile(`^[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(\.[A-Za-z0
 
 // ComposeURL builds a compose link with every field percent-encoded
 // (R29). Web links keep newlines as %0A; mailto uses CRLF (RFC 6068).
-func ComposeURL(c Client, m Message) (string, error) {
+// account is the Gmail account the draft opens in (GmailAccount, R89);
+// other clients ignore it. An account the Gmail address setting would
+// refuse never reaches a link, however it got to the database.
+func ComposeURL(c Client, m Message, account string) (string, error) {
 	to := strings.TrimSpace(m.To)
 	if to != "" && (len(to) > 254 || !recipientRE.MatchString(to)) {
 		return "", apperr.New(apperr.CodeInvalid, "Enter one email address, like name@example.com, or leave it empty.")
 	}
-	u, err := composeURL(c, to, m)
+	if c != Gmail {
+		account = ""
+	} else if err := settings.CheckGmailAddress(account); err != nil {
+		return "", err
+	}
+	u, err := composeURL(c, to, m, account)
 	if err != nil {
 		return "", err
 	}
@@ -64,7 +73,7 @@ func ComposeURL(c Client, m Message) (string, error) {
 	return u, nil
 }
 
-func composeURL(c Client, to string, m Message) (string, error) {
+func composeURL(c Client, to string, m Message, account string) (string, error) {
 	q := func(pairs ...string) string {
 		var parts []string
 		for i := 0; i+1 < len(pairs); i += 2 {
@@ -77,7 +86,13 @@ func composeURL(c Client, to string, m Message) (string, error) {
 	}
 	switch c {
 	case Gmail:
-		return "https://mail.google.com/mail/?view=cm&fs=1&" + q("to", to, "su", m.Subject, "body", m.Body), nil
+		// authuser picks the signed-in account by address (D88); without
+		// one, Gmail opens its current account, as before R89.
+		authuser := ""
+		if account != "" {
+			authuser = "authuser=" + escape(account) + "&"
+		}
+		return "https://mail.google.com/mail/?" + authuser + "view=cm&fs=1&" + q("to", to, "su", m.Subject, "body", m.Body), nil
 	case OutlookCom:
 		return "https://outlook.live.com/mail/0/deeplink/compose?" + q("to", to, "subject", m.Subject, "body", m.Body), nil
 	case Outlook365:
@@ -90,6 +105,22 @@ func composeURL(c Client, to string, m Message) (string, error) {
 		return "mailto:" + to + "?" + q("subject", m.Subject, "body", body), nil
 	}
 	return "", apperr.New(apperr.CodeInvalid, fmt.Sprintf("Unknown mail client %q.", string(c)))
+}
+
+// GmailAccount is the account a Gmail draft opens in (R89, D88): the Gmail
+// address setting when it's set, else the profile's email when it's a Gmail
+// address the setting would accept, else none (""). Any other profile email
+// would send Gmail to its sign-in page, so it's never used.
+func GmailAccount(setting, profileEmail string) string {
+	if a := strings.TrimSpace(setting); a != "" {
+		return a
+	}
+	p := strings.TrimSpace(profileEmail)
+	lower := strings.ToLower(p)
+	if (strings.HasSuffix(lower, "@gmail.com") || strings.HasSuffix(lower, "@googlemail.com")) && settings.CheckGmailAddress(p) == nil {
+		return p
+	}
+	return ""
 }
 
 // escape percent-encodes everything but RFC 3986 unreserved characters,

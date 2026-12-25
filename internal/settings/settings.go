@@ -10,7 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/bot-bbio/legaj/internal/ai/gemini"
 	"github.com/bot-bbio/legaj/internal/apperr"
@@ -69,6 +71,10 @@ type Settings struct {
 	// Appearance picks the brand's light or dark mode, or follows Windows
 	// (R76).
 	Appearance Appearance `json:"appearance"`
+	// GmailAddress is the Gmail account follow-up drafts open in (R89),
+	// set under Send with; empty names none. omitempty keeps the field
+	// optional for the frontend, so saving "" still clears it (toKeyValues).
+	GmailAddress string `json:"gmailAddress,omitempty"`
 }
 
 // ModelChoice is one model in Settings › Models' own order (R67).
@@ -81,7 +87,8 @@ type ModelChoice struct {
 func (s Settings) Equal(o Settings) bool {
 	return slices.Equal(s.Models, o.Models) && s.SkipReview == o.SkipReview &&
 		s.DefaultMaterials == o.DefaultMaterials && s.FollowUpDays == o.FollowUpDays &&
-		s.UpdateCheck == o.UpdateCheck && s.StartWithWindows == o.StartWithWindows && s.Appearance == o.Appearance
+		s.UpdateCheck == o.UpdateCheck && s.StartWithWindows == o.StartWithWindows && s.Appearance == o.Appearance &&
+		s.GmailAddress == o.GmailAddress
 }
 
 // Defaults are the settings before the user changes anything.
@@ -132,6 +139,26 @@ func Validate(s Settings) error {
 		return apperr.New(apperr.CodeInvalid, "Choose System, Light or Dark for the appearance.")
 	case s.FollowUpDays < minFollowUpDays || s.FollowUpDays > maxFollowUpDays:
 		return apperr.New(apperr.CodeInvalid, fmt.Sprintf("Follow-up delay must be between %d and %d days.", minFollowUpDays, maxFollowUpDays))
+	}
+	return CheckGmailAddress(strings.TrimSpace(s.GmailAddress))
+}
+
+// maxGmailAddress is the longest address there can be (RFC 5321).
+const maxGmailAddress = 254
+
+// CheckGmailAddress refuses anything but one address for Gmail's account
+// selector (R89): exactly one "@" with something on both sides, at most
+// 254 characters, no whitespace or control characters. Empty is fine: no
+// account. Any domain is: Google Workspace mail is Gmail on a company's
+// domain. The caller trims. The link escapes what's left ("&" included).
+func CheckGmailAddress(a string) error {
+	if a == "" {
+		return nil
+	}
+	at := strings.IndexByte(a, '@')
+	blank := func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }
+	if strings.Count(a, "@") != 1 || at == 0 || at == len(a)-1 || len(a) > maxGmailAddress || strings.IndexFunc(a, blank) >= 0 {
+		return apperr.New(apperr.CodeInvalid, "Enter one email address, like name@gmail.com, or leave it empty.")
 	}
 	return nil
 }
@@ -199,6 +226,7 @@ func (s *Service) Get(ctx context.Context) (Settings, error) {
 // serialized, so that revert can never undo another save. Emits a settings
 // change (R3).
 func (s *Service) Save(ctx context.Context, in Settings) (Settings, error) {
+	in.GmailAddress = strings.TrimSpace(in.GmailAddress)
 	if err := Validate(in); err != nil {
 		return Settings{}, err
 	}
@@ -234,13 +262,47 @@ func (s *Service) store(ctx context.Context, in Settings) error {
 	}
 	return events.Mutate(ctx, s.db, s.bus, events.Change(events.EntitySettings), func(tx *sql.Tx) error {
 		for k, v := range values {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO settings(key, value) VALUES (?, ?)
-				ON CONFLICT(key) DO UPDATE SET value = excluded.value`, k, string(v)); err != nil {
-				return apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't save your settings. Try again.")
+			if err := put(ctx, tx, k, v); err != nil {
+				return err
 			}
 		}
 		return nil
 	})
+}
+
+// put writes one setting.
+func put(ctx context.Context, tx *sql.Tx, key string, value json.RawMessage) error {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO settings(key, value) VALUES (?, ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, string(value)); err != nil {
+		return apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't save your settings. Try again.")
+	}
+	return nil
+}
+
+// gmailAddressKey is GmailAddress's stored key, its JSON name.
+const gmailAddressKey = "gmailAddress"
+
+// SaveGmailAddress stores the Gmail address alone (R89), for Send with,
+// which shows no other setting: one key, written with one settings change,
+// so it can't undo a change made elsewhere. "" clears it. It returns the
+// address as stored, trimmed.
+func (s *Service) SaveGmailAddress(ctx context.Context, address string) (string, error) {
+	a := strings.TrimSpace(address)
+	if err := CheckGmailAddress(a); err != nil {
+		return "", err
+	}
+	value, err := json.Marshal(a)
+	if err != nil {
+		return "", apperr.Wrap(err, apperr.CodeInternal, apperr.GenericMessage)
+	}
+	s.saveMu.Lock() // a Save's revert must not undo this either
+	defer s.saveMu.Unlock()
+	if err := events.Mutate(ctx, s.db, s.bus, events.Change(events.EntitySettings), func(tx *sql.Tx) error {
+		return put(ctx, tx, gmailAddressKey, value)
+	}); err != nil {
+		return "", err
+	}
+	return a, nil
 }
 
 // Reconcile repairs a mismatch between the saved setting and the HKCU Run
@@ -294,6 +356,10 @@ func toKeyValues(in Settings) (map[string]json.RawMessage, error) {
 	}
 	if len(out) == 0 {
 		return nil, errors.New("settings: nothing to store")
+	}
+	// omitempty leaves an empty address out; store it, so "" clears it.
+	if _, ok := out[gmailAddressKey]; !ok {
+		out[gmailAddressKey] = json.RawMessage(`""`)
 	}
 	return out, nil
 }

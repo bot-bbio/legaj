@@ -48,6 +48,21 @@ func (s *SettingsAPI) SaveSettings(in settings.Settings) (SettingsView, error) {
 	return s.GetSettings()
 }
 
+// SaveGmailAddress stores the Gmail account follow-up drafts open in
+// (R89), from Send with: only that setting, so a stale copy of the others
+// is never written back. It returns the address as stored; "" clears it.
+func (s *SettingsAPI) SaveGmailAddress(address string) (string, error) {
+	_, svc, err := s.app.services()
+	if err != nil {
+		return "", err
+	}
+	a, err := svc.Settings.SaveGmailAddress(s.app.ctx, address)
+	if err != nil {
+		return "", s.app.public("SettingsAPI.SaveGmailAddress", err)
+	}
+	return a, nil
+}
+
 // SaveAPIKey stores a new key (first time or Replace). It returns nothing
 // about the key; the screen refreshes from GetSettings.
 func (s *SettingsAPI) SaveAPIKey(key string) error {

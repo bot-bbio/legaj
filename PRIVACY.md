@@ -53,7 +53,7 @@ When the **update check** is on (Settings, on by default), LeGaJ asks GitHub onc
 
 ### Your mail client and calendar
 
-LeGaJ never sends email. For a follow-up it opens a draft in Gmail, Outlook or your mail app, and you press Send there. **Add to calendar** writes an `.ics` file and opens it in your calendar app. Links you click (job postings, meeting links) open in your browser.
+LeGaJ never sends email. For a follow-up it opens a draft in Gmail, Outlook or your mail app, and you press Send there. With Gmail, the link names the account the draft opens in: the **Gmail address** you enter under Send with, or else your profile email when it's a Gmail address. The Gmail address is stored in LeGaJ's database on this computer and goes into the Gmail link you open. **Add to calendar** writes an `.ics` file and opens it in your calendar app. Links you click (job postings, meeting links) open in your browser.
 
 ## Removing your data
 

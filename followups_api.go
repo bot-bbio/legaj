@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/bot-bbio/legaj/internal/core"
 	"github.com/bot-bbio/legaj/internal/followups"
 )
 
@@ -92,17 +93,39 @@ func (f *FollowupsAPI) Guide(in followups.DraftInput, direction string) (followu
 }
 
 // OpenCompose saves the draft and opens a compose window in the chosen
-// mail client (R29). Nothing is sent: the user presses Send there.
+// mail client (R29), in Gmail's case in the account the user names (R89).
+// Nothing is sent: the user presses Send there.
 func (f *FollowupsAPI) OpenCompose(in followups.DraftInput, client string) error {
 	c, svc, err := f.app.services()
 	if err != nil {
 		return err
 	}
-	link, err := svc.Followups.Compose(f.app.ctx, in, followups.Client(client))
+	link, err := svc.Followups.Compose(f.app.ctx, in, followups.Client(client), f.gmailAccount(c, svc))
 	if err != nil {
 		return f.app.public("FollowupsAPI.OpenCompose", err)
 	}
 	return f.app.public("FollowupsAPI.OpenCompose", c.Opener.OpenURL(link))
+}
+
+// gmailAccount is the account a Gmail draft opens in (R89): the Gmail
+// address setting, else a Gmail profile email. A read it needs that fails
+// counts as no account, so the draft opens as it did before the selector:
+// a follow-up must never fail to open over it.
+func (f *FollowupsAPI) gmailAccount(c *core.Core, svc *core.Services) string {
+	st, err := svc.Settings.Get(f.app.ctx)
+	if err != nil {
+		c.Log.Info("settings unreadable; opening Gmail without an account", "err", err)
+		return ""
+	}
+	if st.GmailAddress != "" {
+		return followups.GmailAccount(st.GmailAddress, "")
+	}
+	p, err := svc.Profile.Get(f.app.ctx)
+	if err != nil {
+		c.Log.Info("profile unreadable; opening Gmail without an account", "err", err)
+		return ""
+	}
+	return followups.GmailAccount("", p.Email)
 }
 
 // Log records the answer to "Sent?": sent or skipped (R29).

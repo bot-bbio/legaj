@@ -111,11 +111,11 @@ func TestR29_ComposeRefusesFlaggedDrafts(t *testing.T) {
 	f.now = time.Date(2026, 11, 10, 9, 0, 0, 0, loc)
 
 	in := followups.DraftInput{Kind: followups.KindAppliedNudge, AppID: app, Subject: "Hi", Body: "Dear {interviewer},"}
-	if _, err := f.svc.Compose(ctx, in, followups.Gmail); apperr.CodeOf(err) != apperr.CodeInvalid {
+	if _, err := f.svc.Compose(ctx, in, followups.Gmail, ""); apperr.CodeOf(err) != apperr.CodeInvalid {
 		t.Fatalf("flagged draft was composed: %v", err)
 	}
 	in.Body = "Dear Grace,\nThanks & regards"
-	u, err := f.svc.Compose(ctx, in, followups.Gmail)
+	u, err := f.svc.Compose(ctx, in, followups.Gmail, "")
 	if err != nil {
 		t.Fatal(err)
 	}

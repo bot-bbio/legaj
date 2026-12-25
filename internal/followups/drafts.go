@@ -434,7 +434,7 @@ func (s *Service) Switch(ctx context.Context, in DraftInput, k Kind) (DraftView,
 // Compose saves the draft and returns its compose link (R29). A draft with
 // problems (unfilled placeholders, no subject) is refused, so nothing is
 // sent with blanks (R27).
-func (s *Service) Compose(ctx context.Context, in DraftInput, c Client) (string, error) {
+func (s *Service) Compose(ctx context.Context, in DraftInput, c Client, account string) (string, error) {
 	v, err := s.SaveDraft(ctx, in)
 	if err != nil {
 		return "", err
@@ -442,7 +442,7 @@ func (s *Service) Compose(ctx context.Context, in DraftInput, c Client) (string,
 	if len(v.Problems) > 0 {
 		return "", apperr.New(apperr.CodeInvalid, v.Problems[0])
 	}
-	return ComposeURL(c, Message{To: v.To, Subject: v.Subject, Body: v.Body})
+	return ComposeURL(c, Message{To: v.To, Subject: v.Subject, Body: v.Body}, account)
 }
 
 // Log records the user's answer to "Sent?" (R29): sent or skipped. It

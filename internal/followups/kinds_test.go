@@ -16,8 +16,9 @@ import (
 var allKinds = []followups.Kind{followups.KindAppliedNudge, followups.KindThankYou, followups.KindCheckIn, followups.KindCustom}
 
 var (
-	noDue    = followups.DueRef{Kind: followups.DueNone}
-	nudgeDue = followups.DueRef{Kind: followups.KindAppliedNudge}
+	noDue      = followups.DueRef{Kind: followups.DueNone}
+	nudgeDue   = followups.DueRef{Kind: followups.KindAppliedNudge}
+	checkInDue = followups.DueRef{Kind: followups.KindCheckIn}
 )
 
 func thanksDue(round int64) followups.DueRef {
@@ -179,8 +180,8 @@ func TestR84_AnyKindOnAnyApplication(t *testing.T) {
 	// A new draft answers its own kind's due item, if its kind falls due.
 	dues := map[followups.Kind]followups.DueRef{
 		followups.KindAppliedNudge: nudgeDue,
-		followups.KindThankYou:     noDue, // no round, so no thank-you falls due
-		followups.KindCheckIn:      noDue,
+		followups.KindThankYou:     noDue,      // no round, so no thank-you falls due
+		followups.KindCheckIn:      checkInDue, // the application's, with or without a round (R86)
 		followups.KindCustom:       noDue,
 	}
 	for _, k := range allKinds {
@@ -385,8 +386,9 @@ func TestR84_SwitchedDraftClearsItsDueItem(t *testing.T) {
 	if d := f.draft(t, followups.KindThankYou, app, r1); d.Body != one.Body {
 		t.Fatalf("round 1's thank-you opens %q, want its own draft", d.Body)
 	}
-	// A check-in about round 2 with no due item is another draft.
-	if d := f.draft(t, followups.KindCheckIn, app, r2); d.Body == edited.Body || d.Due != noDue {
+	// A check-in about round 2 answers the application's check-in (R86):
+	// another draft.
+	if d := f.draft(t, followups.KindCheckIn, app, r2); d.Body == edited.Body || d.Due != checkInDue {
 		t.Fatalf("a new check-in about round 2 = %+v", d)
 	}
 
@@ -462,26 +464,28 @@ func TestR84_SwitchOntoAnotherDraftIsRefused(t *testing.T) {
 		}
 		return in
 	}
+	// Only drafts that answer no due item can meet: custom, and a thank-you
+	// with no round (a check-in answers the application's check-in, R86).
 	custom := save(followups.KindCustom, 0, "My custom words.")
-	checkIn := save(followups.KindCheckIn, 0, "My check-in words.")
-	aboutRound := save(followups.KindCheckIn, round, "My check-in about the round.")
+	aboutRound := save(followups.KindCustom, round, "My custom words about the round.")
+	// A draft not saved yet can't land on a stored one.
+	if _, err := f.svc.Switch(ctx, input(f.draft(t, followups.KindThankYou, app, 0)), followups.KindCustom); apperr.CodeOf(err) != apperr.CodeConflict {
+		t.Fatalf("an unsaved draft onto a saved one: err = %v, want a conflict", err)
+	}
+	thanks := save(followups.KindThankYou, 0, "My thanks with no round.")
 
-	_, err := f.svc.Switch(ctx, custom, followups.KindCheckIn)
+	_, err := f.svc.Switch(ctx, custom, followups.KindThankYou)
 	if apperr.CodeOf(err) != apperr.CodeConflict || !strings.Contains(apperr.UserMessage(err), "already has a draft of that kind") {
 		t.Fatalf("a switch onto another draft: err = %v, want a conflict", err)
 	}
 	// Nothing lost: every draft is as it was, each under its own key.
-	for _, want := range []followups.DraftInput{custom, checkIn, aboutRound} {
+	for _, want := range []followups.DraftInput{custom, thanks, aboutRound} {
 		if d := f.draft(t, want.Kind, app, want.RoundID); d.Body != want.Body || d.Kind != want.Kind {
 			t.Errorf("%s (round %d) = %q, want %q", want.Kind, want.RoundID, d.Body, want.Body)
 		}
 	}
 	if n := f.count(t, `SELECT count(*) FROM followups WHERE application_id = ? AND status = 'draft'`, app); n != 3 {
 		t.Fatalf("%d drafts, want 3", n)
-	}
-	// A draft not saved yet can't land on a stored one either.
-	if _, err := f.svc.Switch(ctx, input(f.draft(t, followups.KindThankYou, app, 0)), followups.KindCustom); apperr.CodeOf(err) != apperr.CodeConflict {
-		t.Fatalf("an unsaved draft onto a saved one: err = %v, want a conflict", err)
 	}
 	// Switching to the same kind starts over from the template.
 	again, err := f.svc.Switch(ctx, custom, followups.KindCustom)
@@ -504,7 +508,7 @@ func TestR84_DueOfAnotherApplicationRefused(t *testing.T) {
 		thanksDue(ra), // another application's round
 		thanksDue(0),  // a thank-you is a round's
 		{Kind: followups.KindAppliedNudge, RoundID: rb},
-		{Kind: followups.KindCheckIn},
+		{Kind: followups.KindCheckIn, RoundID: rb}, // an application's check-in has no round (R86)
 		{Kind: followups.KindCustom},
 		{Kind: "postcard"},
 		{Kind: followups.DueNone, RoundID: rb},

@@ -25,9 +25,9 @@ const (
 )
 
 // DueRef names the due item a draft answers (R84): an application's
-// applied nudge (RoundID 0) or a round's thank-you. Kind DueNone: it
-// answers none. In a DraftInput an empty Kind means "the one its own kind
-// and round answer" (dueFor), which is how a draft starts.
+// applied nudge or check-in (RoundID 0), or a round's thank-you. Kind
+// DueNone: it answers none. In a DraftInput an empty Kind means "the one
+// its own kind and round answer" (dueFor), which is how a draft starts.
 type DueRef struct {
 	Kind    Kind  `json:"kind"`
 	RoundID int64 `json:"roundId"`
@@ -139,16 +139,18 @@ func (s *Service) target(ctx context.Context, k Kind, appID, roundID int64) (sub
 }
 
 // dueFor is the due item a new draft of kind k answers (R84, D29): an
-// applied nudge answers its application's nudge and a thank-you its
-// round's, so one written by hand still stops that item falling due. A
-// thank-you with no round, a check-in and a custom answer none. Item 53's
-// check-in rule (R86) may give check-ins theirs here.
+// applied nudge answers its application's nudge, a thank-you its round's,
+// and a check-in, about a round or not, its application's check-in (R86),
+// so one written by hand still stops that item falling due. A thank-you
+// with no round and a custom answer none.
 func dueFor(k Kind, roundID int64) DueRef {
 	switch {
 	case k == KindAppliedNudge:
 		return DueRef{Kind: KindAppliedNudge}
 	case k == KindThankYou && roundID != 0:
 		return DueRef{Kind: KindThankYou, RoundID: roundID}
+	case k == KindCheckIn:
+		return DueRef{Kind: KindCheckIn}
 	}
 	return DueRef{Kind: DueNone}
 }
@@ -160,7 +162,7 @@ func (s *Service) answers(ctx context.Context, in DraftInput) (DueRef, error) {
 	switch d.Kind {
 	case "":
 		return dueFor(in.Kind, in.RoundID), nil
-	case DueNone, KindAppliedNudge:
+	case DueNone, KindAppliedNudge, KindCheckIn:
 		if d.RoundID != 0 {
 			return DueRef{}, errBadDue
 		}

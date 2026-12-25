@@ -243,3 +243,16 @@ func TestR96_ReportShowsEachArmBesideTheBaseline(t *testing.T) {
 		}
 	}
 }
+
+// TestR83_FocusArmsKnown: run B's focus arms, R83's own live check ("1
+// role, emphasize current" and "2 roles, emphasize current"), are arms the
+// harness knows.
+func TestR83_FocusArmsKnown(t *testing.T) {
+	got, err := live.ParseArms("focus-1, FOCUS-2,baseline")
+	if err != nil || !reflect.DeepEqual(got, []string{"focus-1", "focus-2", "baseline"}) {
+		t.Fatalf("ParseArms = %q, %v", got, err)
+	}
+	if _, err := live.ParseArms("focus-3"); err == nil {
+		t.Fatal("focus-3 isn't an arm: R83 asks about 1 and 2 roles")
+	}
+}

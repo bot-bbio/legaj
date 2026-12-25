@@ -175,6 +175,35 @@ var evalArms = map[string]func(t *testing.T, e *evalEnv, provider ai.Provider) d
 	},
 	"built":        builtArm(false),
 	"no-mandate-4": builtArm(true),
+	"focus-1":      focusArm(1),
+	"focus-2":      focusArm(2),
+}
+
+// focusArm is the built arm with R83's answers saved in its own copy:
+// count roles, the current role (or else the most recent) emphasized,
+// and every job picked as Default, so the answers alone choose what the
+// letters feature (R83's live check, run B).
+func focusArm(count int) func(t *testing.T, e *evalEnv, provider ai.Provider) drafter {
+	return func(t *testing.T, e *evalEnv, provider ai.Provider) drafter {
+		ctx := context.Background()
+		p, err := e.profile.Get(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(p.Experiences) == 0 {
+			t.Fatal("R83's live check needs a profile with experiences")
+		}
+		current := p.Experiences[profile.NewestFirst(p.Experiences)[0]].ID
+		if _, err := e.letters.SavePrefs(ctx, letters.Prefs{Count: count, Emphasis: []string{current}}); err != nil {
+			t.Fatal(err)
+		}
+		for _, job := range e.jobs(t, os.Getenv("LEGAJ_EVAL_JOBS")) {
+			if _, err := e.letters.SetFocus(ctx, job.app.ID, letters.FocusPick{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return builtArm(false)(t, e, provider)
+	}
 }
 
 // TestLetterEval (R96) drafts letters from a copy of a real data folder in

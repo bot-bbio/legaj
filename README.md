@@ -60,7 +60,7 @@ Select several rows to move them to any stage, **Generate letters**, **Approve a
 ### Cover letters
 
 1. Choose each job's **materials**: a letter, form answers, or both.
-2. Click **Generate letter** on a row (or select several rows and use **Generate letters**). Letters are drafted in the background, two at a time, in your **letter style**.
+2. Click **Generate letter** on a row (or select several rows and use **Generate letters**). Letters are drafted in the background, two at a time, in your **letter style**. Each letter features the entries that fit its job: when the job's title and description name one of your **tags** (such as "Research"), the jobs, projects and research tagged with it, newest first; otherwise your current role.
 3. On the job page's **Letter**, edit any of the letter's four paragraphs or regenerate a single one, then **Approve letter**. Under the **Waiting for review** chip, **Approve & next** opens the next draft.
 4. Each approval saves a one-page PDF in your save folder's `Cover Letters`, named after the company and role. Once its chosen materials are approved, a Lead moves to Ready on its own.
 

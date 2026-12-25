@@ -9,8 +9,9 @@ import (
 
 // Tags name kinds of job ("Sales", "Research") on experiences, projects
 // and Research entries (R92, R93, D95). The resume reader proposes up to
-// two per job; projects and Research entries are tagged by hand only. A profile keeps a handful, so a letter's focus (R94)
-// picks among kinds the user recognises.
+// two per job; projects and Research entries are tagged by hand only. A
+// profile keeps a handful, so a letter's focus (R94) picks among kinds the
+// user recognises.
 const (
 	MaxTags      = 4  // distinct tags in one profile
 	MaxTagLength = 24 // characters in one tag
@@ -62,7 +63,7 @@ func taggedEntries(p *Profile) []tagged {
 	for i := range p.Research {
 		out = append(out, tagged{sectionName(SectionResearch), p.Research[i].Name, &p.Research[i].Tags})
 	}
-	for _, i := range newestFirst(p.Experiences) {
+	for _, i := range NewestFirst(p.Experiences) {
 		e := &p.Experiences[i]
 		out = append(out, tagged{sectionName(SectionExperience), entryName(e.Title, e.Company), &e.Tags})
 	}
@@ -80,11 +81,11 @@ func entryName(parts ...string) string {
 	return strings.Join(keep, ", ")
 }
 
-// newestFirst returns the indexes of exps, newest job first: current jobs,
+// NewestFirst returns the indexes of exps, newest job first: current jobs,
 // then by end date, or start date when there is none, latest first. A
 // year-only date sorts before the months of its year; a job without dates
 // sorts last. Ties keep the list order.
-func newestFirst(exps []Experience) []int {
+func NewestFirst(exps []Experience) []int {
 	recency := func(e Experience) [3]int {
 		d := e.End
 		if d.IsZero() {

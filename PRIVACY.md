@@ -29,7 +29,7 @@ When you parse a resume, generate a cover letter, regenerate a paragraph, draft 
 
 - the job description of **that one application** (never other applications);
 - your profile: name, headline, target role, summary, experience, education, projects, research, skills and extra sections. Your **email, phone number, location and links are left out**;
-- for a cover letter, the template of your letter style;
+- for a cover letter, the template of your letter style and the letter's focus: the roles, projects or research it features (title and employer, or name), how many roles to mention and your key skills. The tags that choose them stay on your computer;
 - for regenerating a paragraph, the template and the letter as it stands;
 - for resume parsing, the resume file you chose.
 

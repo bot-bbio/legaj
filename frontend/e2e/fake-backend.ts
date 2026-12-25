@@ -103,6 +103,18 @@ export async function installFakeBackend(page: Page, data: FakeData): Promise<vo
           source: 'builtin',
           text: 'Dear [Hiring Manager],\n\nI am applying for the [Target Role] role at [Target Company].',
         }),
+        LetterPrefs: () => ({ count: 2, emphasis: [], keySkills: [], emphasisGone: false }),
+        LetterFocus: () => ({
+          kind: '',
+          matched: [],
+          picked: false,
+          pickGone: false,
+          emphasisGone: false,
+          featured: [],
+          count: 2,
+          keySkills: [],
+          tags: [],
+        }),
         LetterFile: (appId) => {
           const f = d.files.files.find((x) => x.appId === appId && x.kind === 'letter');
           return { documentId: Number(appId), path: f ? f.path : '', missing: !f };

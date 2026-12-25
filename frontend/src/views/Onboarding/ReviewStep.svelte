@@ -4,9 +4,9 @@
    * job you want (R65). A resume read was already checked and saved on the
    * Resume step (R64), so this step starts from what's saved. The target
    * role is saved exactly as typed (R7, U1). Each job's tags (R92) show as
-   * chips to keep, remove or add; projects are never tagged by the reader,
-   * so when there are some the step asks whether to tag them, with the
-   * profile's tags as quick picks.
+   * chips to keep, remove or add; projects and Research entries (R93) are
+   * never tagged by the reader, so when there are some the step asks
+   * whether to tag them, with the profile's tags as quick picks.
    */
   import { onMount } from 'svelte';
 
@@ -102,6 +102,21 @@
           <li>
             <b>{pr.name}</b>
             <TagChips tags={pr.tags} all={tags} name={pr.name || `Project ${i + 1}`} onchange={(next) => (pr.tags = next)} />
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if base.research.length > 0}
+      <h3>Research</h3>
+      <p>
+        Tag your research? A tag says what kind of job an entry fits, so letters for that kind of job can feature it. Pick one
+        of your tags or type a new one, or leave them untagged.
+      </p>
+      <ul>
+        {#each base.research as r, i (r)}
+          <li>
+            <b>{r.name}</b>
+            <TagChips tags={r.tags} all={tags} name={r.name || `Research ${i + 1}`} onchange={(next) => (r.tags = next)} />
           </li>
         {/each}
       </ul>

@@ -20,6 +20,7 @@ func TestR60_ProfileLimitsMatchTheUI(t *testing.T) {
 		"bullet":      MaxBullet,
 		"links":       MaxLinks,
 		"projects":    MaxProjects,
+		"research":    MaxResearch,
 		"techs":       MaxTechs,
 		"details":     MaxBullets,
 		"gpa":         MaxGPA,

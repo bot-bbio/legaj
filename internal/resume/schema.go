@@ -85,6 +85,22 @@ const readSchema = `{
         "additionalProperties": false
       }
     },
+    "research": {
+      "type": "array",
+      "description": "research work: a thesis, a study, lab or field work",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name":         {"type": "string"},
+          "description":  {"type": "string"},
+          "technologies": {"type": "array", "items": {"type": "string"}},
+          "link":         {"type": "string"},
+          "details":      {"type": "array", "items": {"type": "string"}}
+        },
+        "required": ["name", "description", "technologies", "link", "details"],
+        "additionalProperties": false
+      }
+    },
     "skills": {
       "type": "array",
       "items": {
@@ -111,7 +127,7 @@ const readSchema = `{
       }
     }
   },
-  "required": ["fullName", "email", "phone", "location", "headline", "summary", "links", "experiences", "education", "projects", "skills", "sections"],
+  "required": ["fullName", "email", "phone", "location", "headline", "summary", "links", "experiences", "education", "projects", "research", "skills", "sections"],
   "additionalProperties": false
 }`
 
@@ -182,6 +198,7 @@ type (
 		Experiences []modelExperience `json:"experiences"`
 		Education   []modelEducation  `json:"education"`
 		Projects    []modelProject    `json:"projects"`
+		Research    []modelProject    `json:"research"` // a project's shape (R93)
 		Skills      []modelSkillGroup `json:"skills"`
 		Sections    []modelSection    `json:"sections"`
 	}

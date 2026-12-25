@@ -5,6 +5,8 @@
    * the text stays as typed, so a comma or a new line is never undone by
    * re-rendering. The resume reader fills them, but never their tags (R92):
    * a project is tagged by hand, from the profile's tags (tags) or a new one.
+   * Research entries (R93) have the same fields and limits, so kind
+   * 'research' lists them with this component, named as research.
    */
   import type { Project } from '../lib/api';
   import { PROFILE_LIMITS, linesOf } from '../lib/profileLimits';
@@ -15,9 +17,16 @@
     items = $bindable(),
     tags,
     onchange,
-  }: { items: Project[]; tags: string[]; onchange: () => void } = $props();
+    kind = 'projects',
+  }: { items: Project[]; tags: string[]; onchange: () => void; kind?: 'projects' | 'research' } = $props();
 
-  const full = $derived(items.length >= PROFILE_LIMITS.projects);
+  const names = {
+    projects: { entry: 'Project', add: 'Add project', count: 'projects' },
+    research: { entry: 'Research', add: 'Add research', count: 'research entries' },
+  } as const;
+  const label = $derived(names[kind]);
+  const limit = $derived(PROFILE_LIMITS[kind]);
+  const full = $derived(items.length >= limit);
   const typedTechs = new WeakMap<Project, string>();
 
   const blank = (): Project => ({ id: '', name: '', description: '', technologies: [], link: '', details: [], tags: [] });
@@ -48,7 +57,7 @@
 
 {#each items as project, i (project)}
   <fieldset class="item">
-    <legend>Project {i + 1}</legend>
+    <legend>{label.entry} {i + 1}</legend>
     <div class="cols">
       <label class="field">
         <span>Name</span>
@@ -82,7 +91,7 @@
     <TagChips
       tags={project.tags}
       all={tags}
-      name={project.name.trim() || `Project ${i + 1}`}
+      name={project.name.trim() || `${label.entry} ${i + 1}`}
       onchange={(next) => {
         project.tags = next;
         onchange();
@@ -92,8 +101,8 @@
   </fieldset>
 {/each}
 <p class="add">
-  <button type="button" class="secondary" disabled={full} onclick={add}>Add project</button>
-  <span class="muted">{items.length} of {PROFILE_LIMITS.projects} projects</span>
+  <button type="button" class="secondary" disabled={full} onclick={add}>{label.add}</button>
+  <span class="muted">{items.length} of {limit} {label.count}</span>
 </p>
 
 <style>

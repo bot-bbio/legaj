@@ -31,6 +31,7 @@ const saved = (): Profile => ({
   ],
   education: [],
   projects: [],
+  research: [],
   skills: [],
   sections: [],
 });
@@ -71,6 +72,21 @@ describe('R92 tags in the wizard’s review', () => {
     const sent = api.saveProfile.mock.calls[0]?.[0];
     expect(sent?.projects[0]?.tags).toEqual(['Research']);
     expect(sent?.experiences[0]?.tags).toEqual(['Research']);
+  });
+
+  it('R93: the review asks about Research entries as it does projects', async () => {
+    const user = userEvent.setup();
+    api.getProfile.mockResolvedValue({
+      ...saved(),
+      research: [{ id: 'r1', name: 'Ridership study', description: '', technologies: [], link: '', details: [], tags: [] }],
+    });
+    render(ReviewStep, { props: { onnext: () => {} } });
+    expect(await screen.findByRole('heading', { level: 3, name: 'Research' })).toBeInTheDocument();
+    expect(screen.getByText(/tag your research\?/i)).toBeInTheDocument();
+    expect(screen.queryByText(/tag your projects/i)).not.toBeInTheDocument();
+    await user.click(within(screen.getByRole('group', { name: 'Tags: Ridership study' })).getByRole('button', { name: 'Add tag Research' }));
+    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+    expect(api.saveProfile.mock.calls[0]?.[0].research[0]?.tags).toEqual(['Research']);
   });
 
   it('R92: a job’s tag is removed with a click and saved without it', async () => {

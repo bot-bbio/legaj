@@ -114,6 +114,11 @@
     </section>
 
     <section class="card">
+      <h2>Research</h2>
+      <ProjectList kind="research" bind:items={draft.research} tags={profileTags(draft)} onchange={markDirty} />
+    </section>
+
+    <section class="card">
       <h2>Skills</h2>
       <SkillsEditor bind:groups={draft.skills} onchange={markDirty} />
     </section>

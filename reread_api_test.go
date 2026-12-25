@@ -28,7 +28,7 @@ func rereadReply(ai.Request) (string, error) {
 		"links": []any{map[string]any{"label": "Code", "url": "https://github.com/ada"}},
 		"experiences": []any{map[string]any{"company": "Royal Society", "title": "Guest", "location": "",
 			"start": "1843", "end": "", "current": false, "bullets": []any{}, "tags": []any{}}},
-		"education": []any{}, "projects": []any{}, "skills": []any{}, "sections": []any{},
+		"education": []any{}, "projects": []any{}, "research": []any{}, "skills": []any{}, "sections": []any{},
 	})
 	return string(b), err
 }
@@ -158,7 +158,7 @@ func TestR92_ApplyReReadListsDroppedTags(t *testing.T) {
 			"links": []any{},
 			"experiences": []any{map[string]any{"company": "Royal Society", "title": "Guest", "location": "",
 				"start": "1843", "end": "", "current": true, "bullets": []any{}, "tags": []any{"Research", "Teaching"}}},
-			"education": []any{}, "projects": []any{}, "skills": []any{}, "sections": []any{},
+			"education": []any{}, "projects": []any{}, "research": []any{}, "skills": []any{}, "sections": []any{},
 		})
 		return string(b), err
 	})
@@ -202,7 +202,7 @@ func TestR62_AReReadListsWhatWasLeftOut(t *testing.T) {
 			"fullName": "Ada King", "email": "ada at king dot example", "phone": "", "location": "Ockham",
 			"headline": "Countess", "summary": "First programmer.",
 			"links":       []any{map[string]any{"label": "Code", "url": "javascript:alert(1)"}},
-			"experiences": []any{}, "education": []any{}, "projects": []any{}, "skills": []any{}, "sections": []any{},
+			"experiences": []any{}, "education": []any{}, "projects": []any{}, "research": []any{}, "skills": []any{}, "sections": []any{},
 		})
 		return string(b), err
 	})

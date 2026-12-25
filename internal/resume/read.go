@@ -157,6 +157,7 @@ const (
 	sectionExperience = "Experience"
 	sectionEducation  = "Education"
 	sectionProjects   = "Projects"
+	sectionResearch   = "Research"
 	sectionSkills     = "Skills"
 	sectionExtra      = "Extra sections"
 )
@@ -202,12 +203,13 @@ func read(text string) (Draft, error) {
 	r.links(&p, m.Links)
 	r.experiences(&p, m.Experiences)
 	r.education(&p, m.Education)
-	r.projects(&p, m.Projects)
+	p.Projects = r.projects(sectionProjects, "project", "projects", m.Projects, profile.MaxProjects)
+	p.Research = r.projects(sectionResearch, "research entry", "research entries", m.Research, profile.MaxResearch)
 	r.skills(&p, m.Skills)
 	r.sections(&p, m.Sections)
 	// The read's tags across jobs: one spelling each, at most four, the
-	// newest jobs' first (R92). Projects come untagged: only the user tags
-	// them.
+	// newest jobs' first (R92). Projects and Research entries come
+	// untagged: only the user tags them.
 	r.issues = append(r.issues, profile.CapTags(&p, nil)...)
 
 	clean, err := profile.Clean(p)
@@ -293,10 +295,13 @@ func (r *reader) education(p *profile.Profile, in []modelEducation) {
 	p.Education = cut(r, section, "entries", p.Education, profile.MaxEducation, func(x profile.Education) string { return entry("", x.Degree, x.School) })
 }
 
-func (r *reader) projects(p *profile.Profile, in []modelProject) {
-	const section = sectionProjects
+// projects reads a list of projects, or of Research entries (R93), which
+// have the same fields and limits; noun and nouns name an entry and the
+// list in issues.
+func (r *reader) projects(section, noun, nouns string, in []modelProject, max int) []profile.Project {
+	out := []profile.Project{}
 	for i, pr := range in {
-		item := entry(fmt.Sprintf("Project %d", i+1), pr.Name)
+		item := entry(fmt.Sprintf("%s %d", capitalized(noun), i+1), pr.Name)
 		x := profile.Project{
 			Name:         r.text(section, item, "The name", pr.Name, profile.MaxShort),
 			Description:  r.text(section, item, "The description", pr.Description, profile.MaxBullet),
@@ -306,13 +311,21 @@ func (r *reader) projects(p *profile.Profile, in []modelProject) {
 		}
 		if x.Name == "" {
 			if x.Description != "" || len(x.Technologies) > 0 || len(x.Details) > 0 {
-				r.note(section, "", "A project with no name (%s) was left out.", quote(entry("", x.Description, strings.Join(x.Technologies, ", "))))
+				r.note(section, "", "A %s with no name (%s) was left out.", noun, quote(entry("", x.Description, strings.Join(x.Technologies, ", "))))
 			}
 			continue
 		}
-		p.Projects = append(p.Projects, x)
+		out = append(out, x)
 	}
-	p.Projects = cut(r, section, "projects", p.Projects, profile.MaxProjects, func(x profile.Project) string { return x.Name })
+	return cut(r, section, nouns, out, max, func(x profile.Project) string { return x.Name })
+}
+
+// capitalized returns s with its first letter in upper case.
+func capitalized(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
 }
 
 func (r *reader) skills(p *profile.Profile, in []modelSkillGroup) {

@@ -162,6 +162,7 @@ export function baseData(rows = 60): FakeData {
       experiences: [],
       education: [],
       projects: [],
+      research: [],
       skills: [],
       sections: [],
     },

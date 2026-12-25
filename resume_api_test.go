@@ -26,7 +26,7 @@ func resumeReply(ai.Request) (string, error) {
 			map[string]any{"label": "Mail", "url": "mailto:ada@example.com"},
 			map[string]any{"label": "Code", "url": "github.com/ada"},
 		},
-		"experiences": []any{}, "education": []any{}, "projects": []any{}, "skills": []any{}, "sections": []any{},
+		"experiences": []any{}, "education": []any{}, "projects": []any{}, "research": []any{}, "skills": []any{}, "sections": []any{},
 	})
 	return string(b), err
 }

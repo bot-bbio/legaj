@@ -109,6 +109,7 @@ func goodModelJSON() map[string]any {
 			"start": "2021", "end": "2025", "gpa": "", "details": "Thesis on compilers.",
 		}},
 		"projects": []any{},
+		"research": []any{},
 		"skills":   []any{map[string]any{"category": "Languages", "items": []any{"Go", "SQL"}}},
 		"sections": []any{},
 	}

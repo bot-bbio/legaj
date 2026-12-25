@@ -207,6 +207,14 @@ func TestR62_EveryListHasALimit(t *testing.T) {
 		"project details": {func(m map[string]any) {
 			m["projects"] = []any{map[string]any{"name": "P", "description": "", "technologies": []any{}, "link": "", "details": words(31)}}
 		}, func(p profile.Profile) int { return len(p.Projects[0].Details) }, 30},
+		"research": {func(m map[string]any) {
+			m["research"] = many(21, func(i int) any {
+				return map[string]any{"name": fmt.Sprintf("R%d", i), "description": "", "technologies": []any{}, "link": "", "details": []any{}}
+			})
+		}, func(p profile.Profile) int { return len(p.Research) }, 20},
+		"research details": {func(m map[string]any) {
+			m["research"] = []any{map[string]any{"name": "R", "description": "", "technologies": []any{}, "link": "", "details": words(31)}}
+		}, func(p profile.Profile) int { return len(p.Research[0].Details) }, 30},
 		"tags": {func(m map[string]any) {
 			firstExperience(m)["tags"] = words(3)
 		}, func(p profile.Profile) int { return len(p.Experiences[0].Tags) }, 2},

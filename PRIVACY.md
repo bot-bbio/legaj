@@ -28,7 +28,7 @@ The app's window is drawn by Microsoft Edge WebView2, which keeps its own small 
 When you parse a resume, generate a cover letter, regenerate a paragraph, draft form answers or ask for interview questions, LeGaJ sends a request straight from your computer to Google's Gemini API with your own key. A request contains:
 
 - the job description of **that one application** (never other applications);
-- your profile: name, headline, target role, summary, experience, education, projects, skills and extra sections. Your **email, phone number, location and links are left out**;
+- your profile: name, headline, target role, summary, experience, education, projects, research, skills and extra sections. Your **email, phone number, location and links are left out**;
 - for a cover letter, the template of your letter style;
 - for regenerating a paragraph, the template and the letter as it stands;
 - for resume parsing, the resume file you chose.

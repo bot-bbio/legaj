@@ -70,6 +70,8 @@ describe('R92 tag chips', () => {
     expect(
       profileTags({
         projects: [{ id: '', name: 'P', description: '', technologies: [], link: '', details: [], tags: [' Design '] }],
+        // Research's tags come after the projects' and before the jobs' (R93).
+        research: [{ id: '', name: 'R', description: '', technologies: [], link: '', details: [], tags: ['Field  work', 'DESIGN'] }],
         experiences: [
           {
             id: '',
@@ -84,6 +86,6 @@ describe('R92 tag chips', () => {
           },
         ],
       }),
-    ).toEqual(['Design', 'Sales']);
+    ).toEqual(['Design', 'Field work', 'Sales']);
   });
 });

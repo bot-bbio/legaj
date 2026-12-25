@@ -24,7 +24,8 @@ const (
 	MaxSkillItems  = 100 // per group
 	MaxLinks       = 10  // other links, besides the three named ones
 	MaxProjects    = 20
-	MaxTechs       = 30 // per project
+	MaxResearch    = MaxProjects // research entries have a project's limits (R93)
+	MaxTechs       = 30          // per project
 	MaxGPA         = 20
 	MaxSections    = 10
 	MaxSectionRows = 30   // items per section
@@ -67,13 +68,7 @@ func normalize(p Profile) Profile {
 	}
 	p.Education = edu
 
-	projects := make([]Project, 0, len(p.Projects))
-	for _, pr := range p.Projects {
-		pr.ID, pr.Name, pr.Description, pr.Link = t(pr.ID), t(pr.Name), t(pr.Description), t(pr.Link)
-		pr.Technologies, pr.Details = nonEmpty(pr.Technologies), nonEmpty(pr.Details)
-		projects = append(projects, pr)
-	}
-	p.Projects = projects
+	p.Projects, p.Research = normalizeProjects(p.Projects), normalizeProjects(p.Research)
 	unifyTags(&p, nil) // cleans every entry's tags, nil lists included
 
 	skills := []SkillGroup{}
@@ -96,6 +91,19 @@ func normalize(p Profile) Profile {
 	}
 	p.Sections = sections
 	return p
+}
+
+// normalizeProjects trims a project list's text and drops its empty
+// technologies and details; Research entries are cleaned the same way.
+func normalizeProjects(in []Project) []Project {
+	t := strings.TrimSpace
+	out := make([]Project, 0, len(in))
+	for _, pr := range in {
+		pr.ID, pr.Name, pr.Description, pr.Link = t(pr.ID), t(pr.Name), t(pr.Description), t(pr.Link)
+		pr.Technologies, pr.Details = nonEmpty(pr.Technologies), nonEmpty(pr.Details)
+		out = append(out, pr)
+	}
+	return out
 }
 
 func nonEmpty(in []string) []string {
@@ -209,7 +217,10 @@ func validateFields(p Profile) error {
 			return invalid("Education %d: %s", n, err.Error())
 		}
 	}
-	if err := validateProjects(p.Projects); err != nil {
+	if err := validateProjects(p.Projects, MaxProjects, "Project", "projects"); err != nil {
+		return err
+	}
+	if err := validateProjects(p.Research, MaxResearch, "Research entry", "research entries"); err != nil {
 		return err
 	}
 	if len(p.Skills) > MaxSkillGroups {
@@ -228,35 +239,38 @@ func validateFields(p Profile) error {
 	return validateSections(p.Sections)
 }
 
-func validateProjects(projects []Project) error {
-	if len(projects) > MaxProjects {
-		return invalid("Keep it to %d projects.", MaxProjects)
+// validateProjects checks a list of projects, or of Research entries
+// (R93), which have the same fields and limits. Messages name an entry as
+// noun and the list as nouns ("Research entry 2", "research entries").
+func validateProjects(projects []Project, max int, noun, nouns string) error {
+	if len(projects) > max {
+		return invalid("Keep it to %d %s.", max, nouns)
 	}
 	for i, pr := range projects {
 		n := i + 1
 		if pr.Name == "" {
-			return invalid("Project %d needs a name.", n)
+			return invalid("%s %d needs a name.", noun, n)
 		}
 		if TooLong(pr.Name, MaxShort) || TooLong(pr.Description, MaxBullet) || TooLong(pr.ID, maxIDLen) {
-			return invalid("Project %d has a field that's too long.", n)
+			return invalid("%s %d has a field that's too long.", noun, n)
 		}
 		if pr.Link != "" && !IsWebURL(pr.Link) {
-			return invalid("Project %d: the link must be a web address starting with https://.", n)
+			return invalid("%s %d: the link must be a web address starting with https://.", noun, n)
 		}
 		if len(pr.Technologies) > MaxTechs {
-			return invalid("Project %d lists more than %d technologies.", n, MaxTechs)
+			return invalid("%s %d lists more than %d technologies.", noun, n, MaxTechs)
 		}
 		for _, tech := range pr.Technologies {
 			if TooLong(tech, MaxShort) {
-				return invalid("Project %d has a technology over %d characters.", n, MaxShort)
+				return invalid("%s %d has a technology over %d characters.", noun, n, MaxShort)
 			}
 		}
 		if len(pr.Details) > MaxBullets {
-			return invalid("Project %d has more than %d details.", n, MaxBullets)
+			return invalid("%s %d has more than %d details.", noun, n, MaxBullets)
 		}
 		for _, d := range pr.Details {
 			if TooLong(d, MaxBullet) {
-				return invalid("Project %d has a detail over %d characters.", n, MaxBullet)
+				return invalid("%s %d has a detail over %d characters.", noun, n, MaxBullet)
 			}
 		}
 	}

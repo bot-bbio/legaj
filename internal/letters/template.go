@@ -269,8 +269,8 @@ const (
 
 // CheckTemplate lists the lines that break the letter rules (R72): one
 // naming where the listing was found, and anything below the name after
-// the sign-off. A site p names as an employer, school or project may be
-// named, as in a letter.
+// the sign-off. A site p names as an employer, school, project or
+// Research entry may be named, as in a letter.
 func CheckTemplate(text string, p profile.Profile) []TemplateFlag {
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	flags := []TemplateFlag{}

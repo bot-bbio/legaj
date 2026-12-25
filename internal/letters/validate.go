@@ -200,8 +200,8 @@ func checkRules(s string, app store.Application, p profile.Profile) string {
 
 // listedAt returns the first mention in s of a site where jobs are
 // listed, or "". A letter to LinkedIn or Indeed may name it anywhere. A
-// mention inside one of own, an employer, school or project the profile
-// names written out, is the user's history, not where the job was listed
+// mention inside one of own, an employer, school, project or Research
+// entry the profile names written out, is the user's history, not where the job was listed
 // ("At LinkedIn, I led search", G3-CR1); the project "Campus Job Board"
 // doesn't excuse a bare "job board" elsewhere (G3R2-C2). A profile link
 // exempts nothing: nearly everyone links to LinkedIn.
@@ -230,8 +230,8 @@ func listedAt(s, company string, own []*regexp.Regexp) string {
 	return ""
 }
 
-// ownNames matches each employer, school and project the profile names,
-// in any case and spacing. listedAt checks that a match is whole words.
+// ownNames matches each employer, school, project and Research entry
+// (R93) the profile names, in any case and spacing. listedAt checks that a match is whole words.
 func ownNames(p profile.Profile) []*regexp.Regexp {
 	var names []string
 	for _, e := range p.Experiences {
@@ -242,6 +242,9 @@ func ownNames(p profile.Profile) []*regexp.Regexp {
 	}
 	for _, pr := range p.Projects {
 		names = append(names, pr.Name)
+	}
+	for _, r := range p.Research {
+		names = append(names, r.Name)
 	}
 	var out []*regexp.Regexp
 	for _, n := range names {

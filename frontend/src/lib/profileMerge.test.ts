@@ -6,7 +6,7 @@ import { mergeDraft, replacesHistory } from './profileMerge';
 const empty = (): Profile => ({
   fullName: '', email: '', phone: '', location: '', headline: '', targetRole: '', summary: '',
   linkedIn: '', gitHub: '', website: '',
-  links: [], experiences: [], education: [], projects: [], skills: [], sections: [],
+  links: [], experiences: [], education: [], projects: [], research: [], skills: [], sections: [],
 });
 
 const saved = (): Profile => ({
@@ -78,6 +78,12 @@ describe('R59/R60 the new profile fields survive a merge', () => {
     const extra = { ...section, id: '', title: 'Languages' };
     const fromProjects = { ...empty(), projects: [other] };
     const fromSections = { ...empty(), sections: [extra] };
+    // Research (R93) is a list of projects' shape and merges as they do.
+    const fromResearch = { ...empty(), research: [{ ...other, name: 'Ridership study' }] };
+    expect(mergeDraft({ ...withNew(), research: [project] }, empty()).research).toEqual([project]);
+    expect(mergeDraft({ ...withNew(), research: [project] }, fromResearch).research).toEqual(fromResearch.research);
+    expect(replacesHistory({ ...withNew(), research: [project] }, fromResearch)).toBe(true);
+    expect(replacesHistory(empty(), fromResearch)).toBe(false);
     expect(mergeDraft(withNew(), fromProjects).projects).toEqual([other]);
     expect(mergeDraft(withNew(), fromSections).sections).toEqual([extra]);
     expect(replacesHistory(withNew(), fromProjects)).toBe(true);

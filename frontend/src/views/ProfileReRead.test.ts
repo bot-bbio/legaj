@@ -31,6 +31,7 @@ const blank = (): Profile => ({
   experiences: [],
   education: [],
   projects: [],
+  research: [],
   skills: [],
   sections: [],
 });
@@ -77,6 +78,7 @@ const comparison = (): ReRead => ({
     section('experience', 'new'),
     section('education', 'now', { same: true }),
     section('projects', 'now', { same: true }),
+    section('research', 'now', { same: true }),
     section('skills', 'new'),
     section('sections', 'now', { same: true }),
   ],
@@ -152,6 +154,21 @@ describe('R64 Re-read my resume', () => {
     expect(experience).toHaveTextContent('Correspondent, Royal Society, 1844 to now');
   });
 
+  it('R93: Research is compared as a section of its own, with its tags', async () => {
+    const user = userEvent.setup();
+    const study = { id: '', name: 'Ridership study', description: '', technologies: [], link: '', details: [], tags: ['Analytics'] };
+    api.reReadResume.mockResolvedValue({
+      ...comparison(),
+      draft: { ...read(), research: [study] },
+      sections: comparison().sections.map((s) => (s.id === 'research' ? section('research', 'new') : s)),
+    });
+    const panel = await startReRead(user);
+    const research = (await within(panel).findByRole('radiogroup', { name: 'Research: keep' })).closest('fieldset');
+    if (!research) throw new Error('Research has no fieldset');
+    expect(checkedIn(group(panel, 'Research'))).toBe('new');
+    expect(research).toHaveTextContent('Ridership study [Analytics]');
+  });
+
   it('“Both” is offered for lists only', async () => {
     const user = userEvent.setup();
     const panel = await startReRead(user);
@@ -177,6 +194,7 @@ describe('R64 Re-read my resume', () => {
       experience: 'both',
       education: 'now',
       projects: 'now',
+      research: 'now',
       skills: 'new',
       sections: 'now',
     });

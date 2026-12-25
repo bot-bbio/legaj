@@ -9,9 +9,9 @@ const pick = (draft: string, saved: string): string => (draft.trim() !== '' ? dr
  * - the target role is the user's own words and is kept (U1);
  * - LinkedIn, GitHub and Website come from the draft where it has them;
  *   other links are merged by URL, leaving out any now in a named field;
- * - experience, education, projects, skills and extra sections come from
- *   the draft when it has any (the resume is their source), otherwise the
- *   saved ones stay.
+ * - experience, education, projects, research, skills and extra sections
+ *   come from the draft when it has any (the resume is their source),
+ *   otherwise the saved ones stay.
  */
 export function mergeDraft(saved: Profile, draft: Profile): Profile {
   const linkedIn = pick(draft.linkedIn, saved.linkedIn);
@@ -35,6 +35,7 @@ export function mergeDraft(saved: Profile, draft: Profile): Profile {
     experiences: draft.experiences.length > 0 ? draft.experiences : saved.experiences,
     education: draft.education.length > 0 ? draft.education : saved.education,
     projects: draft.projects.length > 0 ? draft.projects : saved.projects,
+    research: draft.research.length > 0 ? draft.research : saved.research,
     skills: draft.skills.length > 0 ? draft.skills : saved.skills,
     sections: draft.sections.length > 0 ? draft.sections : saved.sections,
   };
@@ -42,13 +43,14 @@ export function mergeDraft(saved: Profile, draft: Profile): Profile {
 
 /**
  * True when saving the merge would replace experience, education,
- * projects, skills or extra sections already saved.
+ * projects, research, skills or extra sections already saved.
  */
 export function replacesHistory(saved: Profile, draft: Profile): boolean {
   return (
     (draft.experiences.length > 0 && saved.experiences.length > 0) ||
     (draft.education.length > 0 && saved.education.length > 0) ||
     (draft.projects.length > 0 && saved.projects.length > 0) ||
+    (draft.research.length > 0 && saved.research.length > 0) ||
     (draft.skills.length > 0 && saved.skills.length > 0) ||
     (draft.sections.length > 0 && saved.sections.length > 0)
   );

@@ -4,7 +4,7 @@ import { expectAllHandled, installFakeBackend } from './fake-backend';
 import { baseData } from './fixtures';
 import { SCHEMES, VIEWPORTS, horizontalOverflow, sideColumns, snapshot, unstyledFields } from './layout';
 
-/** Profile with every R59/R60 field filled, as the resume reader leaves it. */
+/** Profile with every R59/R60 field and a Research entry (R93) filled, as the resume reader leaves it. */
 async function openProfile(page: Page): Promise<void> {
   const data = baseData(5);
   await installFakeBackend(page, {
@@ -39,6 +39,17 @@ async function openProfile(page: Page): Promise<void> {
           tags: ['Analytics'],
         },
       ],
+      research: [
+        {
+          id: 'r1',
+          name: 'Undergraduate dissertation: forecasting retail demand from weather data',
+          description: 'Two years of store sales against daily weather, modelled store by store.',
+          technologies: ['R', 'Stata'],
+          link: '',
+          details: ['Rain cut footfall by 9 % on average.'],
+          tags: [],
+        },
+      ],
       sections: [
         { id: 's1', title: 'Certifications', items: ['Microsoft Certified: Power BI Data Analyst Associate', 'Tableau Desktop Specialist'] },
         { id: 's2', title: 'Languages', items: ['English (native)', 'Spanish (fluent)'] },
@@ -55,9 +66,13 @@ for (const viewport of VIEWPORTS) {
     test.describe(`Profile at ${viewport.width}×${viewport.height} ${scheme}`, () => {
       test.use({ viewport, colorScheme: scheme });
 
-      test('R59/R60: links, projects, GPA and extra sections fit, every field styled', async ({ page }) => {
+      test('R59/R60/R93: links, projects, research, GPA and extra sections fit, every field styled', async ({ page }) => {
         await openProfile(page);
         await expect(page.getByRole('textbox', { name: 'LinkedIn' })).toHaveValue('https://www.linkedin.com/in/alex-rivera-analyst');
+        await expect(page.getByRole('heading', { level: 2, name: 'Research' })).toBeVisible();
+        await expect(page.getByRole('group', { name: 'Research 1' }).getByRole('textbox', { name: 'Name' })).toHaveValue(
+          'Undergraduate dissertation: forecasting retail demand from weather data',
+        );
         await expect(page.getByRole('heading', { level: 2, name: 'Extra sections' })).toBeVisible();
         expect(await horizontalOverflow(page)).toEqual([]);
         expect(await sideColumns(page)).toEqual([]);

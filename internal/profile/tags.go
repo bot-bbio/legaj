@@ -7,9 +7,9 @@ import (
 	"strings"
 )
 
-// Tags name kinds of job ("Sales", "Research") on experiences and projects
-// (R92, D95). The resume reader proposes up to two per job; projects are
-// tagged by hand only. A profile keeps a handful, so a letter's focus (R94)
+// Tags name kinds of job ("Sales", "Research") on experiences, projects
+// and Research entries (R92, R93, D95). The resume reader proposes up to
+// two per job; projects and Research entries are tagged by hand only. A profile keeps a handful, so a letter's focus (R94)
 // picks among kinds the user recognises.
 const (
 	MaxTags      = 4  // distinct tags in one profile
@@ -52,11 +52,15 @@ type tagged struct {
 }
 
 // taggedEntries lists the entries of p in the order their tags count
-// (R92): projects, tagged by hand, first; then the jobs, newest first.
+// (R92): projects and then Research entries, tagged by hand, first; then
+// the jobs, newest first.
 func taggedEntries(p *Profile) []tagged {
-	out := make([]tagged, 0, len(p.Projects)+len(p.Experiences))
+	out := make([]tagged, 0, len(p.Projects)+len(p.Research)+len(p.Experiences))
 	for i := range p.Projects {
 		out = append(out, tagged{sectionName(SectionProjects), p.Projects[i].Name, &p.Projects[i].Tags})
+	}
+	for i := range p.Research {
+		out = append(out, tagged{sectionName(SectionResearch), p.Research[i].Name, &p.Research[i].Tags})
 	}
 	for _, i := range newestFirst(p.Experiences) {
 		e := &p.Experiences[i]

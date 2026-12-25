@@ -20,12 +20,13 @@ const (
 	SectionExperience SectionID = "experience"
 	SectionEducation  SectionID = "education"
 	SectionProjects   SectionID = "projects"
+	SectionResearch   SectionID = "research" // R93
 	SectionSkills     SectionID = "skills"
 	SectionExtra      SectionID = "sections" // the extra titled sections
 )
 
 // SectionIDs lists every section in display order.
-var SectionIDs = []SectionID{SectionAbout, SectionLinks, SectionExperience, SectionEducation, SectionProjects, SectionSkills, SectionExtra}
+var SectionIDs = []SectionID{SectionAbout, SectionLinks, SectionExperience, SectionEducation, SectionProjects, SectionResearch, SectionSkills, SectionExtra}
 
 // Choice is what a re-read does with one section.
 type Choice string
@@ -75,12 +76,9 @@ func sectionOf(p Profile, id SectionID) any {
 		}
 		return out
 	case SectionProjects:
-		out := make([]hashedProject, len(p.Projects))
-		for i, e := range p.Projects {
-			e.ID = ""
-			out[i] = hashedProject{e, e.Tags}
-		}
-		return out
+		return hashedProjects(p.Projects)
+	case SectionResearch:
+		return hashedProjects(p.Research)
 	case SectionSkills:
 		return p.Skills
 	default:
@@ -105,6 +103,17 @@ type hashedExperience struct {
 type hashedProject struct {
 	Project
 	Tags []string `json:"tags,omitempty"`
+}
+
+// hashedProjects is a project list as its section hashes it: no IDs, and
+// no empty tags. Research entries hash the same way (R93).
+func hashedProjects(in []Project) []hashedProject {
+	out := make([]hashedProject, len(in))
+	for i, e := range in {
+		e.ID = ""
+		out[i] = hashedProject{e, e.Tags}
+	}
+	return out
 }
 
 func hashOf(p Profile, id SectionID) string {
@@ -211,6 +220,8 @@ func sectionName(id SectionID) string {
 		return "Education"
 	case SectionProjects:
 		return "Projects"
+	case SectionResearch:
+		return "Research"
 	case SectionSkills:
 		return "Skills"
 	default:
@@ -231,6 +242,8 @@ func take(p *Profile, read Profile, id SectionID) {
 		p.Education = read.Education
 	case SectionProjects:
 		p.Projects = read.Projects
+	case SectionResearch:
+		p.Research = read.Research
 	case SectionSkills:
 		p.Skills = read.Skills
 	case SectionExtra:
@@ -294,6 +307,8 @@ func both(p *Profile, read Profile, id SectionID) {
 		p.Education = appendNew(p.Education, read.Education, func(e Education) string { return key(e.School, e.Degree) })
 	case SectionProjects:
 		p.Projects = appendNew(p.Projects, read.Projects, func(e Project) string { return key(e.Name) })
+	case SectionResearch:
+		p.Research = appendNew(p.Research, read.Research, func(e Project) string { return key(e.Name) })
 	case SectionSkills:
 		groups := append([]SkillGroup{}, p.Skills...)
 		for _, g := range read.Skills {

@@ -22,7 +22,8 @@ import (
 
 // The synthetic resume: a made-up person, example.com addresses and a 555
 // phone number, shaped like a real two-page-or-less resume (sections,
-// bullets, dates, links, a GPA, a project, a certification).
+// bullets, dates, links, a GPA, a project, a research thesis, a
+// certification).
 const (
 	resumeName    = "Alex Rivera"
 	resumeContact = "alex.rivera@example.com · (555) 010-0199 · Springfield, IL · linkedin.com/in/alex-rivera-example · github.com/alexrivera-example"
@@ -43,6 +44,8 @@ var resumeParagraphs = []string{
 	"B.S. Statistics, University of Illinois Springfield, 2016 to 2020, GPA 3.6",
 	"PROJECTS",
 	"Transit Delay Explorer: an open-source dashboard of city bus delays (Python, Streamlit).",
+	"RESEARCH",
+	"Undergraduate thesis: Weather and bus ridership in Springfield (R, 2020). Found that heavy rain cut ridership by 9%.",
 	"SKILLS",
 	"Languages: Python, SQL, R. Tools: Power BI, Tableau, Excel, Git.",
 	"CERTIFICATIONS: Google Data Analytics Certificate (2021).",
@@ -211,6 +214,28 @@ func liveResumeRead(t *testing.T, name string, data []byte) {
 	}
 	if len(draft.Projects) < 1 || !strings.Contains(draft.Projects[0].Name, "Transit Delay Explorer") {
 		t.Errorf("projects = %+v", draft.Projects)
+	}
+	// Research (R93): the thesis lands in Research, untagged, and not in
+	// the projects or the extra sections.
+	if len(draft.Research) < 1 || !strings.Contains(strings.ToLower(draft.Research[0].Name+" "+draft.Research[0].Description), "ridership") {
+		t.Errorf("research = %+v", draft.Research)
+	}
+	for _, r := range draft.Research {
+		if len(r.Tags) > 0 {
+			t.Errorf("the reader tagged the research entry %q: %q", r.Name, r.Tags)
+		}
+	}
+	for _, pr := range draft.Projects {
+		if strings.Contains(strings.ToLower(pr.Name+" "+pr.Description), "ridership") {
+			t.Errorf("the thesis landed in projects: %+v", pr)
+		}
+	}
+	for _, s := range draft.Sections {
+		for _, item := range s.Items {
+			if strings.Contains(strings.ToLower(item), "ridership") {
+				t.Errorf("the thesis landed in the extra section %q", s.Title)
+			}
+		}
 	}
 	// Tags (R92): the reader tags at least one job, never a project, and
 	// keeps to the profile's limit.

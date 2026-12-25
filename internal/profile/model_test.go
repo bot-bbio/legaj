@@ -52,6 +52,10 @@ func full() profile.Profile {
 		Technologies: []string{"Punched cards", "Mathematics"}, Link: "https://example.org/notes",
 		Details: []string{"Note G computes Bernoulli numbers", "Published in Taylor's Scientific Memoirs"},
 	}}
+	p.Research = []profile.Project{{
+		Name: "Bernoulli numbers study", Description: "How the engine could compute them.",
+		Technologies: []string{"Mathematics"}, Details: []string{"Became Note G"},
+	}}
 	p.Sections = []profile.Section{
 		{Title: "Awards", Items: []string{"Royal Society guest, 1843"}},
 		{Title: "Languages", Items: []string{"English", "French", "Italian"}},
@@ -63,7 +67,7 @@ func full() profile.Profile {
 // copies the lists first, so p itself keeps its IDs.
 func withoutIDs(p profile.Profile) profile.Profile {
 	p.Experiences, p.Education = slices.Clone(p.Experiences), slices.Clone(p.Education)
-	p.Projects, p.Sections = slices.Clone(p.Projects), slices.Clone(p.Sections)
+	p.Projects, p.Research, p.Sections = slices.Clone(p.Projects), slices.Clone(p.Research), slices.Clone(p.Sections)
 	for i := range p.Experiences {
 		p.Experiences[i].ID = ""
 	}
@@ -72,6 +76,9 @@ func withoutIDs(p profile.Profile) profile.Profile {
 	}
 	for i := range p.Projects {
 		p.Projects[i].ID = ""
+	}
+	for i := range p.Research {
+		p.Research[i].ID = ""
 	}
 	for i := range p.Sections {
 		p.Sections[i].ID = ""
@@ -88,6 +95,7 @@ func TestR60_NewFieldsRoundTrip(t *testing.T) {
 		"gitHub":     func(p *profile.Profile) { *p = profile.Profile{GitHub: p.GitHub} },
 		"website":    func(p *profile.Profile) { *p = profile.Profile{Website: p.Website} },
 		"projects":   func(p *profile.Profile) { *p = profile.Profile{Projects: p.Projects} },
+		"research":   func(p *profile.Profile) { *p = profile.Profile{Research: p.Research} },
 		"sections":   func(p *profile.Profile) { *p = profile.Profile{Sections: p.Sections} },
 		"gpa":        func(p *profile.Profile) { *p = profile.Profile{Education: p.Education} },
 		"none of it": func(p *profile.Profile) { *p = sample() },

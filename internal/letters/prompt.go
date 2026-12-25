@@ -52,20 +52,24 @@ const (
 // location and links stay out: the PDF header adds them, and the model
 // has no use for them (data minimization).
 type promptProfile struct {
-	Name        string               `json:"name"`
-	Headline    string               `json:"headline,omitempty"`
-	TargetRole  string               `json:"targetRole,omitempty"`
-	Summary     string               `json:"summary,omitempty"`
-	Experiences []promptExperience   `json:"experiences"`
-	Education   []profile.Education  `json:"education"`
-	Projects    []promptProject      `json:"projects"`
-	Skills      []profile.SkillGroup `json:"skills"`
-	Sections    []profile.Section    `json:"sections"`
+	Name        string              `json:"name"`
+	Headline    string              `json:"headline,omitempty"`
+	TargetRole  string              `json:"targetRole,omitempty"`
+	Summary     string              `json:"summary,omitempty"`
+	Experiences []promptExperience  `json:"experiences"`
+	Education   []profile.Education `json:"education"`
+	Projects    []promptProject     `json:"projects"`
+	// Research (R93) is left out when empty, so a profile without any
+	// sends the PROFILE block it sent before Research existed.
+	Research []promptProject      `json:"research,omitempty"`
+	Skills   []profile.SkillGroup `json:"skills"`
+	Sections []profile.Section    `json:"sections"`
 }
 
-// promptExperience and promptProject leave an entry's tags out of the
-// PROFILE block: tags choose what a letter features, in Go (R94), and are
-// never sent (R92). The outer field hides the embedded one and stays nil.
+// promptExperience and promptProject (projects and Research entries)
+// leave an entry's tags out of the PROFILE block: tags choose what a
+// letter features, in Go (R94), and are never sent (R92). The outer field
+// hides the embedded one and stays nil.
 type promptExperience struct {
 	profile.Experience
 	Tags []string `json:"tags,omitempty"`
@@ -121,6 +125,9 @@ func profileBlock(p profile.Profile) (string, error) {
 	}
 	for i, pr := range p.Projects {
 		pp.Projects[i] = promptProject{Project: pr}
+	}
+	for _, r := range p.Research {
+		pp.Research = append(pp.Research, promptProject{Project: r})
 	}
 	// No HTML escaping: "Babbage & Co" must reach the model as written, not
 	// as "Babbage \u0026 Co" (the A10 bug class).

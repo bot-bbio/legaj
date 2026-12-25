@@ -1,6 +1,6 @@
 // Package profile stores the user's profile (R9): contact details, named
-// links (R59), target role, experience, education, projects, skills and
-// extra sections (R60). Letters and answers are grounded in it (R21, R25).
+// links (R59), target role, experience, education, projects, research
+// (R93), skills and extra sections (R60). Letters and answers are grounded in it (R21, R25).
 //
 // The profile is one JSON document, saved whole. V1 rebuilt it field by
 // field and by list position, which crashed on a changed experience count
@@ -42,6 +42,7 @@ type Profile struct {
 	Experiences []Experience `json:"experiences"`
 	Education   []Education  `json:"education"`
 	Projects    []Project    `json:"projects"`
+	Research    []Project    `json:"research"` // studies, theses, lab or field work: a project's fields (R93)
 	Skills      []SkillGroup `json:"skills"`
 	Sections    []Section    `json:"sections"` // certifications, awards and the like
 }
@@ -254,6 +255,11 @@ func assignIDs(p *Profile) {
 	for i := range p.Projects {
 		if p.Projects[i].ID == "" {
 			p.Projects[i].ID = newID()
+		}
+	}
+	for i := range p.Research {
+		if p.Research[i].ID == "" {
+			p.Research[i].ID = newID()
 		}
 	}
 	for i := range p.Sections {

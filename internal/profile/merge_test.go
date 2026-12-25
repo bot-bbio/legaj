@@ -26,6 +26,7 @@ func reread() profile.Profile {
 			{School: "University of London", Degree: "Correspondence course"},
 		},
 		Projects: []profile.Project{{Name: "difference engine notes"}, {Name: "Bernoulli table"}},
+		Research: []profile.Project{{Name: "  bernoulli numbers  STUDY"}, {Name: "Engine loops"}},
 		Skills:   []profile.SkillGroup{{Category: "math", Items: []string{"calculus", "Probability"}}, {Category: "Languages", Items: []string{"French"}}},
 		Sections: []profile.Section{{Title: "awards", Items: []string{"Royal Society guest, 1843", "Medal"}}, {Title: "Talks", Items: []string{"Turin, 1840"}}},
 	}
@@ -53,7 +54,7 @@ func section(cs []profile.SectionCompare, id profile.SectionID) profile.SectionC
 	panic("no section " + string(id))
 }
 
-// TestR64_SectionsInOrder: the comparison covers the seven sections in
+// TestR64_SectionsInOrder: the comparison covers the eight sections in
 // the order the review shows them; only lists offer "both".
 func TestR64_SectionsInOrder(t *testing.T) {
 	cs := profile.Compare(saved(), reread(), profile.Hashes(saved()))
@@ -64,7 +65,7 @@ func TestR64_SectionsInOrder(t *testing.T) {
 			t.Errorf("%s: list = %v", c.ID, c.List)
 		}
 	}
-	want := []profile.SectionID{profile.SectionAbout, profile.SectionLinks, profile.SectionExperience, profile.SectionEducation, profile.SectionProjects, profile.SectionSkills, profile.SectionExtra}
+	want := []profile.SectionID{profile.SectionAbout, profile.SectionLinks, profile.SectionExperience, profile.SectionEducation, profile.SectionProjects, profile.SectionResearch, profile.SectionSkills, profile.SectionExtra}
 	if !reflect.DeepEqual(ids, want) || !reflect.DeepEqual(profile.SectionIDs, want) {
 		t.Fatalf("sections = %v", ids)
 	}
@@ -218,6 +219,9 @@ func TestR64_BothAppendsOnlyNewEntries(t *testing.T) {
 	}
 	if len(got.Projects) != 2 || got.Projects[0].Name != "Difference Engine notes" || got.Projects[1].Name != "Bernoulli table" {
 		t.Fatalf("projects = %+v", got.Projects)
+	}
+	if len(got.Research) != 2 || got.Research[0].Name != "Bernoulli numbers study" || got.Research[1].Name != "Engine loops" {
+		t.Fatalf("research = %+v", got.Research)
 	}
 	// Named links: the saved ones, filled from the read where empty.
 	if got.LinkedIn != now.LinkedIn || got.GitHub != now.GitHub || got.Website != now.Website {

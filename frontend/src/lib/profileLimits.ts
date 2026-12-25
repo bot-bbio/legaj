@@ -12,6 +12,8 @@ export const PROFILE_LIMITS = {
   /** Other links, besides LinkedIn, GitHub and Portfolio. */
   links: 10,
   projects: 20,
+  /** Research entries, which have a project's fields and limits (R93). */
+  research: 20,
   /** Technologies per project. */
   techs: 30,
   /** Details per project. */

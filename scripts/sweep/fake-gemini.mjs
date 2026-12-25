@@ -68,6 +68,7 @@ function reply(schema, prompt) {
       // reply with one missing (R62's shape check), and the sweep stops at
       // the resume step.
       projects: [],
+      research: [{ name: 'Shift handover study', description: 'How handover notes change error rates.', technologies: ['R'], link: '', details: ['Thesis, Sentinel University.'] }],
       skills: [{ category: 'Tools', items: ['SQL', 'Excel', 'Python'] }],
       sections: [],
     };

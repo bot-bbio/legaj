@@ -23,7 +23,7 @@ vi.mock('../../lib/events', () => ({ onEntityChanged: () => () => {} }));
 const emptyProfile = (): Profile => ({
   fullName: '', email: '', phone: '', location: '', headline: '', targetRole: '', summary: '',
   linkedIn: '', gitHub: '', website: '',
-  links: [], experiences: [], education: [], projects: [], skills: [], sections: [],
+  links: [], experiences: [], education: [], projects: [], research: [], skills: [], sections: [],
 });
 const parsed = (): Profile => ({
   ...emptyProfile(),

@@ -8,6 +8,7 @@ export const PROFILE_SECTIONS: readonly { id: string; label: string }[] = [
   { id: 'experience', label: 'Experience' },
   { id: 'education', label: 'Education' },
   { id: 'projects', label: 'Projects' },
+  { id: 'research', label: 'Research' },
   { id: 'skills', label: 'Skills' },
   { id: 'sections', label: 'Extra sections' },
 ];
@@ -39,6 +40,8 @@ export function sectionLines(p: Profile, id: string): string[] {
       return p.education.map((e) => joined(e.degree, e.field, e.school));
     case 'projects':
       return p.projects.map((pr) => withTags(pr.name, pr.tags));
+    case 'research':
+      return p.research.map((r) => withTags(r.name, r.tags));
     case 'skills':
       return p.skills.map((g) => (g.category ? `${g.category}: ${g.items.join(', ')}` : g.items.join(', ')));
     case 'sections':

@@ -19,6 +19,7 @@ const stored = (): Profile => ({
   website: '',
   links: [],
   projects: [],
+  research: [],
   sections: [],
   experiences: [
     { id: 'e1', company: 'Babbage & Co', title: 'Analyst', location: 'London', start: { year: 1842, month: 1 }, end: { year: 1843, month: 9 }, current: false, bullets: ['Notes A-G'], tags: [] },
@@ -373,5 +374,47 @@ describe('R71 Letter style is a Profile section', () => {
     expect(await within(section).findByText('LeGaJ’s built-in template')).toBeInTheDocument();
     expect(section.closest('form')).toBeNull();
     expect(api.letterTemplate).toHaveBeenCalled();
+  });
+});
+
+describe('R93 Research', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.saveProfile.mockImplementation((p) => Promise.resolve(p));
+  });
+
+  const study = { id: 'r1', name: 'Ridership study', description: 'Bus ridership against rainfall.', technologies: ['R'], link: '', details: ['Thesis'], tags: [] };
+
+  it('R93: Profile lists Research like Projects', async () => {
+    const user = userEvent.setup();
+    const base = stored();
+    api.getProfile.mockResolvedValue({ ...base, experiences: base.experiences.map((e) => ({ ...e, tags: ['Analytics'] })), research: [study] });
+    render(ProfileView);
+    expect(await screen.findByRole('heading', { level: 2, name: 'Research' })).toBeInTheDocument();
+    const first = within(screen.getByRole('group', { name: 'Research 1' }));
+    expect(first.getByRole('textbox', { name: 'Name' })).toHaveValue('Ridership study');
+    expect(first.getByRole('textbox', { name: 'Description' })).toHaveValue('Bus ridership against rainfall.');
+    expect(screen.getByText('1 of 20 research entries')).toBeInTheDocument();
+
+    // Tagged by hand, from the profile's tags.
+    await user.click(within(first.getByRole('group', { name: 'Tags: Ridership study' })).getByRole('button', { name: 'Add tag Analytics' }));
+    await user.click(screen.getByRole('button', { name: 'Add research' }));
+    const second = within(screen.getByRole('group', { name: 'Research 2' }));
+    await user.type(second.getByRole('textbox', { name: 'Name' }), 'Weather model');
+    await user.type(second.getByRole('textbox', { name: /^Technologies/ }), 'Python, SQL');
+    await user.click(screen.getByRole('button', { name: /save profile/i }));
+    expect(lastSaved().research).toEqual([
+      { ...study, tags: ['Analytics'] },
+      { id: '', name: 'Weather model', description: '', technologies: ['Python', 'SQL'], link: '', details: [], tags: [] },
+    ]);
+    expect(lastSaved().projects).toEqual([]);
+  });
+
+  it('R93: Research stops at its limit, as Projects do', async () => {
+    api.getProfile.mockResolvedValue({ ...stored(), research: filled(20).map((i) => ({ ...study, id: `r${i}`, name: `Study ${i}` })) });
+    render(ProfileView);
+    expect(await screen.findByText('20 of 20 research entries')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add research' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Add project' })).toBeEnabled();
   });
 });

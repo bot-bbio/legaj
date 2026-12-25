@@ -30,6 +30,7 @@ When you parse a resume, generate a cover letter, regenerate a paragraph, draft 
 - the job description of **that one application** (never other applications);
 - your profile: name, headline, target role, summary, experience, education, projects, skills and extra sections. Your **email, phone number, location and links are left out**;
 - for a cover letter, the template of your letter style;
+- for regenerating a paragraph, the template and the letter as it stands;
 - for resume parsing, the resume file you chose.
 
 **Guide it, for a follow-up email.** Follow-up drafts start from LeGaJ's own templates, which need no key and send nothing. When you ask Gemini to rewrite one (a premade direction, or one you type), the request contains only the follow-up's kind, the company and role, the draft's subject and body as they are on screen, and your direction. No profile, job description, notes or contact details go with it beyond what you typed into the draft itself, such as your name under the sign-off. The recipient's address is never sent.

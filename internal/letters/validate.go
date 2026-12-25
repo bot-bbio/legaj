@@ -1,9 +1,8 @@
 package letters
 
 import (
-	"bytes"
 	"encoding/json"
-	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -14,42 +13,126 @@ import (
 	"github.com/bot-bbio/legaj/internal/store"
 )
 
-// outputSchema is the drafting answer. Exactly three "why" options; Gemini
-// strips minLength/maxLength, so ai.ValidateJSON enforces them client-side.
-const outputSchema = `{
-  "type": "object",
-  "properties": {
-    "salutation": {"type": "string", "minLength": 1, "maxLength": 120},
-    "opening":    {"type": "string", "minLength": 1, "maxLength": 1200},
-    "whyOptions": {"type": "array", "minItems": 3, "maxItems": 3,
-                   "items": {"type": "string", "minLength": 1, "maxLength": 1200}},
-    "body":       {"type": "array", "minItems": 1, "maxItems": 3,
-                   "items": {"type": "string", "minLength": 1, "maxLength": 1500}},
-    "closing":    {"type": "string", "minLength": 1, "maxLength": 800},
-    "signOff":    {"type": "string", "minLength": 1, "maxLength": 60}
-  },
-  "required": ["salutation", "opening", "whyOptions", "body", "closing", "signOff"],
-  "additionalProperties": false
-}`
+// maxGreeting is the longest line SplitLetter takes for a greeting.
+const maxGreeting = 120
 
-// answer is the model's reply, as the schema describes it.
-type answer struct {
-	Salutation string   `json:"salutation"`
-	Opening    string   `json:"opening"`
-	WhyOptions []string `json:"whyOptions"`
-	Body       []string `json:"body"`
-	Closing    string   `json:"closing"`
-	SignOff    string   `json:"signOff"`
+// SplitLetter splits a plain-text letter into its parts (R91): a greeting
+// line, exactly four paragraphs separated by blank lines (the opening, two
+// body paragraphs and the closing) and the sign-off phrase. The name V1's
+// prompt asks for after "Sincerely," is dropped, since LeGaJ prints the
+// profile's name (R72); anything else after the sign-off is refused. A
+// paragraph's lines are joined into one. It returns the reason the text
+// doesn't split, or "".
+func SplitLetter(text string) (Draft, string) {
+	var blocks [][]string // runs of non-blank lines
+	var cur []string
+	for line := range strings.SplitSeq(text, "\n") {
+		if line = strings.TrimSpace(line); line != "" { // TrimSpace drops a CRLF's \r too
+			cur = append(cur, line)
+			continue
+		}
+		if len(cur) > 0 {
+			blocks, cur = append(blocks, cur), nil
+		}
+	}
+	if len(cur) > 0 {
+		blocks = append(blocks, cur)
+	}
+	if len(blocks) == 0 {
+		return Draft{}, "it was empty."
+	}
+	signOff, blocks, reason := splitSignOff(blocks)
+	if reason != "" {
+		return Draft{}, reason
+	}
+	if len(blocks) == 0 || !isGreeting(blocks[0][0]) {
+		return Draft{}, "it didn't start with a greeting line such as \"Dear Hiring Team,\"."
+	}
+	greeting := blocks[0][0]
+	if blocks[0] = blocks[0][1:]; len(blocks[0]) == 0 {
+		blocks = blocks[1:]
+	}
+	if len(blocks) != 4 {
+		return Draft{}, fmt.Sprintf("it had %d paragraphs; a letter is a greeting, exactly 4 paragraphs separated by blank lines, and the sign-off.", len(blocks))
+	}
+	paras := make([]string, len(blocks))
+	for i, b := range blocks {
+		paras[i] = strings.Join(b, " ")
+	}
+	return Draft{Salutation: greeting, Opening: paras[0], Body: paras[1:3], Closing: paras[3], SignOff: signOff}, ""
 }
 
-func decodeAnswer(text string) (answer, error) {
-	dec := json.NewDecoder(bytes.NewReader([]byte(text)))
-	dec.DisallowUnknownFields()
-	var a answer
-	if err := dec.Decode(&a); err != nil {
-		return answer{}, errors.New("the answer was not the expected JSON")
+// splitSignOff takes the sign-off, and the name after it, off the end of
+// the letter's blocks.
+func splitSignOff(blocks [][]string) (string, [][]string, string) {
+	var tail []string // the last three lines, last first
+	for b := len(blocks) - 1; b >= 0 && len(tail) < 3; b-- {
+		for l := len(blocks[b]) - 1; l >= 0 && len(tail) < 3; l-- {
+			tail = append(tail, blocks[b][l])
+		}
 	}
-	return a, nil
+	signOff, cut := "", 0 // cut: the lines the sign-off and name take
+	phrase, name, found := strings.Cut(tail[0], ", ")
+	switch {
+	case isSignOff(tail[0]):
+		signOff, cut = tail[0], 1
+	case found && isSignOff(phrase+",") && isName(name): // "Sincerely, Ada Lovelace"
+		signOff, cut = phrase+",", 1
+	case isName(tail[0]) && len(tail) > 1 && isSignOff(tail[1]):
+		signOff, cut = tail[1], 2
+	}
+	if signOff == "" {
+		for _, line := range tail[1:] {
+			if isSignOff(line) {
+				return "", nil, "it had text after the sign-off and name; nothing comes after the name."
+			}
+		}
+		return "", nil, "it didn't end with a sign-off such as \"Sincerely,\"."
+	}
+	for range cut {
+		last := len(blocks) - 1
+		if blocks[last] = blocks[last][:len(blocks[last])-1]; len(blocks[last]) == 0 {
+			blocks = blocks[:last]
+		}
+	}
+	return signOff, blocks, ""
+}
+
+// isGreeting reports whether line can open a letter: short, ending with a
+// comma or colon ("Dear Hiring Team,", "To the Acme team:").
+func isGreeting(line string) bool {
+	return utf8.RuneCountInString(line) <= maxGreeting && (strings.HasSuffix(line, ",") || strings.HasSuffix(line, ":"))
+}
+
+// isSignOff reports whether line is a closing phrase alone, such as
+// "Sincerely," or "With gratitude,".
+func isSignOff(line string) bool {
+	phrase, ok := strings.CutSuffix(line, ",")
+	return ok && phrase != "" && utf8.RuneCountInString(line) <= 60 && len(strings.Fields(phrase)) <= 6 &&
+		!strings.ContainsAny(phrase, ",.!?:;@/0123456789")
+}
+
+// isName reports whether line looks like a name the model put after the
+// sign-off ("Ada Lovelace", "A. Lovelace"): at most six words of letters,
+// ending with a letter, and not a sentence, link or contact detail.
+func isName(line string) bool {
+	words := strings.Fields(line)
+	if len(words) == 0 || len(words) > 6 || utf8.RuneCountInString(line) > 80 {
+		return false
+	}
+	last, _ := utf8.DecodeLastRuneInString(line)
+	if !unicode.IsLetter(last) || strings.ContainsAny(line, "@/:;!?0123456789") {
+		return false
+	}
+	for i, r := range line { // a dot only ends an initial or abbreviation: "www.example.org" isn't a name
+		if r == '.' {
+			next, _ := utf8.DecodeRuneInString(line[i+1:])
+			if unicode.IsLetter(next) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // placeholder matches template leftovers (U7, A10): words in square
@@ -65,13 +148,14 @@ var placeholder = regexp.MustCompile(`\[[A-Za-z][^\[\]\n]{0,40}\]|\{\{|\}\}|<[A-
 // answers (R25) use the same rule as letters.
 func FindPlaceholder(s string) string { return placeholder.FindString(s) }
 
-// check rejects drafts with placeholders, that never name the company
-// they're for, or that name another company from the pipeline (a letter
-// written for the wrong company, R21). It returns a reason suitable for the
-// retry note, or "" when the draft is acceptable.
-func check(a answer, app store.Application, p profile.Profile, rule CompanyRule) string {
+// check rejects drafts with placeholders, that break V1's rules (R72),
+// that never name the company they're for, or that name another company
+// from the pipeline (a letter written for the wrong company, R21). It runs
+// on the split parts (R91) and returns a reason suitable for the retry
+// note, or "" when the draft is acceptable.
+func check(d Draft, app store.Application, p profile.Profile, rule CompanyRule) string {
 	company := app.Company
-	all := append([]string{a.Salutation, a.Opening, a.Closing, a.SignOff}, append(a.WhyOptions, a.Body...)...)
+	all := append([]string{d.Salutation, d.Opening}, append(append([]string{}, d.Body...), d.Closing, d.SignOff)...)
 	for _, s := range all {
 		if m := placeholder.FindString(s); m != "" {
 			return "it contained the placeholder " + strconvQuote(m) + "."
@@ -80,12 +164,12 @@ func check(a answer, app store.Application, p profile.Profile, rule CompanyRule)
 			return reason
 		}
 	}
-	if reason := checkSignOff(a.SignOff, p); reason != "" {
+	if reason := checkSignOff(d.SignOff, p); reason != "" {
 		return reason
 	}
 	if company = strings.TrimSpace(company); company != "" {
-		if !rule.Names(strings.Join(append([]string{a.Opening}, a.WhyOptions...), "\n")) {
-			return "it never named the company " + strconvQuote(company) + " in the opening or the why paragraphs."
+		if !rule.Names(d.Salutation + "\n" + d.Opening) {
+			return "it never named the company " + strconvQuote(company) + " in the greeting or the opening paragraph."
 		}
 	}
 	for _, s := range all {

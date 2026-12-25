@@ -61,7 +61,7 @@ Select several rows to move them to any stage, **Generate letters**, **Approve a
 
 1. Choose each job's **materials**: a letter, form answers, or both.
 2. Click **Generate letter** on a row (or select several rows and use **Generate letters**). Letters are drafted in the background, two at a time, in your **letter style**.
-3. On the job page's **Letter**, edit any paragraph, pick one of three "why this company" paragraphs or regenerate a single paragraph, then **Approve letter**. Under the **Waiting for review** chip, **Approve & next** opens the next draft.
+3. On the job page's **Letter**, edit any of the letter's four paragraphs or regenerate a single one, then **Approve letter**. Under the **Waiting for review** chip, **Approve & next** opens the next draft.
 4. Each approval saves a one-page PDF in your save folder's `Cover Letters`, named after the company and role. Once its chosen materials are approved, a Lead moves to Ready on its own.
 
 With **Skip review** on (Settings), generated letters go straight to PDF.

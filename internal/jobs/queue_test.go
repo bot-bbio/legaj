@@ -3,7 +3,6 @@ package jobs_test
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -243,12 +242,7 @@ func TestR13_FinishingJobForDeletedRowWritesNoFile(t *testing.T) {
 		if _, err := pipe.Delete(ctx, []int64{appID}); err != nil {
 			return "", err
 		}
-		b, _ := json.Marshal(map[string]any{
-			"salutation": "Dear Hiring Team,", "opening": "Applying to Acme.",
-			"whyOptions": []any{"Acme a.", "Acme b.", "Acme c."}, "body": []any{"Body."},
-			"closing": "Thanks.", "signOff": "Sincerely,",
-		})
-		return string(b), nil
+		return "Dear Hiring Team,\n\nApplying to Acme.\n\nBody one.\n\nBody two.\n\nThanks.\n\nSincerely,", nil
 	}}
 	lt := letters.NewService(letters.Config{DB: db, Bus: bus, AI: fake, Profile: prof, Now: time.Now, Model: func(context.Context) string { return "m" }})
 	q := newQueue(t, func(ctx context.Context, id int64) error {

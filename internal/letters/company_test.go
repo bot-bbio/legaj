@@ -30,7 +30,7 @@ func TestR21_AnotherPipelineCompanyIsRejected(t *testing.T) {
 	f.app(t, "Globex", "JD")
 	id := f.app(t, "Acme", "JD")
 	f.ai.Push(reply(t, "Acme", func(m map[string]any) {
-		m["whyOptions"] = []any{"Acme builds engines.", "Globex's mission is what drew me.", "Acme ships fast."}
+		m["body"] = []any{"Acme builds engines.", "Globex's mission is what drew me."}
 	}))
 	f.ai.Push(reply(t, "Acme"))
 	d, err := f.svc.Draft(ctx, id)
@@ -40,9 +40,9 @@ func TestR21_AnotherPipelineCompanyIsRejected(t *testing.T) {
 	if n := len(f.ai.Requests()); n != 2 {
 		t.Fatalf("%d requests; a letter naming another pipeline company must be retried", n)
 	}
-	for _, w := range d.WhyOptions {
-		if containsFold(w, "globex") {
-			t.Fatalf("accepted a why option about Globex: %q", w)
+	for _, b := range d.Body {
+		if containsFold(b, "globex") {
+			t.Fatalf("accepted a paragraph about Globex: %q", b)
 		}
 	}
 }
@@ -68,12 +68,12 @@ func TestR22_RegeneratedParagraphNamingAnotherCompanyIsRetried(t *testing.T) {
 	f.draft(t, id, "Acme")
 	f.ai.Push(`{"paragraph": "At Globex, the work is the product."}`)
 	f.ai.Push(`{"paragraph": "At Acme, the work is the product."}`)
-	d, err := f.svc.RegenerateParagraph(ctx, id, letters.PartWhy, 1)
+	d, err := f.svc.RegenerateParagraph(ctx, id, letters.PartBody, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.WhyOptions[1] != "At Acme, the work is the product." {
-		t.Fatalf("why[1] = %q", d.WhyOptions[1])
+	if d.Body[1] != "At Acme, the work is the product." {
+		t.Fatalf("body[1] = %q", d.Body[1])
 	}
 }
 

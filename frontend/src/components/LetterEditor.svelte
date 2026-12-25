@@ -1,9 +1,9 @@
 <script lang="ts">
   /**
-   * Review a drafted cover letter (R22): edit any paragraph, pick one of the
-   * three why-this-company options, regenerate a single paragraph, then
-   * Approve to render the next PDF version, or Approve & next when another
-   * draft waits (R52). Edits are saved when a field loses focus and again
+   * Review a drafted cover letter (R22): edit any paragraph or regenerate a
+   * single one, then Approve to render the next PDF version, or Approve &
+   * next when another draft waits (R52). A new draft is V1's four
+   * paragraphs (R91). Edits are saved when a field loses focus and again
    * before Regenerate or Approve, one save at a time.
    */
   import { api, type DocumentVersion, type Draft, type DraftPart } from '../lib/api';
@@ -68,12 +68,6 @@
     }
   }
 
-  async function chooseWhy(i: number): Promise<void> {
-    if (!draft) return;
-    draft.chosenWhy = i;
-    await persist();
-  }
-
   async function regenerate(part: DraftPart, index: number): Promise<void> {
     busy = true;
     try {
@@ -124,36 +118,6 @@
         Regenerate opening
       </button>
     </div>
-
-    <fieldset class="why">
-      <legend id="why-legend-{appId}">Why this company: pick one</legend>
-      <div role="radiogroup" aria-labelledby="why-legend-{appId}">
-        {#each draft.whyOptions, i (i)}
-          <div class="option" class:chosen={draft.chosenWhy === i}>
-            <label class="pick">
-              <input
-                type="radio"
-                name="why-{appId}"
-                checked={draft.chosenWhy === i}
-                disabled={busy}
-                onchange={() => chooseWhy(i)}
-              />
-              <span>{draft.whyOptions[i]}</span>
-            </label>
-            <textarea autocomplete="off"
-              rows="3"
-              aria-label="Why option {i + 1}"
-              bind:value={draft.whyOptions[i]}
-              onchange={persist}
-              disabled={busy}
-            ></textarea>
-            <button type="button" class="secondary" disabled={busy} onclick={() => regenerate('why', i)}>
-              Regenerate why option {i + 1}
-            </button>
-          </div>
-        {/each}
-      </div>
-    </fieldset>
 
     {#each draft.body, i (i)}
       <div class="para">
@@ -209,33 +173,6 @@
   }
   .para .field {
     width: 100%;
-  }
-  .why {
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 0.75rem;
-  }
-  .option {
-    display: grid;
-    gap: 0.35rem;
-    justify-items: start;
-    padding: 0.5rem;
-    border-radius: 6px;
-  }
-  .option textarea {
-    width: 100%;
-  }
-  .option.chosen {
-    background: var(--accent-soft);
-  }
-  .pick {
-    display: flex;
-    gap: 0.5rem;
-    align-items: flex-start;
-  }
-  .pick span {
-    font-size: 0.85rem;
-    color: var(--muted);
   }
   .notice {
     padding: 0.5rem 0.75rem;

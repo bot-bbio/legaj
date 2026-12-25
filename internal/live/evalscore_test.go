@@ -212,16 +212,18 @@ func TestR96_ReportShowsEachArmBesideTheBaseline(t *testing.T) {
 	tpl := live.TemplateBody(evalFile(t, "template.txt"))
 	desc := evalFile(t, "description.txt")
 	employers := []string{"Contoso Freight", "Fabrikam Retail"}
-	sample := func(arm, job string, run int, file string) live.Scored {
-		return live.Score(live.Sample{Arm: arm, Job: job, Run: run, Model: "model-x", Text: evalFile(t, file)}, tpl, desc, employers)
+	sample := func(arm, job string, run int, file, split string) live.Scored {
+		return live.Score(live.Sample{Arm: arm, Job: job, Run: run, Model: "model-x", Text: evalFile(t, file), Split: split}, tpl, desc, employers)
 	}
 	scored := []live.Scored{
-		sample("baseline", "J1", 1, "a_template_heavy.txt"),
-		sample("baseline", "J1", 2, "d_short.txt"),
-		sample("built", "J1", 1, "b_rewritten.txt"),
-		sample("built", "J1", 2, "e_near.txt"),
-		sample("built", "J2", 1, "c_fresh.txt"),
-		{Sample: live.Sample{Arm: "built", Job: "J2", Run: 2, Err: "Gemini is busy"}},
+		sample("baseline", "J1", 1, "a_template_heavy.txt", ""),
+		sample("baseline", "J1", 2, "d_short.txt", ""),
+		sample("built", "J1", 1, "b_rewritten.txt", "ok"),
+		sample("built", "J1", 2, "e_near.txt", "failed"),
+		sample("built", "J2", 1, "c_fresh.txt", "ok"),
+		// A draft that failed after its first reply didn't split still
+		// counts in the split rate (R91's live check).
+		{Sample: live.Sample{Arm: "built", Job: "J2", Run: 2, Err: "Gemini's letter didn't pass LeGaJ's checks twice", Split: "failed"}},
 	}
 	base := live.Summarize(scored, "baseline")
 	built := live.Summarize(scored, "built")
@@ -231,11 +233,11 @@ func TestR96_ReportShowsEachArmBesideTheBaseline(t *testing.T) {
 		t.Errorf("baseline summary = %+v", base)
 	}
 	// Built: three letters and one failure; J1's pair shares 5, J2 has no pair.
-	if built.Letters != 3 || built.Failed != 1 || built.Pairs != 1 || built.MeanSharedPerPair != 5 {
+	if built.Letters != 3 || built.Failed != 1 || built.Pairs != 1 || built.MeanSharedPerPair != 5 || built.SplitOK != 2 || built.SplitTried != 4 {
 		t.Errorf("built summary = %+v", built)
 	}
 	report := live.Report(scored, []string{"baseline", "built"})
-	for _, want := range []string{"| baseline |", "| built |", "model-x", "Gemini is busy", "northwind traders delivers groceries to 200 towns"} {
+	for _, want := range []string{"| baseline |", "| built |", "model-x", "didn't pass LeGaJ's checks twice", "2/4", "northwind traders delivers groceries to 200 towns"} {
 		if !strings.Contains(report, want) {
 			t.Errorf("the report lacks %q:\n%s", want, report)
 		}

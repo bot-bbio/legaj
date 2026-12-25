@@ -59,8 +59,8 @@ func TestR71_LetterPromptFollowsTheTemplate(t *testing.T) {
 	if got := between(t, mine, letters.BeginTemplate, letters.EndTemplate); !strings.Contains(got, "this is my voice.") {
 		t.Fatalf("second draft's template block = %q, want the saved one", got)
 	}
-	if !strings.Contains(reqs[0].System, "TEMPLATE") {
-		t.Fatalf("the system prompt doesn't explain the template: %q", reqs[0].System)
+	if !strings.Contains(builtIn, "Base the tone, style, and structure on the following generic template:\n"+letters.BeginTemplate) {
+		t.Fatalf("the prompt doesn't introduce the template with V1's line:\n%s", builtIn)
 	}
 	body, err := json.Marshal(d)
 	if err != nil || strings.Contains(string(body), `"style"`) {
@@ -70,7 +70,8 @@ func TestR71_LetterPromptFollowsTheTemplate(t *testing.T) {
 
 // TestR72_RuleBreakingDraftsRejectedAndRetriedOnce: a draft that says
 // where the job was listed, has an email address, copies the title's "|"
-// or puts anything after the sign-off is retried once with the reason.
+// or puts anything after the sign-off and name is retried once with the
+// reason. (A name after the sign-off is dropped, not refused: R91.)
 func TestR72_RuleBreakingDraftsRejectedAndRetriedOnce(t *testing.T) {
 	set := func(key string, v any) func(map[string]any) { return func(m map[string]any) { m[key] = v } }
 	cases := map[string]struct {
@@ -79,18 +80,19 @@ func TestR72_RuleBreakingDraftsRejectedAndRetriedOnce(t *testing.T) {
 	}{
 		"LinkedIn":         {set("opening", "I saw the Engineer role at Acme on LinkedIn."), "where the job was listed"},
 		"Indeed":           {set("closing", "I found it on Indeed and would welcome a talk."), "where the job was listed"},
-		"Glassdoor":        {set("body", []any{"Glassdoor reviews drew me to Acme."}), "where the job was listed"},
-		"ZipRecruiter":     {set("whyOptions", []any{"Acme via ZipRecruiter.", "Acme two.", "Acme three."}), "where the job was listed"},
+		"Glassdoor":        {set("body", []any{"Glassdoor reviews drew me to Acme.", "Acme two."}), "where the job was listed"},
+		"ZipRecruiter":     {set("body", []any{"Acme one.", "Acme via ZipRecruiter."}), "where the job was listed"},
 		"job board":        {set("opening", "Acme's post on a job board caught my eye."), "where the job was listed"},
 		"job site":         {set("opening", "I found Acme's role on a job site."), "where the job was listed"},
 		"email":            {set("closing", "Write to ada@example.com any time."), "email address"},
 		"pipe":             {set("opening", "I'm applying for the Engineer | Remote role at Acme."), `"|"`},
-		"name in sign-off": {set("signOff", "Sincerely, Ada Lovelace"), "sign-off"},
-		"first name":       {set("signOff", "Best, Ada"), "sign-off"},
-		"second line":      {set("signOff", "Sincerely,\nP.S. Call me."), "sign-off"},
-		"web address":      {set("signOff", "Best, www.example.org"), "sign-off"},
-		"link":             {set("signOff", "Thanks! example.org/portfolio"), "sign-off"},
-		"phone":            {set("signOff", "Call 020 7946 0000"), "sign-off"},
+		"second line":      {tail("Sincerely,\nP.S. Call me."), "sign-off"},
+		"below the name":   {tail("Sincerely,\nAda Lovelace\nada@example.com"), "sign-off"},
+		"a sentence after": {tail("Sincerely,\nThank you."), "sign-off"},
+		"an address after": {tail("Best, Suite 5A"), "sign-off"},
+		"web address":      {tail("Best, www.example.org"), "sign-off"},
+		"link":             {tail("Thanks! example.org/portfolio"), "sign-off"},
+		"phone":            {tail("Call 020 7946 0000"), "sign-off"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -155,7 +157,7 @@ func TestR72_ASiteTheProfileNamesMayBeNamed(t *testing.T) {
 	}
 	id := f.app(t, "Acme", "JD")
 	f.ai.Push(reply(t, "Acme", func(m map[string]any) {
-		m["body"] = []any{"At LinkedIn, I led the search team.", "I studied at Indeed Institute.", "I built the Campus Job Board."}
+		m["body"] = []any{"At LinkedIn, I led the search team. I studied at Indeed Institute.", "I built the Campus Job Board."}
 	}))
 	if _, err := f.svc.Draft(ctx, id); err != nil || len(f.ai.Requests()) != 1 {
 		t.Fatalf("a letter naming the profile's employer, school and project: %v, %d requests", err, len(f.ai.Requests()))
@@ -221,7 +223,7 @@ func TestR72_RoleWithoutTheBoardsExtras(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := allText(f.ai.Requests()[0])
-	if !strings.Contains(text, `the "Data Analyst" role at "Acme"`) || strings.Contains(text, "$80k") {
+	if !strings.Contains(text, `for the role of "Data Analyst" at "Acme"`) || strings.Contains(text, "$80k") {
 		t.Fatalf("prompt = %q", text)
 	}
 }
@@ -229,13 +231,12 @@ func TestR72_RoleWithoutTheBoardsExtras(t *testing.T) {
 // filler is about n characters of prose.
 func filler(n int) string { return strings.Repeat("Analytical engines weave algebra. ", n/34) }
 
-// overflowing makes a reply, within the schema's limits, that can't fit
-// one page even in the most compact layout.
+// overflowing makes a four-paragraph reply, each paragraph within the
+// editor's limit, that can't fit one page even in the most compact layout.
 func overflowing(m map[string]any) {
-	m["opening"] = "At Acme, " + filler(1150)
-	m["whyOptions"] = []any{"Acme " + filler(1150), "Acme " + filler(1150), "Acme " + filler(1150)}
-	m["body"] = []any{filler(1450), filler(1450), filler(1450)}
-	m["closing"] = filler(750)
+	m["opening"] = "At Acme, " + filler(1900)
+	m["body"] = []any{filler(1900), filler(1900)}
+	m["closing"] = filler(1900)
 }
 
 func (f *fixture) appWithRole(t *testing.T, company, role string) int64 {
@@ -268,10 +269,10 @@ func TestR72_LongLetterRedraftedShorterOnce(t *testing.T) {
 	if len(reqs) != 2 || !strings.Contains(allText(reqs[1]), "doesn't fit on one page") {
 		t.Fatalf("%d requests; want one shorter redraft", len(reqs))
 	}
-	// overflowing's printed paragraphs: an opening of 134 words, the first
-	// why paragraph of 133, three body paragraphs of 168 and a closing of
-	// 88 make 859 words; a fifth shorter is 687.
-	if text := allText(reqs[1]); !strings.Contains(text, "859 words") || !strings.Contains(text, "at most 687 words") || !strings.Contains(text, "TEMPLATE") {
+	// overflowing's printed paragraphs: an opening of 222 words, two body
+	// paragraphs of 220 and a closing of 220 make 882 words; a fifth
+	// shorter is 705.
+	if text := allText(reqs[1]); !strings.Contains(text, "882 words") || !strings.Contains(text, "at most 705 words") || !strings.Contains(text, "TEMPLATE") {
 		t.Fatalf("the redraft isn't told the first letter's length and a target: %q", text)
 	}
 	if d.TooLong || len(d.Opening) > 100 {
@@ -309,7 +310,6 @@ func TestR72_StillTooLongIsFlagged(t *testing.T) {
 				t.Fatalf("approving an overflowing letter: %v", err)
 			}
 			d.Opening, d.Closing = "I'm applying for the Engineer role at Acme.", "Thank you."
-			d.WhyOptions = []string{"Acme one.", "Acme two.", "Acme three."}
 			d.Body = []string{"At Babbage & Co I wrote the first algorithm."}
 			d.TooLong = true // the client's value is ignored
 			saved, err := f.svc.SaveDraft(ctx, id, d)

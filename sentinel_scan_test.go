@@ -73,16 +73,10 @@ func scanDOCX(t *testing.T, line string) string {
 // reach the log if a request body were logged, which is what this checks.
 func scanModel(req ai.Request) (string, error) {
 	switch {
-	case strings.HasPrefix(req.System, "You write cover letters"):
-		b, _ := json.Marshal(map[string]any{
-			"salutation": "Dear Hiring Team,",
-			"opening":    "I'm applying for the Engineer role at Acme.",
-			"whyOptions": []string{"Acme builds engines.", "At Acme the work is the product.", "I've followed Acme for years."},
-			"body":       []string{"At Babbage & Co I wrote the first algorithm."},
-			"closing":    "I'd welcome the chance to talk.",
-			"signOff":    "Sincerely,",
-		})
-		return string(b), nil
+	case len(req.Parts) == 1 && strings.HasPrefix(req.Parts[0].Text, "Write a professional 4-paragraph cover letter"):
+		return "Dear Hiring Team,\n\nI'm applying for the Engineer role at Acme.\n\n" +
+			"At Babbage & Co I wrote the first algorithm.\n\nAt Acme the work is the product.\n\n" +
+			"I'd welcome the chance to talk.\n\nSincerely,\n\nAda Lovelace", nil
 	case strings.HasPrefix(req.System, "You write answers"):
 		a := "Acme " + strings.Repeat("engines ", 99)
 		b, _ := json.Marshal(map[string]any{"answers": []string{a, a, a}})

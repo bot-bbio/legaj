@@ -99,13 +99,14 @@ func (w *writing) job(t *testing.T) int64 {
 }
 
 func draftText(d letters.Draft) string {
-	parts := append([]string{d.Salutation, d.Opening}, d.WhyOptions...)
-	return strings.Join(append(append(parts, d.Body...), d.Closing, d.SignOff), "\n\n")
+	parts := append([]string{d.Salutation, d.Opening}, d.Body...)
+	return strings.Join(append(parts, d.Closing, d.SignOff), "\n\n")
 }
 
-// TestLive_Letter (R69, R71, R72): a real letter follows the built-in
-// template and V1's rules: the role without the board's extras, the
-// company named, no listing source, a sign-off alone, one page.
+// TestLive_Letter (R69, R71, R72, R90, R91): a real letter from V1's
+// prompt splits into a greeting, four paragraphs and a sign-off, and
+// follows V1's rules: the role without the board's extras, the company
+// named, no listing source, a sign-off alone, one page.
 func TestLive_Letter(t *testing.T) {
 	w := newWriting(t, liveClient(t))
 	ctx := liveCtx(t)
@@ -122,6 +123,9 @@ func TestLive_Letter(t *testing.T) {
 		if strings.Contains(text, bad) {
 			t.Errorf("the letter has %q", bad)
 		}
+	}
+	if len(d.Body) != 2 || d.Opening == "" || d.Closing == "" {
+		t.Errorf("the letter isn't four paragraphs: %d body paragraphs", len(d.Body))
 	}
 	if d.TooLong {
 		t.Error("the letter doesn't fit on one page, even redrafted")

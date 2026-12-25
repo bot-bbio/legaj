@@ -4,7 +4,6 @@ package live_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -69,11 +69,79 @@ type evalEnv struct {
 	db      *store.DB
 	profile *profile.Service
 	letters *letters.Service
+	cfg     letters.Config // letters' wiring, for an arm's own service
 }
 
-// drafter writes one letter for a job and returns its text and, when the
-// reply went through the letter splitter, "ok" or "failed".
+// drafter writes one letter for a job and returns its text and whether
+// its first reply split into V1's shape ("ok" or "failed", R91).
 type drafter func(ctx context.Context, job evalJob) (text, split string, err error)
+
+// splitOf is "ok" when text splits into a greeting, four paragraphs and a
+// sign-off (R91), else "failed".
+func splitOf(text string) string {
+	if _, reason := letters.SplitLetter(text); reason != "" {
+		return "failed"
+	}
+	return "ok"
+}
+
+// firstReply is a provider that keeps the first reply since its last
+// reset: the one a draft's split is judged on, before any retry.
+type firstReply struct {
+	ai.Provider
+	mu    sync.Mutex
+	text  string
+	saved bool
+}
+
+func (f *firstReply) Generate(ctx context.Context, req ai.Request) (ai.Response, error) {
+	resp, err := f.Provider.Generate(ctx, req)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err == nil && !f.saved {
+		f.text, f.saved = resp.Text, true
+	}
+	return resp, err
+}
+
+// take returns the first reply's split since the last call, "" if there
+// was no reply.
+func (f *firstReply) take() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	text, saved := f.text, f.saved
+	f.text, f.saved = "", false
+	if !saved {
+		return ""
+	}
+	return splitOf(text)
+}
+
+// builtArm drafts with LeGaJ's own service (R90), with or without Strict
+// Mandate 4 (D94), and prints the letter as its PDF would.
+func builtArm(omitDataLine bool) func(t *testing.T, e *evalEnv, provider ai.Provider) drafter {
+	return func(t *testing.T, e *evalEnv, provider ai.Provider) drafter {
+		first := &firstReply{Provider: provider}
+		cfg := e.cfg
+		cfg.AI, cfg.OmitDataLine = first, omitDataLine
+		svc := letters.NewService(cfg)
+		return func(ctx context.Context, job evalJob) (string, string, error) {
+			first.take() // a retried draft starts afresh
+			d, err := svc.Draft(ctx, job.app.ID)
+			split := first.take()
+			if err != nil {
+				return "", split, err
+			}
+			p, err := e.profile.Get(ctx)
+			if err != nil {
+				return "", split, err
+			}
+			l := letters.ToPDF(d, p, job.app, time.Now())
+			parts := append([]string{l.Salutation}, l.Paragraphs...)
+			return strings.Join(append(parts, l.Closing, l.Signature), "\n\n"), split, nil
+		}
+	}
+}
 
 // evalArms sets up each arm in its own scratch copy (R96).
 var evalArms = map[string]func(t *testing.T, e *evalEnv, provider ai.Provider) drafter{
@@ -87,37 +155,26 @@ var evalArms = map[string]func(t *testing.T, e *evalEnv, provider ai.Provider) d
 			if err != nil {
 				return "", "", err
 			}
-			profileJSON, err := json.Marshal(p)
+			// The profile as the built arm sends it (F1.11d replayed V1's
+			// prompt with V3's minimized profile), and the cleaned role
+			// (R72), so the arms differ only in the prompt.
+			blocks, err := letters.DataBlocks(job.app, p)
 			if err != nil {
 				return "", "", err
 			}
-			// The cleaned role (R72) in both arms, so they differ only in
-			// the prompt.
+			_, profileJSON, _ := strings.Cut(blocks, letters.BeginProfile+"\n")
+			profileJSON, _, _ = strings.Cut(profileJSON, "\n"+letters.EndProfile)
 			role := letters.CleanRole(job.app.Role)
 			prompt := fmt.Sprintf(v1Prompt, p.FullName, role, job.app.Company, tpl.Text, role, job.app.Company, job.app.Description, profileJSON)
 			resp, err := provider.Generate(ctx, ai.Request{Model: liveModel(), Parts: []ai.Part{ai.Text(prompt)}})
-			return resp.Text, "", err
-		}
-	},
-	"built": func(t *testing.T, e *evalEnv, provider ai.Provider) drafter {
-		return func(ctx context.Context, job evalJob) (string, string, error) {
-			d, err := e.letters.Draft(ctx, job.app.ID)
 			if err != nil {
 				return "", "", err
 			}
-			p, err := e.profile.Get(ctx)
-			if err != nil {
-				return "", "", err
-			}
-			l := letters.ToPDF(d, p, job.app, time.Now())
-			parts := append([]string{l.Salutation}, l.Paragraphs...)
-			return strings.Join(append(parts, l.Closing, l.Signature), "\n\n"), "", nil
+			return resp.Text, splitOf(resp.Text), nil
 		}
 	},
-	"no-mandate-4": func(t *testing.T, e *evalEnv, provider ai.Provider) drafter {
-		t.Fatal("the no-mandate-4 arm needs Strict Mandate 4, which comes with the V1 prompt (R90, item 63)")
-		return nil
-	},
+	"built":        builtArm(false),
+	"no-mandate-4": builtArm(true),
 }
 
 // TestLetterEval (R96) drafts letters from a copy of a real data folder in
@@ -187,13 +244,14 @@ func TestLetterEval(t *testing.T) {
 				for run := 1; run <= runs && stopped == ""; run++ {
 					s := live.Sample{Arm: arm, Job: job.label(), Run: run, Model: liveModel()}
 					text, split, err := draftWithRetry(job, draft)
+					s.Split = split
 					if err != nil {
 						s.Err = fmt.Sprintf("%s (%s)", apperr.UserMessage(err), apperr.CodeOf(err))
 						if dailyQuota(err) {
 							stopped = "the model's daily quota ran out: the report has what was drafted before"
 						}
 					} else {
-						s.Text, s.Split = text, split
+						s.Text = text
 						writeLetter(t, out, s)
 					}
 					scored = append(scored, live.Score(s, tplBody, job.app.Description, employers))
@@ -262,16 +320,14 @@ func openEval(t *testing.T, src string, provider ai.Provider) *evalEnv {
 	t.Cleanup(func() { _ = db.Close() })
 	bus := events.NewBus(&events.Recorder{})
 	prof := profile.NewService(db, bus, time.Now)
-	return &evalEnv{
-		db: db, profile: prof,
-		letters: letters.NewService(letters.Config{
-			DB: db, Bus: bus, AI: provider, Profile: prof, Now: time.Now,
-			Documents: documents.NewService(db, bus, dir, time.Now),
-			Model:     func(context.Context) string { return liveModel() },
-			// Drafts only: nothing is approved or turned into a PDF file.
-			SkipReview: func(context.Context) bool { return false },
-		}),
+	cfg := letters.Config{
+		DB: db, Bus: bus, AI: provider, Profile: prof, Now: time.Now,
+		Documents: documents.NewService(db, bus, dir, time.Now),
+		Model:     func(context.Context) string { return liveModel() },
+		// Drafts only: nothing is approved or turned into a PDF file.
+		SkipReview: func(context.Context) bool { return false },
 	}
+	return &evalEnv{db: db, profile: prof, letters: letters.NewService(cfg), cfg: cfg}
 }
 
 // jobs are the live applications with a description, in the order they

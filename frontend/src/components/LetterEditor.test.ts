@@ -8,9 +8,7 @@ const draft = (): Draft => ({
   rev: 1,
   salutation: 'Dear Hiring Team,',
   opening: 'I am applying to Acme.',
-  whyOptions: ['Why A about Acme.', 'Why B about Acme.', 'Why C about Acme.'],
-  chosenWhy: 0,
-  body: ['At Babbage & Co I wrote the first algorithm.'],
+  body: ['At Babbage & Co I wrote the first algorithm.', 'I would bring the same care to Acme.'],
   closing: 'I would welcome a conversation.',
   signOff: 'Sincerely,',
   tooLong: false,
@@ -39,12 +37,19 @@ describe('R22 letter review editor', () => {
     api.approveLetter.mockResolvedValue({ documentId: 1, appId: 5, version: 1, path: 'documents/5_Acme/Acme_Cover_Letter_v1.pdf' });
   });
 
-  it('picking a why-option updates the draft', async () => {
+  it('R91: the editor shows no why chooser', async () => {
     render(LetterEditor, { appId: 5 });
-    const why = await screen.findByRole('radiogroup', { name: /why this company/i });
-    await userEvent.click(within(why).getByRole('radio', { name: /why c about acme/i }));
-    expect(api.saveDraft).toHaveBeenCalled();
-    expect(lastSaved().chosenWhy).toBe(2);
+    const letter = await screen.findByRole('region', { name: /cover letter review/i });
+    await within(letter).findByDisplayValue('I am applying to Acme.');
+    expect(within(letter).queryByRole('radiogroup')).not.toBeInTheDocument();
+    expect(within(letter).queryByRole('radio')).not.toBeInTheDocument();
+    expect(within(letter).queryByText(/why this company/i)).not.toBeInTheDocument();
+    // V1's four paragraphs, each with its own Regenerate.
+    for (const name of ['Opening', 'Body paragraph 1', 'Body paragraph 2', 'Closing']) {
+      expect(within(letter).getByLabelText(name)).toBeInTheDocument();
+    }
+    const regenerate = within(letter).getAllByRole('button', { name: /^regenerate/i }).map((b) => b.textContent?.trim());
+    expect(regenerate).toEqual(['Regenerate opening', 'Regenerate body paragraph 1', 'Regenerate body paragraph 2', 'Regenerate closing']);
   });
 
   it("a letter that doesn't fit one page says so, and each save brings the backend's answer (R72, G3-S1B-1)", async () => {
@@ -67,7 +72,7 @@ describe('R22 letter review editor', () => {
   });
 
   it('regenerating a paragraph replaces only that paragraph on screen', async () => {
-    const regenerated = { ...draft(), body: ['A fresh body paragraph about Acme.'] };
+    const regenerated = { ...draft(), body: ['A fresh body paragraph about Acme.', 'I would bring the same care to Acme.'] };
     api.regenerateParagraph.mockResolvedValue(regenerated);
     render(LetterEditor, { appId: 5 });
     await screen.findByDisplayValue('I am applying to Acme.');

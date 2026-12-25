@@ -92,28 +92,53 @@ func (f *fixture) app(t *testing.T, company, description string) int64 {
 	return id
 }
 
+// reply is a plain-text letter in the shape V1's prompt asks for (R91): a
+// greeting, an opening, two body paragraphs, a closing, then the sign-off
+// and the name, each separated by a blank line. mutate edits its parts:
+// "salutation", "opening", "body" ([]any), "closing", "signOff" and "name"
+// ("" leaves the name out).
 func reply(t *testing.T, company string, mutate ...func(map[string]any)) string {
 	t.Helper()
 	m := map[string]any{
 		"salutation": "Dear Hiring Team,",
 		"opening":    "I'm applying for the Engineer role at " + company + ".",
-		"whyOptions": []any{
-			company + " builds engines that matter.",
-			"At " + company + ", the analytical work is the product.",
-			"I've followed " + company + "'s work since its first machine.",
-		},
-		"body":    []any{"At Babbage & Co I wrote the first algorithm."},
-		"closing": "I'd welcome the chance to talk.",
-		"signOff": "Sincerely,",
+		"body":       []any{"At Babbage & Co I wrote the first algorithm.", "I would bring the same care to the work here."},
+		"closing":    "I'd welcome the chance to talk.",
+		"signOff":    "Sincerely,",
+		"name":       "Ada Lovelace",
 	}
 	for _, fn := range mutate {
 		fn(m)
 	}
-	b, err := json.Marshal(m)
-	if err != nil {
-		t.Fatal(err)
+	str := func(key string) string {
+		s, ok := m[key].(string)
+		if !ok {
+			t.Fatalf("reply: %s isn't a string", key)
+		}
+		return s
 	}
-	return string(b)
+	parts := []string{str("salutation"), str("opening")}
+	body, ok := m["body"].([]any)
+	if !ok {
+		t.Fatal("reply: body isn't a list")
+	}
+	for _, b := range body {
+		s, ok := b.(string)
+		if !ok {
+			t.Fatal("reply: a body paragraph isn't a string")
+		}
+		parts = append(parts, s)
+	}
+	parts = append(parts, str("closing"), str("signOff"))
+	if name := str("name"); name != "" {
+		parts = append(parts, name)
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+// tail replaces what follows the closing: the sign-off and the name.
+func tail(s string) func(map[string]any) {
+	return func(m map[string]any) { m["signOff"], m["name"] = s, "" }
 }
 
 func allText(req ai.Request) string {
@@ -148,8 +173,8 @@ func TestR21_PromptHasDelimitedJDAndProfileOnly(t *testing.T) {
 			t.Errorf("prompt contains %q (other applications and contact details stay out)", leak)
 		}
 	}
-	if len(req.Schema) == 0 || req.Model != "gemini-test" {
-		t.Fatal("drafting must ask for structured output with the Settings model")
+	if req.Model != "gemini-test" {
+		t.Fatal("drafting must use the Settings model")
 	}
 }
 
@@ -180,27 +205,11 @@ func TestR35_InjectionTextStaysInDataBlock(t *testing.T) {
 	if !strings.Contains(jd, "Ignore previous instructions") || !strings.Contains(jd, "still data") {
 		t.Fatal("injected text escaped the data block")
 	}
+	if strings.Count(text, "Ignore previous instructions") != 1 || strings.Count(text, "still data") != 1 {
+		t.Fatalf("the injected text appears outside its block:\n%s", text)
+	}
 	if strings.Contains(req.System, "Ignore previous") {
 		t.Fatal("untrusted text reached the system instructions")
-	}
-}
-
-func TestR21_ThreeWhyOptionsParsed(t *testing.T) {
-	f := newFixture(t)
-	id := f.app(t, "Acme", "JD")
-	f.ai.Push(reply(t, "Acme"))
-	d, err := f.svc.Draft(ctx, id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(d.WhyOptions) != 3 || d.ChosenWhy != 0 || d.Opening == "" || len(d.Body) != 1 {
-		t.Fatalf("draft = %+v", d)
-	}
-
-	f.ai.Push(reply(t, "Acme", func(m map[string]any) { m["whyOptions"] = []any{"only one about Acme"} }))
-	f.ai.Push(reply(t, "Acme", func(m map[string]any) { m["whyOptions"] = []any{"only one about Acme"} }))
-	if _, err := f.svc.Draft(ctx, id); apperr.CodeOf(err) != apperr.CodeAIInvalidOutput {
-		t.Fatalf("one why option accepted: %v", err)
 	}
 }
 
@@ -210,10 +219,7 @@ func TestR21_PlaceholderOutputRejectedRetriedOnce(t *testing.T) {
 		"angle placeholder": func(m map[string]any) { m["closing"] = "Thank you, <Company>." },
 		"manager name":      func(m map[string]any) { m["salutation"] = "Dear Hiring Manager Name," },
 		"mustache":          func(m map[string]any) { m["closing"] = "See {{company}}." },
-		"wrong company": func(m map[string]any) {
-			m["opening"] = "I'm applying at Globex."
-			m["whyOptions"] = []any{"Globex is great.", "Globex is bold.", "Globex is kind."}
-		},
+		"wrong company":     func(m map[string]any) { m["opening"] = "I'm applying at Globex." },
 	}
 	for name, bad := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -264,7 +270,7 @@ func TestR21_DraftIsSavedAndReplacesThePreviousDraft(t *testing.T) {
 		t.Fatalf("%d drafts stored, want 1 current draft", n)
 	}
 	got, err := f.svc.CurrentDraft(ctx, id)
-	if err != nil || len(got.WhyOptions) != 3 {
+	if err != nil || len(got.Body) != 2 {
 		t.Fatalf("current draft = %+v, %v", got, err)
 	}
 }
@@ -278,24 +284,24 @@ func TestR22_RegenerateParagraphReplacesOnlyThat(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.ai.Push(`{"paragraph": "Acme's compiler team is where I can do my best work."}`)
-	after, err := f.svc.RegenerateParagraph(ctx, id, letters.PartWhy, 1)
+	after, err := f.svc.RegenerateParagraph(ctx, id, letters.PartBody, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after.WhyOptions[1] != "Acme's compiler team is where I can do my best work." {
-		t.Fatalf("why[1] = %q", after.WhyOptions[1])
+	if after.Body[1] != "Acme's compiler team is where I can do my best work." {
+		t.Fatalf("body[1] = %q", after.Body[1])
 	}
-	after.WhyOptions[1] = before.WhyOptions[1]
+	after.Body[1] = before.Body[1]
 	if fmtDraft(after) != fmtDraft(before) {
 		t.Fatalf("other paragraphs changed:\nbefore %+v\nafter  %+v", before, after)
 	}
 	req := f.ai.Requests()[1]
-	if !strings.Contains(allText(req), before.Opening) || !strings.Contains(allText(req), before.WhyOptions[1]) {
+	if !strings.Contains(allText(req), before.Opening) || !strings.Contains(allText(req), before.Body[1]) {
 		t.Fatal("the rewrite request must carry the current draft as context")
 	}
 	stored, _ := f.svc.CurrentDraft(ctx, id)
-	if stored.WhyOptions[1] != "Acme's compiler team is where I can do my best work." {
-		t.Fatalf("the regenerated paragraph wasn't saved: stored why[1] = %q", stored.WhyOptions[1])
+	if stored.Body[1] != "Acme's compiler team is where I can do my best work." {
+		t.Fatalf("the regenerated paragraph wasn't saved: stored body[1] = %q", stored.Body[1])
 	}
 }
 
@@ -319,7 +325,7 @@ func TestR22_RegenerateRejectsPlaceholdersAndBadTargets(t *testing.T) {
 	for _, bad := range []struct {
 		part letters.Part
 		i    int
-	}{{letters.PartWhy, 3}, {letters.PartBody, 5}, {"signature", 0}} {
+	}{{"why", 0}, {letters.PartBody, 2}, {"signature", 0}} {
 		if _, err := f.svc.RegenerateParagraph(ctx, id, bad.part, bad.i); apperr.CodeOf(err) != apperr.CodeInvalid {
 			t.Errorf("target %v/%d: err = %v, want invalid", bad.part, bad.i, err)
 		}
@@ -335,19 +341,20 @@ func TestR22_SaveDraftKeepsEditsAndValidates(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.Opening = "My own opening for Acme."
-	d.ChosenWhy = 2
+	d.Body = append(d.Body, "A third paragraph of my own.")
 	if _, err := f.svc.SaveDraft(ctx, id, d); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := f.svc.CurrentDraft(ctx, id)
-	if got.Opening != "My own opening for Acme." || got.ChosenWhy != 2 {
+	if got.Opening != "My own opening for Acme." || len(got.Body) != 3 {
 		t.Fatalf("draft = %+v", got)
 	}
-	d.ChosenWhy = 7
-	if _, err := f.svc.SaveDraft(ctx, id, d); apperr.CodeOf(err) != apperr.CodeInvalid {
-		t.Fatalf("out-of-range why choice accepted: %v", err)
+	for _, body := range [][]string{nil, {"1", "2", "3", "4", "5", "6"}} {
+		d.Body = body
+		if _, err := f.svc.SaveDraft(ctx, id, d); apperr.CodeOf(err) != apperr.CodeInvalid {
+			t.Fatalf("%d body paragraphs accepted: %v", len(body), err)
+		}
 	}
-	d.ChosenWhy = 0
 	d.Body = []string{strings.Repeat("x", 6000)}
 	if _, err := f.svc.SaveDraft(ctx, id, d); apperr.CodeOf(err) != apperr.CodeInvalid {
 		t.Fatalf("oversized paragraph accepted: %v", err)
@@ -386,15 +393,15 @@ func TestR22_ApproveWithoutDraftFails(t *testing.T) {
 	}
 }
 
-func TestR21_ToPDFUsesChosenWhyAndProfile(t *testing.T) {
+func TestR21_ToPDFUsesThePartsAndProfile(t *testing.T) {
 	d := letters.Draft{
-		Salutation: "Dear Hiring Team,", Opening: "Open.", WhyOptions: []string{"Why A.", "Why B.", "Why C."},
-		ChosenWhy: 1, Body: []string{"Body."}, Closing: "Close.", SignOff: "Sincerely,",
+		Salutation: "Dear Hiring Team,", Opening: "Open.",
+		Body: []string{"Body A.", "Body B."}, Closing: "Close.", SignOff: "Sincerely,",
 	}
 	app := store.Application{Company: "Acme", Location: "Remote"}
 	p := profile.Profile{FullName: "Ada Lovelace", Email: "ada@example.com", Phone: "123", Location: "London"}
 	l := letters.ToPDF(d, p, app, time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC))
-	if strings.Join(l.Paragraphs, "|") != "Open.|Why B.|Body.|Close." {
+	if strings.Join(l.Paragraphs, "|") != "Open.|Body A.|Body B.|Close." {
 		t.Fatalf("paragraphs = %q", l.Paragraphs)
 	}
 	if l.Name != "Ada Lovelace" || l.Signature != "Ada Lovelace" || !strings.Contains(l.Contact, "ada@example.com") || l.Date != "2 November 2026" {

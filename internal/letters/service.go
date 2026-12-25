@@ -22,8 +22,9 @@ import (
 	"github.com/bot-bbio/legaj/internal/store"
 )
 
-// Draft is a letter awaiting review: the user picks one of the three why
-// paragraphs, edits, and approves (R22).
+// Draft is a letter awaiting review: the user edits it, rewrites a
+// paragraph or approves it (R22). A new draft is V1's four paragraphs: the
+// opening, two body paragraphs and the closing (R91).
 type Draft struct {
 	// Rev identifies the generation this draft came from: a random number
 	// made when the draft is generated and kept through edits. A save must
@@ -33,8 +34,6 @@ type Draft struct {
 	Rev        int64    `json:"rev"`
 	Salutation string   `json:"salutation"`
 	Opening    string   `json:"opening"`
-	WhyOptions []string `json:"whyOptions"`
-	ChosenWhy  int      `json:"chosenWhy"`
 	Body       []string `json:"body"`
 	Closing    string   `json:"closing"`
 	SignOff    string   `json:"signOff"`
@@ -57,6 +56,9 @@ type Config struct {
 	// SkipReview reports the Skip-review setting: Generate then makes the
 	// PDF without waiting for review (R23). nil means review is on.
 	SkipReview func(ctx context.Context) bool
+	// OmitDataLine drops Strict Mandate 4 from letter prompts. Only the
+	// letter evaluation's no-mandate-4 arm sets it (R96, D94).
+	OmitDataLine bool
 }
 
 // Service drafts and stores letters.
@@ -82,13 +84,24 @@ func (s *Service) loadApp(ctx context.Context, appID int64) (store.Application, 
 }
 
 // Draft writes a new draft for an application and saves it as the
-// application's current draft. Output that fails the schema or the
-// placeholder/company check is retried once with the reason (R21, U7).
+// application's current draft. A reply that doesn't split into V1's shape
+// or fails a check is retried once with the reason (R21, R91, U7). When no
+// draft can be had, the reason is stored on the application until the
+// next draft succeeds (R91).
 func (s *Service) Draft(ctx context.Context, appID int64) (Draft, error) {
 	app, err := s.loadApp(ctx, appID)
 	if err != nil {
 		return Draft{}, err
 	}
+	d, err := s.draft(ctx, app)
+	if err != nil {
+		s.recordFailure(ctx, appID, err)
+		return Draft{}, err
+	}
+	return d, nil
+}
+
+func (s *Service) draft(ctx context.Context, app store.Application) (Draft, error) {
 	p, err := s.cfg.Profile.Get(ctx)
 	if err != nil {
 		return Draft{}, err
@@ -104,11 +117,17 @@ func (s *Service) Draft(ctx context.Context, appID int64) (Draft, error) {
 	if err != nil {
 		return Draft{}, err
 	}
-	var a answer
+	var d Draft
 	var model string
 	reason := ""
 	for attempt := 1; attempt <= 2; attempt++ {
-		a, model, reason, err = s.attempt(ctx, app, p, tpl, rule, reason)
+		d, model, reason, err = s.attempt(ctx, app, p, tpl, rule, reason)
+		if apperr.CodeOf(err) == apperr.CodeAIInvalidOutput && attempt == 1 {
+			// Declined, cut off or empty: worth one more try, and if that
+			// fails too, its own message says so.
+			reason = "it came back empty or cut off."
+			continue
+		}
 		if err != nil {
 			return Draft{}, err
 		}
@@ -118,25 +137,39 @@ func (s *Service) Draft(ctx context.Context, appID int64) (Draft, error) {
 	}
 	if reason != "" {
 		return Draft{}, apperr.Wrap(errors.New("letter draft rejected twice: "+reason), apperr.CodeAIInvalidOutput,
-			"Gemini's letter didn't pass LeGaJ's checks twice. Try generating it again.")
+			"Gemini's letter didn't pass LeGaJ's checks twice: "+reason+" Try generating it again.")
 	}
-	d := draftOf(a)
 	// A letter that overflows one page is redrafted shorter once; if that
 	// one overflows too, fails a check or can't be had, the first is kept
 	// and flagged (R72). A cancelled request fails the save just below.
 	if d.TooLong = s.overflows(d, p, app); d.TooLong {
 		shorter, shorterModel, reason, err := s.attempt(ctx, app, p, tpl, rule, shorterNote(ToPDF(d, p, app, s.cfg.Now())))
 		if err == nil && reason == "" {
-			d, model = draftOf(shorter), shorterModel
+			d, model = shorter, shorterModel
 			d.TooLong = s.overflows(d, p, app)
 		}
 	}
-	rev, err := s.saveDraft(ctx, appID, d, model)
+	rev, err := s.saveDraft(ctx, app.ID, d, model)
 	if err != nil {
 		return Draft{}, err
 	}
 	d.Rev = rev
 	return d, nil
+}
+
+// recordFailure stores why a draft couldn't be had, in the words the user
+// is shown (R91). A draft its caller cancelled isn't a failure, and a
+// deleted application has nowhere to show one. The draft's own error is
+// what the caller reports, so a failure to record this is left alone.
+func (s *Service) recordFailure(ctx context.Context, appID int64, err error) {
+	if ctx.Err() != nil || apperr.CodeOf(err) == apperr.CodeNotFound {
+		return
+	}
+	_ = events.Mutate(ctx, s.cfg.DB, s.cfg.Bus, events.Change(events.EntityApplication, appID), func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE applications SET letter_failure = ? WHERE id = ? AND deleted_at IS NULL`,
+			apperr.UserMessage(err), appID)
+		return err
+	})
 }
 
 // shorterNote is the retry reason for a letter l that overflowed one page.
@@ -148,50 +181,36 @@ func shorterNote(l pdf.Letter) string {
 	for _, para := range l.Paragraphs {
 		words += len(strings.Fields(para))
 	}
-	return fmt.Sprintf("it doesn't fit on one page: its opening, first why paragraph, body and closing came to %d words. "+
-		"Write it again so those come to at most %d words, keeping the same structure, even if that's shorter than the TEMPLATE.",
+	return fmt.Sprintf("it doesn't fit on one page: its four paragraphs came to %d words. "+
+		"Write it again so they come to at most %d words, keeping the same structure, even if that's shorter than the TEMPLATE.",
 		words, words*4/5)
 }
 
-func draftOf(a answer) Draft {
-	return Draft{
-		Salutation: a.Salutation, Opening: a.Opening, WhyOptions: a.WhyOptions,
-		Body: a.Body, Closing: a.Closing, SignOff: a.SignOff,
-	}
-}
-
-// overflows reports whether the letter, with its chosen why paragraph,
-// needs more than one page (R72). Other rendering problems are left to
+// overflows reports whether the letter needs more than one page (R72). Other rendering problems are left to
 // approval, which names them.
 func (s *Service) overflows(d Draft, p profile.Profile, app store.Application) bool {
 	_, _, err := pdf.Fit(ToPDF(d, p, app, s.cfg.Now()))
 	return errors.Is(err, pdf.ErrDoesntFit)
 }
 
-// attempt makes one AI call and returns the letter with the model that
-// wrote it (R68). A schema failure or a failed check comes back as a reason
-// to retry; any other error is returned as is.
-func (s *Service) attempt(ctx context.Context, app store.Application, p profile.Profile, tpl Template, rule CompanyRule, retryReason string) (a answer, model, reason string, err error) {
-	prompt, err := userPrompt(app, p, tpl, retryReason)
+// attempt makes one AI call, V1's bare request (R90), and returns the
+// split letter with the model that wrote it (R68). A reply that doesn't
+// split or fails a check comes back as a reason to retry; an AI error is
+// returned as is.
+func (s *Service) attempt(ctx context.Context, app store.Application, p profile.Profile, tpl Template, rule CompanyRule, retryReason string) (d Draft, model, reason string, err error) {
+	prompt, err := letterPrompt(app, p, tpl, promptOptions{retryReason: retryReason, noDataLine: s.cfg.OmitDataLine})
 	if err != nil {
-		return answer{}, "", "", apperr.Wrap(err, apperr.CodeInternal, apperr.GenericMessage)
+		return Draft{}, "", "", apperr.Wrap(err, apperr.CodeInternal, apperr.GenericMessage)
 	}
-	temp := 0.9 // variety between letters (C20); grounding comes from the prompt
-	resp, err := s.cfg.AI.Generate(ctx, ai.Request{
-		Model: s.cfg.Model(ctx), System: systemPrompt, Parts: []ai.Part{ai.Text(prompt)},
-		Temperature: &temp, Schema: []byte(outputSchema),
-	})
-	if apperr.CodeOf(err) == apperr.CodeAIInvalidOutput {
-		return answer{}, "", "it didn't match the required JSON shape (for example, exactly three why paragraphs).", nil
-	}
+	resp, err := s.cfg.AI.Generate(ctx, ai.Request{Model: s.cfg.Model(ctx), Parts: []ai.Part{ai.Text(prompt)}})
 	if err != nil {
-		return answer{}, "", "", err
+		return Draft{}, "", "", err
 	}
-	a, err = decodeAnswer(resp.Text)
-	if err != nil {
-		return answer{}, "", "it wasn't the expected JSON.", nil
+	d, reason = SplitLetter(resp.Text)
+	if reason != "" {
+		return Draft{}, "", reason, nil
 	}
-	return a, resp.Model, check(a, app, p, rule), nil
+	return d, resp.Model, check(d, app, p, rule), nil
 }
 
 // saveDraft stores d, written by model, as the application's only current
@@ -214,6 +233,10 @@ func (s *Service) saveDraft(ctx context.Context, appID int64, d Draft, model str
 		}
 		if live == 0 {
 			return errNotFound // deleted while the draft was being written (R13)
+		}
+		// A draft clears the reason the last one failed (R91).
+		if _, err := tx.ExecContext(ctx, `UPDATE applications SET letter_failure = '' WHERE id = ?`, appID); err != nil {
+			return apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't save the draft.")
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM documents WHERE application_id = ? AND kind = 'letter' AND status = 'draft'`, appID); err != nil {
 			return apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't save the draft.")
@@ -322,18 +345,11 @@ func (s *Service) currentDraft(ctx context.Context, appID int64) (int64, Draft, 
 	return id, d, nil
 }
 
-// ToPDF assembles the letter: the chosen why paragraph follows the opening,
-// then the body and closing; the header comes from the profile.
+// ToPDF assembles the letter: the opening, the body and the closing, under
+// the greeting; the header and the name below the sign-off come from the
+// profile (R72).
 func ToPDF(d Draft, p profile.Profile, app store.Application, date time.Time) pdf.Letter {
-	why := ""
-	if d.ChosenWhy >= 0 && d.ChosenWhy < len(d.WhyOptions) {
-		why = d.WhyOptions[d.ChosenWhy]
-	}
-	paras := []string{d.Opening}
-	if why != "" {
-		paras = append(paras, why)
-	}
-	paras = append(append(paras, d.Body...), d.Closing)
+	paras := append(append([]string{d.Opening}, d.Body...), d.Closing)
 	return pdf.Letter{
 		Name:       p.FullName,
 		Contact:    joinNonEmpty(" · ", p.Email, p.Phone, p.Location),

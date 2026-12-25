@@ -236,8 +236,9 @@ type Sample struct {
 	Run      int
 	Model    string
 	Text     string
-	// Split is "ok" or "failed" when the arm's reply went through the
-	// letter splitter, "" when it didn't.
+	// Split is "ok" or "failed": whether the draft's first reply split
+	// into a greeting, four paragraphs and a sign-off (R91); "" when it
+	// wasn't measured.
 	Split string
 	Err   string
 }
@@ -299,6 +300,14 @@ func Summarize(scored []Scored, arm string) ArmSummary {
 		if s.Arm != arm {
 			continue
 		}
+		// The split rate counts every first reply, also those of drafts
+		// that then failed (R91's live check).
+		if s.Split != "" {
+			sum.SplitTried++
+			if s.Split == "ok" {
+				sum.SplitOK++
+			}
+		}
 		if s.Err != "" {
 			sum.Failed++
 			continue
@@ -306,12 +315,6 @@ func Summarize(scored []Scored, arm string) ArmSummary {
 		sum.Letters++
 		if s.Model != "" && !slices.Contains(sum.Models, s.Model) {
 			sum.Models = append(sum.Models, s.Model)
-		}
-		if s.Split != "" {
-			sum.SplitTried++
-			if s.Split == "ok" {
-				sum.SplitOK++
-			}
 		}
 		if !s.BodyFound {
 			sum.NoBody++

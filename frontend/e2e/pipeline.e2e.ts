@@ -205,6 +205,38 @@ for (const viewport of VIEWPORTS) {
         }
         await expectAllHandled(page);
       });
+
+      test('R84: the Interviews section starts a follow-up, with its kind picker open', async ({ page }) => {
+        await openPipeline(page);
+        // The fourth body row (fixture i = 3) is at Interviewing, with a round coming up and one past.
+        await page.getByRole('table', { name: 'Applications' }).getByRole('row').nth(4).locator('[data-field="role"]').click();
+        await page.getByRole('tab', { name: 'Interviews' }).click();
+        const followups = page.getByRole('tabpanel', { name: 'Interviews' }).getByRole('region', { name: 'Follow-ups' });
+        const start = followups.getByRole('form', { name: 'Write a follow-up' });
+        const round = start.getByRole('combobox', { name: 'Round' });
+        await expect(round).toBeDisabled();
+        await start.getByRole('combobox', { name: 'Kind' }).selectOption('thank_you');
+        await expect(round.locator('option')).toHaveText(['No round', /^Video · /, /^Phone · /]);
+        await round.selectOption({ index: 2 });
+        await start.getByRole('button', { name: 'Write' }).click();
+
+        const item = followups.getByRole('article', { name: /^Thank-you: / });
+        const kind = item.getByRole('combobox', { name: 'Kind' });
+        await expect(kind).toHaveValue('thank_you');
+        await kind.selectOption('check_in');
+        await expect(followups.getByRole('article', { name: /^Check-in: / }).getByRole('combobox', { name: 'Kind' })).toHaveValue(
+          'check_in',
+        );
+        await expect(followups.getByRole('article')).toHaveCount(1);
+        await expect(followups.getByRole('textbox', { name: 'Message' })).toBeVisible();
+        await expect(start).toBeVisible();
+        expect(await horizontalOverflow(page)).toEqual([]);
+        expect(await sideColumns(page)).toEqual([]);
+        expect(await unstyledFields(page)).toEqual([]);
+        await followups.getByRole('combobox', { name: 'Kind' }).first().scrollIntoViewIfNeeded();
+        await snapshot(page, 'job-interviews-followups', scheme);
+        await expectAllHandled(page);
+      });
     });
   }
 }

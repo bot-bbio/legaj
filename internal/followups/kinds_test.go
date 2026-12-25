@@ -585,3 +585,58 @@ func TestR84_NoDueItemSurvivesASwitch(t *testing.T) {
 		t.Fatal("a draft that answers no due item cleared the nudge")
 	}
 }
+
+// TestR84_StoredEditedDraftSaysSo: Draft says when a stored draft's text is
+// no longer what its kind's template renders, so the composer asks
+// "Replace your draft?" before a switch replaces it, even in a new session.
+// A fresh draft, and one a switch just rendered, are never edited.
+func TestR84_StoredEditedDraftSaysSo(t *testing.T) {
+	f, _ := newKinds(t)
+	app := f.applied(t, "Acme", store.StageInterviewing, f.now.AddDate(0, 0, -8))
+	round := f.round(t, app, f.now.Add(-3*time.Hour), `[{"name":"Grace Hopper","email":"grace@example.com"}]`)
+
+	fresh := f.draft(t, followups.KindThankYou, app, round)
+	if fresh.Edited {
+		t.Fatalf("a fresh draft says it was edited: %+v", fresh)
+	}
+	// Stored as rendered, with only the recipient changed: not edited.
+	in := input(fresh)
+	in.To = "hiring@acme.example"
+	if _, err := f.svc.SaveDraft(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.draft(t, followups.KindThankYou, app, round); got.Edited || got.To != in.To {
+		t.Fatalf("a draft stored as rendered: %+v, want not edited", got)
+	}
+
+	// The body or the subject changed: edited.
+	body := in
+	body.Body = "My own words."
+	if _, err := f.svc.SaveDraft(ctx, body); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.draft(t, followups.KindThankYou, app, round); !got.Edited || got.Body != body.Body {
+		t.Fatalf("a stored draft with its own body: %+v, want edited", got)
+	}
+	subject := in
+	subject.Subject = "My own subject"
+	if _, err := f.svc.SaveDraft(ctx, subject); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.draft(t, followups.KindThankYou, app, round); !got.Edited || got.Subject != subject.Subject {
+		t.Fatalf("a stored draft with its own subject: %+v, want edited", got)
+	}
+
+	// A switch renders the new kind's template: not edited, and the due
+	// item opens the switched draft as stored, still not edited.
+	sw, err := f.svc.Switch(ctx, subject, followups.KindCheckIn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sw.Edited {
+		t.Fatalf("a switched draft says it was edited: %+v", sw)
+	}
+	if got := f.draft(t, followups.KindThankYou, app, round); got.Kind != followups.KindCheckIn || got.Edited || got.Body != sw.Body {
+		t.Fatalf("the thank-you's due item opens %+v, want the switched check-in, not edited", got)
+	}
+}

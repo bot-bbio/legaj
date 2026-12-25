@@ -51,7 +51,9 @@ type DraftInput struct {
 }
 
 // DraftView is a draft with what must be fixed before sending (R27) and
-// what the user should know (R29).
+// what the user should know (R29). Edited says a stored draft's subject or
+// body is no longer what its kind's template renders (R84), so the composer
+// asks before a kind switch replaces it.
 type DraftView struct {
 	Kind     Kind     `json:"kind"`
 	AppID    int64    `json:"appId"`
@@ -60,6 +62,7 @@ type DraftView struct {
 	Subject  string   `json:"subject"`
 	Body     string   `json:"body"`
 	Due      DueRef   `json:"due"`
+	Edited   bool     `json:"edited"`
 	Problems []string `json:"problems"`
 	Warnings []string `json:"warnings"`
 }
@@ -253,11 +256,27 @@ func (s *Service) Draft(ctx context.Context, k Kind, appID, roundID int64) (Draf
 		return DraftView{}, readErr(err)
 	}
 	if id != 0 {
-		return view(saved), nil
+		v := view(saved)
+		v.Edited = s.edited(ctx, saved)
+		return v, nil
 	}
 	in := s.fresh(ctx, k, appID, roundID, sub)
 	in.Due = due
 	return view(in), nil
+}
+
+// edited reports whether a stored draft's subject or body differs from what
+// its own kind's template renders for it now (R84). It errs toward asking:
+// a template or a value changed since the draft was stored also counts, and
+// so does a draft whose job or round can't be read, so no text is ever
+// replaced without asking.
+func (s *Service) edited(ctx context.Context, saved DraftInput) bool {
+	sub, err := s.target(ctx, saved.Kind, saved.AppID, saved.RoundID)
+	if err != nil {
+		return true
+	}
+	r := s.fresh(ctx, saved.Kind, saved.AppID, saved.RoundID, sub)
+	return r.Subject != saved.Subject || r.Body != saved.Body
 }
 
 func validate(in DraftInput) error {

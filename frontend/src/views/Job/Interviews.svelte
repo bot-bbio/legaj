@@ -1,16 +1,18 @@
 <script lang="ts">
   /**
-   * The job's interviews (R30), its follow-ups (R28, R73) and its questions
-   * to ask (R85). A follow-up that's due opens here with its draft showing,
-   * in the same composer as the Interviews tab's Follow-ups, so Pipeline's
-   * Follow up lands ready to send. Questions to ask show at every stage,
-   * with or without rounds. Rounds are added and edited in the Interviews
-   * tab.
+   * The job's interviews (R30), its follow-ups (R28, R73, R84) and its
+   * questions to ask (R85). A follow-up that's due opens here with its draft
+   * showing, in the same composer as the Interviews tab's Follow-ups, so
+   * Pipeline's Follow up lands ready to send. Any kind can also be started
+   * here, with or without one of the job's rounds; it joins the list until
+   * it's logged. Questions to ask show at every stage, with or without
+   * rounds. Rounds are added and edited in the Interviews tab.
    */
   import FollowUpComposer from '../../components/FollowUpComposer.svelte';
+  import FollowUpStart from '../../components/FollowUpStart.svelte';
   import QuestionsPanel from '../../components/QuestionsPanel.svelte';
   import SendWith from '../../components/SendWith.svelte';
-  import type { ApplicationRow } from '../../lib/api';
+  import type { ApplicationRow, FollowupKind } from '../../lib/api';
   import { FollowupSession, followupKey } from '../../lib/followups.svelte';
   import { kindLabel, userZone, wallClock, yourTime } from '../../lib/interviews';
   import { dueStore } from '../../lib/stores/due';
@@ -26,22 +28,39 @@
   const due = $derived($dueStore.status === 'ready' ? $dueStore.data.filter((d) => d.appId === row.id) : []);
 
   const session = new FollowupSession();
+  const started = $derived(session.shown(due).filter((s) => s.item.appId === row.id));
+  const listed = $derived(due.length > 0 || started.length > 0);
   const myZone = userZone();
+
+  function write(kind: FollowupKind, roundId: number): void {
+    void session.start({
+      kind,
+      appId: row.id,
+      roundId,
+      company: row.company,
+      role: row.role,
+      interviewer: '',
+      dueSince: '',
+      daysSince: 0,
+    });
+  }
 </script>
 
 <div class="interviews">
-  {#if due.length > 0}
-    <section aria-labelledby="job-followups">
-      <div class="followups-head">
-        <h2 id="job-followups">Follow-ups</h2>
-        <SendWith />
-      </div>
-      <p class="muted">LeGaJ opens the draft in your mail client; you press Send there.</p>
-      {#each due as d (followupKey(d))}
-        <FollowUpComposer {session} due={d} open />
-      {/each}
-    </section>
-  {/if}
+  <section aria-labelledby="job-followups">
+    <div class="followups-head">
+      <h2 id="job-followups">Follow-ups</h2>
+      {#if listed}<SendWith />{/if}
+    </div>
+    {#if listed}<p class="muted">LeGaJ opens the draft in your mail client; you press Send there.</p>{/if}
+    {#each due as d (followupKey(d))}
+      <FollowUpComposer {session} due={d} open />
+    {/each}
+    {#each started as s (s.id)}
+      <FollowUpComposer {session} due={s.item} />
+    {/each}
+    <FollowUpStart {rounds} onwrite={write} />
+  </section>
 
   {#if $roundsStore.status === 'loading'}
     <p class="muted">Loading…</p>

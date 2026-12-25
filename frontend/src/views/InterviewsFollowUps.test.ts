@@ -36,6 +36,7 @@ const draftFor = (d: DueView, problems: string[] = []): FollowupDraft => ({
   subject: `About ${d.company}`,
   body: `Hello ${d.company}`,
   due: { kind: d.kind, roundId: d.roundId },
+  edited: false,
   problems,
   warnings: [],
 });
@@ -69,7 +70,7 @@ beforeEach(() => {
     const d = [nudge, thanks, flagged].find((x) => x.appId === appId) ?? nudge;
     return Promise.resolve(draftFor(d, d === flagged ? ['Fill in {interviewer} before sending.'] : []));
   });
-  api.saveFollowupDraft.mockImplementation((d) => Promise.resolve({ ...d, problems: [], warnings: [] }));
+  api.saveFollowupDraft.mockImplementation((d) => Promise.resolve({ ...d, edited: false, problems: [], warnings: [] }));
 });
 
 describe('R73 Interviews has Upcoming, Follow-ups and Past', () => {

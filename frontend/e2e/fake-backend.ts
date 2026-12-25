@@ -4,8 +4,8 @@
  * The Wails bindings call `window.go.main.<API>.<Method>()` and
  * `window.runtime.*`, so the suite serves the real production build and
  * defines those objects before the app loads. Reads return the typed data
- * below; the one write the suite makes, a stage change, succeeds and
- * changes nothing. A call the fake doesn't handle is rejected and recorded in
+ * below; the writes the suite makes (a stage change, a follow-up draft
+ * saved or switched) succeed and change nothing. A call the fake doesn't handle is rejected and recorded in
  * `window.__legajUnhandled`, which `expectAllHandled` turns into a failure
  * naming the method, instead of a mysterious blank screen.
  */
@@ -113,6 +113,7 @@ export async function installFakeBackend(page: Page, data: FakeData): Promise<vo
       AnswersAPI: { Bank: () => d.bank, List: () => [] },
       FollowupsAPI: {
         Due: () => d.due,
+        // A fresh draft, answering the due item its kind and round answer (R84).
         Draft: (kind, appId, roundId) => ({
           kind,
           appId,
@@ -120,6 +121,23 @@ export async function installFakeBackend(page: Page, data: FakeData): Promise<vo
           to: '',
           subject: 'Following up on my application',
           body: 'Hello,\n\nI applied last week and wanted to follow up.\n\nBest regards,\nAlex Rivera',
+          due:
+            kind === 'applied_nudge' || kind === 'check_in'
+              ? { kind, roundId: 0 }
+              : kind === 'thank_you' && roundId !== 0
+                ? { kind, roundId }
+                : { kind: 'none', roundId: 0 },
+          edited: false,
+          problems: [],
+          warnings: [],
+        }),
+        SaveDraft: (input) => ({ ...(input as Record<string, unknown>), edited: false, problems: [], warnings: [] }),
+        // The same draft as the new kind; a nudge has no round.
+        Switch: (input, kind) => ({
+          ...(input as Record<string, unknown>),
+          kind,
+          roundId: kind === 'applied_nudge' ? 0 : (input as { roundId: number }).roundId,
+          edited: false,
           problems: [],
           warnings: [],
         }),

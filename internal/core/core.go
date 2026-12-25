@@ -383,7 +383,7 @@ func (c *Core) open(ctx context.Context) (store.Startup, error) {
 		DB: db, Bus: c.Bus, AI: svc.AI, Profile: svc.Profile, Machine: svc.Stages, Model: svc.model, Now: c.Now,
 	})
 	svc.Followups = followups.NewService(followups.Config{
-		DB: db, Bus: c.Bus, Now: c.Now, Days: svc.followUpDays, Profile: svc.Profile,
+		DB: db, Bus: c.Bus, Now: c.Now, Days: svc.followUpDays, Profile: svc.Profile, AI: svc.AI, Model: svc.model,
 	})
 	svc.Interviews = interviews.NewService(interviews.Config{
 		DB: db, Bus: c.Bus, Machine: svc.Stages, Now: c.Now, AI: svc.AI, Profile: svc.Profile, Model: svc.model,

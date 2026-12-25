@@ -78,6 +78,19 @@ func (f *FollowupsAPI) Switch(in followups.DraftInput, kind string) (followups.D
 	return d, f.app.public("FollowupsAPI.Switch", err)
 }
 
+// Guide rewrites the draft with Gemini the way direction asks ("Guide it",
+// R87): in is the draft as the composer shows it, unsaved edits included.
+// The rewrite is stored with its model; on any failure the stored draft is
+// unchanged and the error says why.
+func (f *FollowupsAPI) Guide(in followups.DraftInput, direction string) (followups.DraftView, error) {
+	_, svc, err := f.app.services()
+	if err != nil {
+		return followups.DraftView{}, err
+	}
+	d, err := svc.Followups.Guide(f.app.ctx, in, direction)
+	return d, f.app.public("FollowupsAPI.Guide", err)
+}
+
 // OpenCompose saves the draft and opens a compose window in the chosen
 // mail client (R29). Nothing is sent: the user presses Send there.
 func (f *FollowupsAPI) OpenCompose(in followups.DraftInput, client string) error {

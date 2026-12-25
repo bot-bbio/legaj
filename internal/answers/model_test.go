@@ -11,7 +11,7 @@ import (
 func TestR68_AnswerSetRecordsTheModel(t *testing.T) {
 	f := newFixture(t)
 	id := f.app(t, "Acme", "Acme builds engines.", store.MaterialsAnswers)
-	f.ai.Push(reply(t, words(120, "Acme"), words(80, "Acme"), words(160, "Acme")))
+	f.ai.Push(reply(t, words(120, "Acme")))
 	a, err := f.svc.Generate(ctx, id, "")
 	if err != nil {
 		t.Fatal(err)
@@ -27,7 +27,7 @@ func TestR68_AnswerSetRecordsTheModel(t *testing.T) {
 	// Answering the same question again replaces the options, and the
 	// model with them.
 	f.ai.Model = "gemini-9.9-flash"
-	f.ai.Push(reply(t, words(120, "Acme"), words(80, "Acme"), words(160, "Acme")))
+	f.ai.Push(reply(t, words(120, "Acme")))
 	again, err := f.svc.Generate(ctx, id, "")
 	if err != nil {
 		t.Fatal(err)

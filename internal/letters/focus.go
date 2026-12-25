@@ -227,10 +227,10 @@ func decodePick(s string) FocusPick {
 	}
 }
 
-// storedPick reads the job page's pick for an application.
-func (s *Service) storedPick(ctx context.Context, appID int64) (FocusPick, error) {
+// loadPick reads the job page's pick for an application.
+func loadPick(ctx context.Context, db *store.DB, appID int64) (FocusPick, error) {
 	var raw string
-	err := s.cfg.DB.Reader().QueryRowContext(ctx, `SELECT letter_focus FROM applications WHERE id = ? AND deleted_at IS NULL`, appID).Scan(&raw)
+	err := db.Reader().QueryRowContext(ctx, `SELECT letter_focus FROM applications WHERE id = ? AND deleted_at IS NULL`, appID).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return FocusPick{}, errNotFound
 	}
@@ -240,13 +240,15 @@ func (s *Service) storedPick(ctx context.Context, appID int64) (FocusPick, error
 	return decodePick(raw), nil
 }
 
-// focusFor is the focus a draft for app uses.
-func (s *Service) focusFor(ctx context.Context, app store.Application, p profile.Profile) (Focus, error) {
-	prefs, err := s.Prefs(ctx)
+// LoadFocus is the focus a draft for app uses: Letter focus's answers and
+// the job page's pick, resolved for this job (R94). Answers use it too
+// (R97).
+func LoadFocus(ctx context.Context, db *store.DB, app store.Application, p profile.Profile) (Focus, error) {
+	prefs, err := loadPrefs(ctx, db)
 	if err != nil {
 		return Focus{}, err
 	}
-	pick, err := s.storedPick(ctx, app.ID)
+	pick, err := loadPick(ctx, db, app.ID)
 	if err != nil {
 		return Focus{}, err
 	}
@@ -263,7 +265,7 @@ func (s *Service) Focus(ctx context.Context, appID int64) (FocusView, error) {
 	if err != nil {
 		return FocusView{}, err
 	}
-	f, err := s.focusFor(ctx, app, p)
+	f, err := LoadFocus(ctx, s.cfg.DB, app, p)
 	if err != nil {
 		return FocusView{}, err
 	}

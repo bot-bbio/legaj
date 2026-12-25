@@ -9,7 +9,7 @@ type AnswersAPI struct {
 	app *App
 }
 
-// Generate drafts three answers to a question for an application; an empty
+// Generate drafts one answer to a question for an application; an empty
 // question means "Why this company?".
 func (a *AnswersAPI) Generate(appID int64, question string) (answers.Answer, error) {
 	_, svc, err := a.app.services()
@@ -18,6 +18,17 @@ func (a *AnswersAPI) Generate(appID int64, question string) (answers.Answer, err
 	}
 	out, err := svc.Answers.Generate(a.app.ctx, appID, question)
 	return out, a.app.public("AnswersAPI.Generate", err)
+}
+
+// Redo rewrites a draft answer as the instruction asks (R97); the
+// instruction isn't saved.
+func (a *AnswersAPI) Redo(id int64, current, instruction string) (answers.Answer, error) {
+	_, svc, err := a.app.services()
+	if err != nil {
+		return answers.Answer{}, err
+	}
+	out, err := svc.Answers.Redo(a.app.ctx, id, current, instruction)
+	return out, a.app.public("AnswersAPI.Redo", err)
 }
 
 // List returns an application's answers.

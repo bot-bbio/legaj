@@ -256,7 +256,10 @@ export const api = {
     LettersAPI.SetLetterFocus(appId, letters.FocusPick.createFrom(pick)),
   setMaterials: (id: number, materials: Materials): Promise<ApplicationRow> => PipelineAPI.SetMaterials(id, materials),
 
-  generateAnswers: (appId: number, question: string): Promise<Answer> => AnswersAPI.Generate(appId, question),
+  generateAnswer: (appId: number, question: string): Promise<Answer> => AnswersAPI.Generate(appId, question),
+  /** Rewrites a draft answer as the instruction asks (R97); the instruction isn't saved. */
+  redoAnswer: (id: number, current: string, instruction: string): Promise<Answer> =>
+    AnswersAPI.Redo(id, current, instruction),
   listAnswers: (appId: number): Promise<Answer[]> => AnswersAPI.List(appId),
   approveAnswer: (id: number, text: string): Promise<Answer> => AnswersAPI.Approve(id, text),
   deleteAnswer: (id: number): Promise<void> => AnswersAPI.Delete(id),

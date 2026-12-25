@@ -182,6 +182,20 @@ export function baseData(rows = 60): FakeData {
       .filter((a) => a.draftWaiting)
       .map((a) => ({ appId: a.id, company: a.company, role: a.role, status: 'draft', reason: '', model: 'gemini-3.1-flash-lite' })),
     bank: [],
+    answers: [
+      {
+        id: 1,
+        appId: 1,
+        question: 'Describe a time you turned messy shipment data into a decision your operations team acted on, and what changed afterwards.',
+        answer: '',
+        options: [
+          'At Northwind Traders International Logistics I rebuilt the weekly carrier scorecard in SQL and Power BI. Late deliveries had been argued about for months, with each region keeping its own spreadsheet. I merged the feeds, agreed one definition of late with the three regional managers, and published the scorecard every Monday. Within two quarters late deliveries fell by 18%, and the carrier reviews moved from blame to a short list of fixes each carrier owned.',
+        ],
+        status: 'draft',
+        inBank: false,
+        updated: '2026-11-02T09:00:00Z',
+      },
+    ],
     due: [],
     rounds: roundsFor(apps[3]),
     questions: apps[3] ? { [apps[3].id]: questions } : {},

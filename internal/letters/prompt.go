@@ -227,6 +227,10 @@ func linesOf(f Focus) focusLines {
 	return out
 }
 
+// FocusBlock is the focus in its delimited block, as every letter and
+// answer prompt carries it (R94, R97); "" when it holds nothing.
+func FocusBlock(f Focus) string { return linesOf(f).block() }
+
 // block is the focus in its block: the featured entries in order, the
 // roles to mention and the key skills; "" when it holds none of them.
 func (fl focusLines) block() string {

@@ -68,7 +68,7 @@ With **Skip review** on (Settings), generated letters go straight to PDF.
 
 ### Form answers
 
-On the job page's **Answers**, draft three answers to any application question ("Why this company?" if you leave it empty). If you've answered a similar question before, your answer bank suggests that answer first. Copy, edit and approve; approved answers are saved in the **Answer bank** in **Profile**.
+On the job page's **Answers**, draft an answer to any application question ("Why this company?" if you leave it empty). It leads with the experience the job's letter focus features. Type what to change and press **Redo with this** to rewrite it, as often as you like; **Undo** puts back the text from before the last redo. If you've answered a similar question before, your answer bank suggests that answer first. Copy, edit and approve; approved answers are saved in the **Answer bank** in **Profile**.
 
 ### Interviews and follow-ups
 

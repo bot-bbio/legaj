@@ -25,12 +25,13 @@ The app's window is drawn by Microsoft Edge WebView2, which keeps its own small 
 
 ### Google Gemini (when you use an AI feature, or a clip is missing details)
 
-When you parse a resume, generate a cover letter, regenerate a paragraph, draft form answers or ask for interview questions, LeGaJ sends a request straight from your computer to Google's Gemini API with your own key. A request contains:
+When you parse a resume, generate a cover letter, regenerate a paragraph, draft or redo a form answer or ask for interview questions, LeGaJ sends a request straight from your computer to Google's Gemini API with your own key. A request contains:
 
 - the job description of **that one application** (never other applications);
 - your profile: name, headline, target role, summary, experience, education, projects, research, skills and extra sections. Your **email, phone number, location and links are left out**;
 - for a cover letter, the template of your letter style and the letter's focus: the roles, projects or research it features (title and employer, or name), how many roles to mention and your key skills. The tags that choose them stay on your computer;
 - for regenerating a paragraph, the template and the letter as it stands;
+- for a form answer, the question and the job's focus, as for a cover letter; to redo an answer, also the answer as it stands and your instruction, which LeGaJ doesn't save;
 - for resume parsing, the resume file you chose.
 
 **Guide it, for a follow-up email.** Follow-up drafts start from LeGaJ's own templates, which need no key and send nothing. When you ask Gemini to rewrite one (a premade direction, or one you type), the request contains only the follow-up's kind, the company and role, the draft's subject and body as they are on screen, and your direction. No profile, job description, notes or contact details go with it beyond what you typed into the draft itself, such as your name under the sign-off. The recipient's address is never sent.

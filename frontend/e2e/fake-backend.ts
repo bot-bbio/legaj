@@ -47,6 +47,8 @@ export interface FakeData {
   stats: StatsView;
   reviewQueue: ReviewItem[];
   bank: Answer[];
+  /** Every job page's answers (R97: one draft, so the redo controls show). */
+  answers: Answer[];
   due: DueView[];
   rounds: RoundLists;
   /** Each application's questions to ask, by application ID (R85); none if absent. */
@@ -125,7 +127,7 @@ export async function installFakeBackend(page: Page, data: FakeData): Promise<vo
           tooLong: false,
         }),
       },
-      AnswersAPI: { Bank: () => d.bank, List: () => [] },
+      AnswersAPI: { Bank: () => d.bank, List: () => d.answers },
       FollowupsAPI: {
         Due: () => d.due,
         GmailAccount: () => d.gmailAccount,

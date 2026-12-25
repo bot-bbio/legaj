@@ -119,7 +119,7 @@ func (s *Service) draft(ctx context.Context, app store.Application) (Draft, erro
 	}
 	// The focus is worked out once, so a retry and a shorter redraft
 	// feature what the first try did (R94).
-	focus, err := s.focusFor(ctx, app, p)
+	focus, err := LoadFocus(ctx, s.cfg.DB, app, p)
 	if err != nil {
 		return Draft{}, err
 	}

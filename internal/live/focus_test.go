@@ -23,13 +23,11 @@ We are hiring a Research Analyst to design patient surveys, run the field resear
 You have 3+ years in applied research, you are at home with survey design and statistics, and you write clearly for people who aren't researchers.`
 )
 
-// TestLive_LetterFocus (R94, R69): with a profile tagged Research and
-// Sales whose current job is in sales, a research job's letter names the
-// Research-tagged employers (the two LeGaJ features) in at least 4 of 6
-// runs. If it fails, nothing is cut: the build stops and brings it to the
-// user (D101).
-func TestLive_LetterFocus(t *testing.T) {
-	w := newWriting(t, liveClient(t))
+// researchJob saves a profile tagged Research and Sales whose current job
+// is in sales, and adds the synthetic research job; R94's and R97's live
+// checks share them.
+func researchJob(t *testing.T, w *writing) int64 {
+	t.Helper()
 	ctx := liveCtx(t)
 	ym := func(y, m int) profile.YearMonth { return profile.YearMonth{Year: y, Month: m} }
 	if _, err := w.profile.Save(ctx, profile.Profile{
@@ -65,6 +63,18 @@ func TestLive_LetterFocus(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	return id
+}
+
+// TestLive_LetterFocus (R94, R69): with a profile tagged Research and
+// Sales whose current job is in sales, a research job's letter names the
+// Research-tagged employers (the two LeGaJ features) in at least 4 of 6
+// runs. If it fails, nothing is cut: the build stops and brings it to the
+// user (D101).
+func TestLive_LetterFocus(t *testing.T) {
+	w := newWriting(t, liveClient(t))
+	ctx := liveCtx(t)
+	id := researchJob(t, w)
 	focus, err := w.letters.Focus(ctx, id)
 	if err != nil {
 		t.Fatal(err)
@@ -96,5 +106,57 @@ func TestLive_LetterFocus(t *testing.T) {
 	}
 	if named < 4 {
 		t.Errorf("the body named both Research-tagged employers in %d of %d runs, want at least 4 (R94)", named, runs)
+	}
+}
+
+// focusEmployers are researchJob's profile's employers.
+var focusEmployers = []string{"Contoso Retail", "Lumen Labs", "Tidewater Institute", "Northwind Traders"}
+
+// firstEmployer is the employer the text names first, or "".
+func firstEmployer(text string, employers []string) string {
+	first, at := "", -1
+	for _, e := range employers {
+		if i := strings.Index(text, e); i >= 0 && (at < 0 || i < at) {
+			first, at = e, i
+		}
+	}
+	return first
+}
+
+// TestLive_AnswersLeadWithFeatured (R97, R69): on researchJob's profile, the
+// first employer an answer names is the job's featured one (Lumen Labs,
+// the newest Research-tagged role, not the current sales job) in at least
+// 4 of 6 runs of each of 2 questions.
+func TestLive_AnswersLeadWithFeatured(t *testing.T) {
+	w := newWriting(t, liveClient(t))
+	id := researchJob(t, w)
+	focus, err := w.letters.Focus(liveCtx(t), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(focus.Featured) == 0 || !strings.Contains(focus.Featured[0].Label, "Lumen Labs") {
+		t.Fatalf("the job's focus is %+v, want Lumen Labs featured first", focus.Focus)
+	}
+	const runs = 6
+	for _, question := range []string{"", "Tell us about a piece of work you are proud of."} {
+		led := 0
+		for run := 1; run <= runs; run++ {
+			time.Sleep(evalPause) // the free tier's requests per minute
+			// Each answer gets its own time limit.
+			a, err := w.answers.Generate(liveCtx(t), id, question)
+			if err != nil {
+				explain(t, "answering a form question", err)
+			}
+			text := a.Options[0]
+			first := firstEmployer(text, focusEmployers)
+			if first == "Lumen Labs" {
+				led++
+			}
+			// The answers are synthetic: they may go to the log.
+			t.Logf("%q run %d (first employer %q):\n%s", a.Question, run, first, text)
+		}
+		if led < 4 {
+			t.Errorf("%q: the first employer named was the featured one in %d of %d runs, want at least 4 (R97)", question, led, runs)
+		}
 	}
 }

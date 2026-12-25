@@ -2,7 +2,9 @@
   /**
    * Form answers for one job (R25, R74), at full width on its job page; it
    * replaces V2's Answers side panel. Typing a question first shows banked
-   * answers to similar questions; Generate drafts three options; an option
+   * answers to similar questions; Generate drafts one answer (R97), which
+   * can be edited, or redone with an instruction (not saved) as often as
+   * needed, Undo restoring the text before the last redo once. The answer
    * (edited or not) is approved into the answer bank, which lives in
    * Profile. Every answer has a Copy button for pasting into the form.
    */
@@ -26,10 +28,16 @@
   let message = $state('');
   let failure = $state('');
   let suggestions = $state<Suggestion[]>([]);
-  // Typed edits of draft options, by "<answer id>:<updated>:<option index>".
-  // Regenerating a question updates the same answer, so its new options
-  // (a new updated time) never show an edit typed over the old ones.
+  // Typed edits of draft answers, by "<answer id>:<updated>". Generating or
+  // redoing updates the same answer, so its new text (a new updated time)
+  // never shows an edit typed over the old one.
   let edits = $state<Record<string, string>>({});
+  // Each draft's instruction, kept only while this section is open (R97).
+  let instructions = $state<Record<number, string>>({});
+  // The text before each draft's last redo, until Undo uses it.
+  let undo = $state<Record<number, string | undefined>>({});
+
+  const MAX_INSTRUCTION = 200;
 
   // Banked answers to similar questions are offered before generating.
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -70,7 +78,7 @@
 
   const generate = (): Promise<void> =>
     run(async () => {
-      await api.generateAnswers(appId, question.trim());
+      await api.generateAnswer(appId, question.trim());
       question = '';
       suggestions = [];
       await answers.refresh();
@@ -82,12 +90,28 @@
       message = 'Copied.';
     });
 
-  const key = (a: Answer, i: number): string => `${a.id}:${a.updated}:${i}`;
-  const optionText = (a: Answer, i: number): string => edits[key(a, i)] ?? a.options[i] ?? '';
+  const key = (a: Answer): string => `${a.id}:${a.updated}`;
+  const draftText = (a: Answer): string => edits[key(a)] ?? a.options[0] ?? '';
 
-  const approve = (a: Answer, i: number): Promise<void> =>
+  const redo = (a: Answer): Promise<void> =>
     run(async () => {
-      await api.approveAnswer(a.id, optionText(a, i));
+      const before = draftText(a);
+      await api.redoAnswer(a.id, before, (instructions[a.id] ?? '').trim());
+      undo[a.id] = before;
+      await answers.refresh();
+    });
+
+  /** Puts back the text from before the last redo, once; Approve then uses it. */
+  function undoRedo(a: Answer): void {
+    const before = undo[a.id];
+    if (before === undefined) return;
+    edits[key(a)] = before;
+    undo[a.id] = undefined;
+  }
+
+  const approve = (a: Answer): Promise<void> =>
+    run(async () => {
+      await api.approveAnswer(a.id, draftText(a));
       message = 'Approved and saved to your answer bank in Profile.';
       await answers.refresh();
     });
@@ -119,7 +143,7 @@
   {/if}
 
   <div>
-    <button type="button" disabled={busy} onclick={generate}>Generate answers</button>
+    <button type="button" disabled={busy} onclick={generate}>Generate answer</button>
   </div>
 
   {#if message}<p class="notice" role="status">{message}</p>{/if}
@@ -143,24 +167,41 @@
             {#if a.inBank}<span class="badge">In answer bank</span>{/if}
           </div>
         {:else}
-          {#each a.options, i (i)}
-            <div class="option">
-              <textarea
+          <div class="option">
+            <textarea
+              autocomplete="off"
+              rows="6"
+              aria-label="Answer"
+              value={draftText(a)}
+              oninput={(e) => (edits[key(a)] = e.currentTarget.value)}
+              disabled={busy}
+            ></textarea>
+            <label class="field">
+              <span>What to change (not saved)</span>
+              <input
+                type="text"
                 autocomplete="off"
-                rows="5"
-                aria-label="Option {i + 1}"
-                value={optionText(a, i)}
-                oninput={(e) => (edits[key(a, i)] = e.currentTarget.value)}
+                maxlength={MAX_INSTRUCTION}
+                placeholder="For example: shorter, and mention the survey project"
+                value={instructions[a.id] ?? ''}
+                oninput={(e) => (instructions[a.id] = e.currentTarget.value)}
                 disabled={busy}
-              ></textarea>
-              <div class="actions">
-                <button type="button" class="secondary" disabled={busy} onclick={() => copy(optionText(a, i))}>
-                  Copy option {i + 1}
-                </button>
-                <button type="button" disabled={busy} onclick={() => approve(a, i)}>Approve option {i + 1}</button>
-              </div>
+              />
+            </label>
+            <div class="actions">
+              <button
+                type="button"
+                class="secondary"
+                disabled={busy || (instructions[a.id] ?? '').trim() === ''}
+                onclick={() => redo(a)}>Redo with this</button
+              >
+              {#if undo[a.id] !== undefined}
+                <button type="button" class="secondary" disabled={busy} onclick={() => undoRedo(a)}>Undo</button>
+              {/if}
+              <button type="button" class="secondary" disabled={busy} onclick={() => copy(draftText(a))}>Copy answer</button>
+              <button type="button" disabled={busy} onclick={() => approve(a)}>Approve answer</button>
             </div>
-          {/each}
+          </div>
           <button type="button" class="link" disabled={busy} onclick={() => remove(a)}>Delete this draft</button>
         {/if}
       </article>

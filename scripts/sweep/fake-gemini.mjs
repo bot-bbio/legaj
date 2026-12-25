@@ -74,7 +74,7 @@ function reply(schema, prompt) {
     };
   }
   if ('paragraph' in props) return { paragraph: `${filler} I keep my promises small and keep them often.` };
-  if ('answers' in props) return { answers: [filler, `${filler} That is the habit I want to keep.`, `${filler} It is also why this role appeals to me.`] };
+  if ('answer' in props) return { answer: filler };
   if ('questions' in props) {
     return {
       questions: [

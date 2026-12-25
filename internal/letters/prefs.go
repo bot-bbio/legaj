@@ -13,6 +13,7 @@ import (
 	"github.com/bot-bbio/legaj/internal/apperr"
 	"github.com/bot-bbio/legaj/internal/events"
 	"github.com/bot-bbio/legaj/internal/profile"
+	"github.com/bot-bbio/legaj/internal/store"
 )
 
 // Prefs are the user's answers to R83's letter-focus questions. They live
@@ -83,8 +84,12 @@ func DefaultPrefs() Prefs {
 // Prefs returns the saved answers, or the defaults when none are saved or
 // the saved ones can't be read.
 func (s *Service) Prefs(ctx context.Context) (Prefs, error) {
+	return loadPrefs(ctx, s.cfg.DB)
+}
+
+func loadPrefs(ctx context.Context, db *store.DB) (Prefs, error) {
 	var raw string
-	err := s.cfg.DB.Reader().QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, prefsKey).Scan(&raw)
+	err := db.Reader().QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, prefsKey).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return DefaultPrefs(), nil
 	}

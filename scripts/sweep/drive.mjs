@@ -802,8 +802,8 @@ async function mainPhase() {
   await check('item45', 'Draft form answers and approve one', async () => {
     // Still on the job page: its Answers section (R50).
     await ui('Answers', 'invoke', { type: 'TabItem' });
-    await press('Generate answers');
-    await press('Approve option 1', { timeout: 60000 });
+    await press('Generate answer');
+    await press('Approve answer', { timeout: 60000 });
     const a = await until('the approved answer', () => db("SELECT status, length(answer) AS n FROM answers WHERE status = 'approved'")[0], 15000, 500);
     return pass(`approved an answer of ${a.n} characters`);
   });

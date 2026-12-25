@@ -79,7 +79,7 @@ func scanModel(req ai.Request) (string, error) {
 			"I'd welcome the chance to talk.\n\nSincerely,\n\nAda Lovelace", nil
 	case strings.HasPrefix(req.System, "You write answers"):
 		a := "Acme " + strings.Repeat("engines ", 99)
-		b, _ := json.Marshal(map[string]any{"answers": []string{a, a, a}})
+		b, _ := json.Marshal(map[string]any{"answer": a})
 		return string(b), nil
 	}
 	return "", apperr.Wrap(errors.New("gemini: HTTP 400 INVALID_ARGUMENT"), apperr.CodeInternal, "Gemini couldn't process this request.")

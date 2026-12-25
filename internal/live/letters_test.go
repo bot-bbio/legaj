@@ -155,8 +155,8 @@ func TestLive_ParagraphRegen(t *testing.T) {
 	}
 }
 
-// TestLive_Answers (R69, R25): three answers to a form question, grounded
-// in the profile, that pass LeGaJ's checks.
+// TestLive_Answers (R69, R25, R97): one answer to a form question, grounded
+// in the profile, that passes LeGaJ's checks.
 func TestLive_Answers(t *testing.T) {
 	w := newWriting(t, liveClient(t))
 	ctx := liveCtx(t)
@@ -167,7 +167,7 @@ func TestLive_Answers(t *testing.T) {
 	for i, o := range a.Options {
 		t.Logf("answer %d (synthetic data):\n%s", i+1, o)
 	}
-	if len(a.Options) != 3 {
-		t.Fatalf("%d answers, want 3", len(a.Options))
+	if len(a.Options) != 1 {
+		t.Fatalf("%d answers, want 1 (R97)", len(a.Options))
 	}
 }

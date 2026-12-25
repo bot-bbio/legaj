@@ -32,7 +32,7 @@ func TestR60_AnswerPromptHasProjectsAndSections(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	f.ai.Push(reply(t, words(120, "Acme"), words(90, "Acme"), words(100, "Acme")))
+	f.ai.Push(reply(t, words(120, "Acme")))
 	if _, err := f.svc.Generate(ctx, id, "Why Acme?"); err != nil {
 		t.Fatal(err)
 	}

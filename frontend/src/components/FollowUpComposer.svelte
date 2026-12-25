@@ -6,13 +6,16 @@
    * then asks "Sent?" and logs the answer. The job page opens it with the
    * draft already showing (Pipeline's Follow up lands there). A kind picker
    * switches the draft to another kind's template; an edited draft asks
-   * "Replace your draft?" first, inline.
+   * "Replace your draft?" first, inline. Guide it has Gemini rewrite the
+   * draft from a premade direction or one the user types (R87), and Undo
+   * puts back what the last rewrite replaced, once.
    */
   import { onMount, untrack } from 'svelte';
 
   import type { DueView, FollowupKind } from '../lib/api';
   import {
     FOLLOWUP_KINDS,
+    GUIDE_CHIPS,
     type FollowupSession,
     followupContext,
     followupKey,
@@ -29,10 +32,29 @@
   const draft = $derived(session.drafts[key]);
   const action = $derived(mailClientInfo($mailClient).action);
   const context = $derived(followupContext(due, session.isStarted(due)));
+  const id = $props.id();
 
   // The kind the user picked for an edited draft, until they Replace or Cancel.
   let replacing = $state<FollowupKind | null>(null);
   let kindPicker = $state<HTMLSelectElement>();
+
+  // Guide it (R87): the chips follow the draft's kind; custom starts from a direction.
+  const chips = $derived(draft && isKind(draft.kind) ? GUIDE_CHIPS[draft.kind] : []);
+  const custom = $derived(draft?.kind === 'custom');
+  let direction = $state('');
+  let rewriting = $state(false);
+
+  async function rewrite(text: string): Promise<void> {
+    if (text === '') return;
+    rewriting = true;
+    await session.guide(due, text);
+    rewriting = false;
+  }
+
+  function sendDirection(e: SubmitEvent): void {
+    e.preventDefault();
+    void rewrite(direction.trim());
+  }
 
   onMount(() => {
     if (untrack(() => open)) void session.show(untrack(() => due));
@@ -100,7 +122,6 @@
 
   {#if session.editing[key] && draft}
     <div class="draft">
-      <!-- R87's guided rewrite (item 57) goes beside the kind picker. -->
       <label class="field kind">
         <span>Kind</span>
         <select
@@ -125,14 +146,59 @@
       </label>
       <label class="field">
         <span>Subject</span>
-        <input autocomplete="off" type="text" bind:value={draft.subject} onchange={() => session.save(key)} />
+        <input
+          autocomplete="off"
+          type="text"
+          bind:value={draft.subject}
+          oninput={() => session.dropUndo(key)}
+          onchange={() => session.save(key)}
+        />
       </label>
       <label class="field">
         <span>Message</span>
-        <textarea autocomplete="off" rows="9" bind:value={draft.body} onchange={() => session.save(key)}></textarea>
+        <textarea
+          autocomplete="off"
+          rows="9"
+          bind:value={draft.body}
+          oninput={() => session.dropUndo(key)}
+          onchange={() => session.save(key)}
+        ></textarea>
       </label>
       {#each draft.problems as p, i (i)}<p class="error">{p}</p>{/each}
       {#each draft.warnings as w, i (i)}<p class="warning">{w}</p>{/each}
+      <div class="guide" role="group" aria-label="Guide it">
+        <span class="title">Guide it</span>
+        {#if chips.length > 0}
+          <div class="chips">
+            {#each chips as c (c)}
+              <button type="button" class="secondary" disabled={session.busy} onclick={() => rewrite(c)}>{c}</button>
+            {/each}
+          </div>
+        {/if}
+        <form class="direction" autocomplete="off" onsubmit={sendDirection}>
+          <label class="field">
+            <span>Your direction</span>
+            <input
+              type="text"
+              maxlength="80"
+              autocomplete="off"
+              bind:value={direction}
+              aria-describedby={custom ? `${id}-hint` : undefined}
+            />
+          </label>
+          <button type="submit" disabled={session.busy || direction.trim() === ''}>Rewrite</button>
+        </form>
+        {#if custom}<p class="muted hint" id="{id}-hint">Say what the email is about.</p>{/if}
+        {#if rewriting}<p class="muted" role="status">Rewriting…</p>{/if}
+        {#if session.undo[key]}
+          <div class="actions">
+            <button type="button" class="secondary" disabled={session.busy} onclick={() => session.undoGuide(due)}
+              >Undo</button
+            >
+          </div>
+        {/if}
+        {#if draft.model}<p class="muted">Rewritten by {draft.model}.</p>{/if}
+      </div>
       <div class="actions">
         <button type="button" disabled={session.busy || draft.problems.length > 0} onclick={() => session.openOne(due)}>
           {action}
@@ -172,6 +238,34 @@
   }
   .kind {
     max-width: 16rem;
+  }
+  .guide {
+    display: grid;
+    gap: 0.4rem;
+    padding: 0.5rem 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .guide p {
+    margin: 0;
+  }
+  .title {
+    font-weight: 600;
+  }
+  .chips,
+  .direction {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+  .direction {
+    align-items: flex-end;
+  }
+  .direction .field {
+    flex: 1 1 16rem;
+    min-width: 0;
+    max-width: 32rem;
+    margin-bottom: 0;
   }
   .warning {
     color: var(--muted);

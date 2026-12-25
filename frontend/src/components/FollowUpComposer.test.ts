@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/svelte';
+import { cleanup, render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -36,6 +36,7 @@ const api = {
   followupDraft: vi.fn<(k: FollowupKind, appId: number, roundId: number) => Promise<FollowupDraft>>(),
   saveFollowupDraft: vi.fn<(d: FollowupInput) => Promise<FollowupDraft>>(),
   switchFollowup: vi.fn<(d: FollowupInput, k: FollowupKind) => Promise<FollowupDraft>>(),
+  guideFollowup: vi.fn<(d: FollowupInput, direction: string) => Promise<FollowupDraft>>(),
   openCompose: vi.fn<(d: FollowupInput, c: MailClient) => Promise<void>>(() => Promise.resolve()),
   logFollowup: vi.fn<(d: FollowupInput, s: 'sent' | 'skipped') => Promise<void>>(() => Promise.resolve()),
 };
@@ -154,5 +155,315 @@ describe('R84 the kind picker', () => {
     saved();
     expect(await within(item).findByDisplayValue('The custom template.')).toBeInTheDocument();
     expect(api.switchFollowup).toHaveBeenCalledWith(expect.objectContaining({ to: 'grace@example.com' }), 'custom');
+  });
+});
+
+describe('R87 Guide it', () => {
+  const HINT = 'Say what the email is about.';
+  const NO_KEY = 'Add your Gemini API key in Settings first.';
+
+  /** Gemini's rewrite of `d`, written by `model`. */
+  const rewritten = (d: FollowupInput, subject: string, body: string, model: string): FollowupDraft => ({
+    ...d,
+    subject,
+    body,
+    model,
+    edited: false,
+    problems: [],
+    warnings: [],
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.followupDraft.mockImplementation((kind, _app, roundId) => Promise.resolve(drafted(kind, roundId, 'Template words.')));
+    api.saveFollowupDraft.mockImplementation((d) => Promise.resolve({ ...d, edited: false, problems: [], warnings: [] }));
+    api.switchFollowup.mockImplementation((d, kind) => Promise.resolve(drafted(kind, d.roundId, `The ${kind} template.`)));
+    api.guideFollowup.mockImplementation((d, direction) =>
+      Promise.resolve(rewritten(d, 'Rewritten subject', `${d.body} (${direction})`, 'model-a')),
+    );
+  });
+
+  async function openGuide(due: DueView = nudge): Promise<{ item: HTMLElement; guide: HTMLElement }> {
+    render(FollowUpComposer, { session: new FollowupSession(), due, open: true });
+    const item = await screen.findByRole('article');
+    await within(item).findByRole('textbox', { name: 'Message' });
+    return { item, guide: within(item).getByRole('group', { name: 'Guide it' }) };
+  }
+
+  const buttons = (guide: HTMLElement): (string | null)[] => within(guide).getAllByRole('button').map((b) => b.textContent);
+  const message = (item: HTMLElement): HTMLElement => within(item).getByRole('textbox', { name: 'Message' });
+  const subject = (item: HTMLElement): HTMLElement => within(item).getByRole('textbox', { name: 'Subject' });
+  const field = (guide: HTMLElement): HTMLElement => within(guide).getByRole('textbox', { name: 'Your direction' });
+  const undo = (guide: HTMLElement): HTMLElement | null => within(guide).queryByRole('button', { name: 'Undo' });
+
+  it('R87: each kind shows its chips (custom none)', async () => {
+    const want: [FollowupKind, number, string[]][] = [
+      ['applied_nudge', 0, ['Keep it short', 'Restate my interest', 'Ask about next steps']],
+      ['thank_you', 2, ['Keep it to two lines', 'Warmer', 'More formal']],
+      ['check_in', 0, ['Ask about the timeline', 'Keep it short', 'Restate my interest']],
+      ['custom', 0, []],
+    ];
+    for (const [kind, roundId, chips] of want) {
+      const { guide } = await openGuide({ ...nudge, kind, roundId });
+      expect(within(guide).getByText('Guide it')).toBeVisible();
+      expect(buttons(guide), kind).toEqual([...chips, 'Rewrite']);
+      const direction = field(guide);
+      expect(direction).toHaveAttribute('type', 'text');
+      expect(direction).toHaveAttribute('autocomplete', 'off');
+      if (kind === 'custom') {
+        expect(within(guide).getByText(HINT)).toBeVisible();
+        expect(direction).toHaveAccessibleDescription(HINT);
+      } else {
+        expect(within(guide).queryByText(HINT), kind).not.toBeInTheDocument();
+        expect(direction).not.toHaveAccessibleDescription();
+      }
+      cleanup();
+    }
+  });
+
+  it('R87: the direction stops at 80 characters', async () => {
+    const user = userEvent.setup();
+    const { guide } = await openGuide();
+    const typed = '0123456789'.repeat(9).slice(0, 85);
+    await user.type(field(guide), typed);
+    expect(field(guide)).toHaveValue(typed.slice(0, 80));
+    await user.click(within(guide).getByRole('button', { name: 'Rewrite' }));
+    expect(api.guideFollowup).toHaveBeenCalledWith(expect.anything(), typed.slice(0, 80));
+  });
+
+  it('R87: Undo restores the draft once', async () => {
+    const user = userEvent.setup();
+    api.guideFollowup
+      .mockImplementationOnce((d) => Promise.resolve(rewritten(d, 'Rewrite one', 'First rewrite.', 'model-a')))
+      .mockImplementationOnce((d) => Promise.resolve(rewritten(d, 'Rewrite two', 'Second rewrite.', 'model-b')))
+      .mockImplementationOnce((d) => Promise.resolve(rewritten(d, 'Rewrite three', 'Third rewrite.', 'model-c')));
+    const { item, guide } = await openGuide();
+    expect(undo(guide)).not.toBeInTheDocument();
+    expect(within(guide).queryByText(/^Rewritten by/)).not.toBeInTheDocument();
+
+    // One rewrite, undone: the template and its empty model come back.
+    await user.click(within(guide).getByRole('button', { name: 'Keep it short' }));
+    expect(await within(item).findByDisplayValue('First rewrite.')).toBe(message(item));
+    expect(subject(item)).toHaveValue('Rewrite one');
+    expect(within(guide).getByText('Rewritten by model-a.')).toBeVisible();
+    expect(api.saveFollowupDraft).not.toHaveBeenCalled();
+    await user.click(within(guide).getByRole('button', { name: 'Undo' }));
+    expect(api.saveFollowupDraft).toHaveBeenCalledTimes(1);
+    expect(api.saveFollowupDraft).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'applied_nudge', subject: 'applied_nudge subject', body: 'Template words.', model: '' }),
+    );
+    expect(await within(item).findByDisplayValue('Template words.')).toBe(message(item));
+    expect(subject(item)).toHaveValue('applied_nudge subject');
+    expect(undo(guide)).not.toBeInTheDocument();
+    expect(within(guide).queryByText(/^Rewritten by/)).not.toBeInTheDocument();
+
+    // Two rewrites: Undo restores the text, and the model, from before the second.
+    await user.click(within(guide).getByRole('button', { name: 'Keep it short' }));
+    await within(item).findByDisplayValue('Second rewrite.');
+    await user.click(within(guide).getByRole('button', { name: 'Restate my interest' }));
+    expect(api.guideFollowup).toHaveBeenLastCalledWith(
+      expect.objectContaining({ subject: 'Rewrite two', body: 'Second rewrite.', model: 'model-b' }),
+      'Restate my interest',
+    );
+    await within(item).findByDisplayValue('Third rewrite.');
+    expect(within(guide).getByText('Rewritten by model-c.')).toBeVisible();
+    await user.click(within(guide).getByRole('button', { name: 'Undo' }));
+    expect(api.saveFollowupDraft).toHaveBeenLastCalledWith(
+      expect.objectContaining({ subject: 'Rewrite two', body: 'Second rewrite.', model: 'model-b' }),
+    );
+    expect(await within(item).findByDisplayValue('Second rewrite.')).toBe(message(item));
+    expect(within(guide).getByText('Rewritten by model-b.')).toBeVisible();
+    expect(undo(guide)).not.toBeInTheDocument();
+  });
+
+  it('R87: a failure keeps the draft and shows the message', async () => {
+    const user = userEvent.setup();
+    api.guideFollowup.mockRejectedValueOnce(NO_KEY);
+    const { item, guide } = await openGuide();
+    await user.click(within(guide).getByRole('button', { name: 'Keep it short' }));
+    expect(await within(item).findByRole('alert')).toHaveTextContent(NO_KEY);
+    expect(message(item)).toHaveValue('Template words.');
+    expect(subject(item)).toHaveValue('applied_nudge subject');
+    expect(undo(guide)).not.toBeInTheDocument();
+    expect(within(guide).queryByText(/^Rewritten by/)).not.toBeInTheDocument();
+    expect(within(guide).getByRole('button', { name: 'Keep it short' })).toBeEnabled();
+
+    // After a rewrite, a failed one keeps both the draft and its Undo.
+    await user.click(within(guide).getByRole('button', { name: 'Keep it short' }));
+    await within(item).findByDisplayValue('Template words. (Keep it short)');
+    expect(within(item).queryByRole('alert')).not.toBeInTheDocument();
+    api.guideFollowup.mockRejectedValueOnce(NO_KEY);
+    await user.click(within(guide).getByRole('button', { name: 'Restate my interest' }));
+    expect(await within(item).findByRole('alert')).toHaveTextContent(NO_KEY);
+    expect(message(item)).toHaveValue('Template words. (Keep it short)');
+    await user.click(within(guide).getByRole('button', { name: 'Undo' }));
+    expect(await within(item).findByDisplayValue('Template words.')).toBe(message(item));
+  });
+
+  it('R87: a chip sends the draft as shown, unsaved edits included', async () => {
+    const user = userEvent.setup();
+    const { item, guide } = await openGuide();
+    await user.clear(message(item));
+    await user.type(message(item), 'My own words.');
+    await user.click(within(guide).getByRole('button', { name: 'Ask about next steps' }));
+    expect(api.guideFollowup).toHaveBeenCalledTimes(1);
+    expect(api.guideFollowup).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'applied_nudge', appId: 1, subject: 'applied_nudge subject', body: 'My own words.' }),
+      'Ask about next steps',
+    );
+    expect(await within(item).findByDisplayValue('My own words. (Ask about next steps)')).toBe(message(item));
+  });
+
+  it('R87: Rewrite sends the trimmed direction and is disabled while blank', async () => {
+    const user = userEvent.setup();
+    const { guide } = await openGuide();
+    const rewrite = within(guide).getByRole('button', { name: 'Rewrite' });
+    expect(rewrite).toBeDisabled();
+    await user.type(field(guide), '   ');
+    expect(rewrite).toBeDisabled();
+    await user.type(field(guide), '{Enter}');
+    expect(api.guideFollowup).not.toHaveBeenCalled();
+
+    await user.type(field(guide), ' Mention my portfolio  ');
+    expect(rewrite).toBeEnabled();
+    await user.click(rewrite);
+    expect(api.guideFollowup).toHaveBeenCalledWith(expect.anything(), 'Mention my portfolio');
+    // The field stays filled, so the same direction can be sent again, with Enter too.
+    expect(await within(guide).findByRole('button', { name: 'Undo' })).toBeEnabled();
+    expect(field(guide)).toHaveValue('    Mention my portfolio  ');
+    await user.type(field(guide), '{Enter}');
+    expect(api.guideFollowup).toHaveBeenCalledTimes(2);
+    expect(api.guideFollowup).toHaveBeenLastCalledWith(expect.anything(), 'Mention my portfolio');
+  });
+
+  it('R87: a rewrite waits for the save in flight', async () => {
+    const user = userEvent.setup();
+    let saved = (): void => {};
+    api.saveFollowupDraft.mockImplementation(
+      (d) =>
+        new Promise((resolve) => {
+          saved = () => resolve({ ...d, edited: false, problems: [], warnings: [] });
+        }),
+    );
+    const { item, guide } = await openGuide();
+    // Leaving the recipient's field saves it; the chip's click is what leaves it.
+    await user.type(within(item).getByRole('textbox', { name: /^To/ }), 'grace@example.com');
+    await user.click(within(guide).getByRole('button', { name: 'Keep it short' }));
+    expect(api.saveFollowupDraft).toHaveBeenCalledWith(expect.objectContaining({ to: 'grace@example.com' }));
+    expect(api.guideFollowup).not.toHaveBeenCalled();
+    saved();
+    expect(await within(item).findByDisplayValue('Template words. (Keep it short)')).toBe(message(item));
+    expect(api.guideFollowup).toHaveBeenCalledWith(expect.objectContaining({ to: 'grace@example.com' }), 'Keep it short');
+  });
+
+  it('R87: while rewriting, the chips, Rewrite and Kind are disabled', async () => {
+    const user = userEvent.setup();
+    let done = (): void => {};
+    api.guideFollowup.mockImplementation(
+      (d, direction) =>
+        new Promise((resolve) => {
+          done = () => resolve(rewritten(d, 'Rewritten subject', `Rewritten for ${direction}.`, 'model-a'));
+        }),
+    );
+    const { item, guide } = await openGuide();
+    await user.type(field(guide), 'Mention my portfolio');
+    expect(within(guide).queryByRole('status')).not.toBeInTheDocument();
+    await user.click(within(guide).getByRole('button', { name: 'Restate my interest' }));
+    expect(within(guide).getByRole('status')).toHaveTextContent('Rewriting…');
+    for (const b of within(guide).getAllByRole('button')) expect(b, b.textContent ?? '').toBeDisabled();
+    expect(within(item).getByRole('combobox', { name: 'Kind' })).toBeDisabled();
+    expect(message(item)).toBeEnabled();
+    expect(subject(item)).toBeEnabled();
+
+    done();
+    expect(await within(item).findByDisplayValue('Rewritten for Restate my interest.')).toBe(message(item));
+    expect(within(guide).queryByRole('status')).not.toBeInTheDocument();
+    for (const b of within(guide).getAllByRole('button')) expect(b, b.textContent ?? '').toBeEnabled();
+    expect(within(item).getByRole('combobox', { name: 'Kind' })).toBeEnabled();
+  });
+
+  it('R87: switching after a rewrite asks first', async () => {
+    const user = userEvent.setup();
+    const { item, guide } = await openGuide();
+    await user.click(within(guide).getByRole('button', { name: 'Keep it short' }));
+    await within(item).findByDisplayValue('Template words. (Keep it short)');
+    const kind = within(item).getByRole('combobox', { name: 'Kind' });
+    await user.selectOptions(kind, 'check_in');
+    const ask = within(item).getByRole('group', { name: 'Replace your draft?' });
+    expect(api.switchFollowup).not.toHaveBeenCalled();
+    await user.click(within(ask).getByRole('button', { name: 'Replace' }));
+    expect(api.switchFollowup).toHaveBeenCalledWith(
+      expect.objectContaining({ body: 'Template words. (Keep it short)', model: 'model-a' }),
+      'check_in',
+    );
+    // The template replaced Gemini's text: there's nothing to undo, and no model wrote it.
+    expect(await within(item).findByDisplayValue('The check_in template.')).toBe(message(item));
+    expect(undo(guide)).not.toBeInTheDocument();
+    expect(within(guide).queryByText(/^Rewritten by/)).not.toBeInTheDocument();
+  });
+
+  it('R87: editing after a rewrite hides Undo', async () => {
+    const user = userEvent.setup();
+    const { item, guide } = await openGuide();
+    await user.click(within(guide).getByRole('button', { name: 'Keep it short' }));
+    await within(item).findByDisplayValue('Template words. (Keep it short)');
+    expect(undo(guide)).toBeInTheDocument();
+    await user.type(message(item), '!');
+    expect(undo(guide)).not.toBeInTheDocument();
+    expect(message(item)).toHaveValue('Template words. (Keep it short)!');
+
+    await user.click(within(guide).getByRole('button', { name: 'Restate my interest' }));
+    await within(item).findByDisplayValue('Template words. (Keep it short)! (Restate my interest)');
+    expect(undo(guide)).toBeInTheDocument();
+    await user.type(subject(item), '!');
+    expect(undo(guide)).not.toBeInTheDocument();
+    expect(subject(item)).toHaveValue('Rewritten subject!');
+    // Neither edit was thrown away by a restore.
+    expect(api.saveFollowupDraft).not.toHaveBeenCalledWith(expect.objectContaining({ subject: 'applied_nudge subject' }));
+  });
+
+  it('R87: the chips follow a kind switch', async () => {
+    const user = userEvent.setup();
+    const { item, guide } = await openGuide();
+    expect(buttons(guide)).toEqual(['Keep it short', 'Restate my interest', 'Ask about next steps', 'Rewrite']);
+    const kind = within(item).getByRole('combobox', { name: 'Kind' });
+    await user.selectOptions(kind, 'thank_you');
+    await within(item).findByDisplayValue('The thank_you template.');
+    expect(buttons(guide)).toEqual(['Keep it to two lines', 'Warmer', 'More formal', 'Rewrite']);
+    expect(within(guide).queryByText(HINT)).not.toBeInTheDocument();
+    await user.selectOptions(kind, 'custom');
+    await within(item).findByDisplayValue('The custom template.');
+    expect(buttons(guide)).toEqual(['Rewrite']);
+    expect(within(guide).getByText(HINT)).toBeVisible();
+    await user.type(field(guide), 'Ask to reschedule');
+    await user.click(within(guide).getByRole('button', { name: 'Rewrite' }));
+    expect(api.guideFollowup).toHaveBeenCalledWith(expect.objectContaining({ kind: 'custom' }), 'Ask to reschedule');
+  });
+
+  it('R87: logging after a rewrite forgets Undo', async () => {
+    const user = userEvent.setup();
+    const { item, guide } = await openGuide();
+    await user.click(within(guide).getByRole('button', { name: 'Keep it short' }));
+    await within(item).findByDisplayValue('Template words. (Keep it short)');
+    expect(undo(guide)).toBeInTheDocument();
+    await user.click(within(item).getByRole('button', { name: 'Skip' }));
+    expect(api.logFollowup).toHaveBeenCalledWith(expect.objectContaining({ body: 'Template words. (Keep it short)' }), 'skipped');
+    await vi.waitFor(() => expect(undo(guide)).not.toBeInTheDocument());
+    expect(api.saveFollowupDraft).not.toHaveBeenCalled();
+  });
+
+  it("R87: a failed Undo keeps it and shows the error", async () => {
+    const user = userEvent.setup();
+    const { item, guide } = await openGuide();
+    await user.click(within(guide).getByRole('button', { name: 'Keep it short' }));
+    await within(item).findByDisplayValue('Template words. (Keep it short)');
+    api.saveFollowupDraft.mockRejectedValueOnce('LeGaJ couldn’t save the draft.');
+    await user.click(within(guide).getByRole('button', { name: 'Undo' }));
+    expect(await within(item).findByRole('alert')).toHaveTextContent('LeGaJ couldn’t save the draft.');
+    expect(message(item)).toHaveValue('Template words. (Keep it short)');
+    expect(within(guide).getByRole('button', { name: 'Undo' })).toBeEnabled();
+    await user.click(within(guide).getByRole('button', { name: 'Undo' }));
+    expect(await within(item).findByDisplayValue('Template words.')).toBe(message(item));
+    expect(within(item).queryByRole('alert')).not.toBeInTheDocument();
   });
 });

@@ -228,13 +228,30 @@ for (const viewport of VIEWPORTS) {
           'check_in',
         );
         await expect(followups.getByRole('article')).toHaveCount(1);
-        await expect(followups.getByRole('textbox', { name: 'Message' })).toBeVisible();
+        const message = followups.getByRole('textbox', { name: 'Message' });
+        await expect(message).toBeVisible();
         await expect(start).toBeVisible();
+
+        // Guide it (R87): the check-in's chips and the direction field, then one chip's rewrite.
+        const guide = followups.getByRole('group', { name: 'Guide it' });
+        await expect(guide.getByRole('button')).toHaveText([
+          'Ask about the timeline',
+          'Keep it short',
+          'Restate my interest',
+          'Rewrite',
+        ]);
+        await expect(guide.getByRole('textbox', { name: 'Your direction' })).toBeVisible();
+        await guide.getByRole('button', { name: 'Keep it short' }).click();
+        await expect(guide.getByRole('button', { name: 'Undo' })).toBeVisible();
+        await expect(guide.getByText('Rewritten by gemini-2.5-flash.')).toBeVisible();
+        await expect(message).toHaveValue(/^Hello,\nThanks again for your time\.\n/);
         expect(await horizontalOverflow(page)).toEqual([]);
         expect(await sideColumns(page)).toEqual([]);
         expect(await unstyledFields(page)).toEqual([]);
         await followups.getByRole('combobox', { name: 'Kind' }).first().scrollIntoViewIfNeeded();
         await snapshot(page, 'job-interviews-followups', scheme);
+        await guide.scrollIntoViewIfNeeded();
+        await snapshot(page, 'job-interviews-followups-guide', scheme);
         await expectAllHandled(page);
       });
     });

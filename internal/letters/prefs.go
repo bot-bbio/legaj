@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -29,7 +30,23 @@ type Prefs struct {
 	Emphasis []string `json:"emphasis"`
 	// KeySkills connect the roles: up to 5, each at most 60 characters.
 	KeySkills []string `json:"keySkills"`
+	// Style is the narrative style: one of Styles (R95).
+	Style string `json:"style"`
 }
+
+// The narrative styles (R95, D97). Depth, the default, adds no line;
+// Growth story and Skills bridge are a Strict Mandate line each, used only
+// for a letter they apply to.
+const (
+	StyleDepth  = "depth"
+	StyleGrowth = "growth"
+	StyleBridge = "bridge"
+)
+
+// Styles are the styles LeGaJ offers, in Letter style's order. A style
+// cut after live run B leaves this list, and a saved one then reads as
+// Depth (R95).
+var Styles = []string{StyleDepth, StyleGrowth, StyleBridge}
 
 // PrefsView is Prefs as Letter style shows them: with whether an
 // emphasized role has since been deleted from the profile, and what the
@@ -60,7 +77,7 @@ const (
 // DefaultPrefs are the answers before the user gives any: two roles, the
 // current one featured, no key skills.
 func DefaultPrefs() Prefs {
-	return Prefs{Count: DefaultCount, Emphasis: []string{}, KeySkills: []string{}}
+	return Prefs{Count: DefaultCount, Emphasis: []string{}, KeySkills: []string{}, Style: StyleDepth}
 }
 
 // Prefs returns the saved answers, or the defaults when none are saved or
@@ -77,6 +94,9 @@ func (s *Service) Prefs(ctx context.Context) (Prefs, error) {
 	var p Prefs
 	if json.Unmarshal([]byte(raw), &p) != nil {
 		return DefaultPrefs(), nil
+	}
+	if !slices.Contains(Styles, p.Style) {
+		p.Style = StyleDepth // no longer offered, or saved before styles
 	}
 	clean, err := cleanPrefs(p)
 	if err != nil {
@@ -148,7 +168,13 @@ func cleanPrefs(in Prefs) (Prefs, error) {
 	if in.Count < 1 || in.Count > MaxCount {
 		return Prefs{}, invalidPrefs("Choose 1, 2 or 3 roles to mention.")
 	}
-	out := Prefs{Count: in.Count, Emphasis: []string{}, KeySkills: []string{}}
+	out := Prefs{Count: in.Count, Emphasis: []string{}, KeySkills: []string{}, Style: in.Style}
+	if out.Style == "" {
+		out.Style = StyleDepth
+	}
+	if !slices.Contains(Styles, out.Style) {
+		return Prefs{}, invalidPrefs("Choose one of the narrative styles.")
+	}
 	seen := map[string]bool{}
 	for _, id := range in.Emphasis {
 		if id = strings.TrimSpace(id); id == "" || seen[id] {

@@ -49,6 +49,7 @@ type Focus struct {
 	Featured     []Featured `json:"featured"`     // in order, at most Count
 	Count        int        `json:"count"`        // roles to mention, capped at the experiences
 	KeySkills    []string   `json:"keySkills"`
+	Style        string     `json:"style"` // the narrative style this letter uses (R95)
 }
 
 // FocusView is a job's focus with the kinds the job page offers: the
@@ -121,7 +122,19 @@ func ResolveFocus(app store.Application, p profile.Profile, prefs Prefs, pick Fo
 		all = kindFeatured(p, f.Kind)
 	}
 	f.Featured = append(f.Featured, all[:min(len(all), f.Count)]...)
+	f.Style = styleFor(prefs.Style, f)
 	return f
+}
+
+// styleFor is the narrative style a letter uses: the saved one when it
+// applies to this letter, else Depth. Growth story needs 2 or more
+// featured entries, Skills bridge a key skill (R95, plan critic SR2-10).
+func styleFor(style string, f Focus) string {
+	switch {
+	case style == StyleGrowth && len(f.Featured) >= 2, style == StyleBridge && len(f.KeySkills) > 0:
+		return style
+	}
+	return StyleDepth
 }
 
 func tagIndex(tags []string, tag string) int {

@@ -177,6 +177,9 @@ var evalArms = map[string]func(t *testing.T, e *evalEnv, provider ai.Provider) d
 	"no-mandate-4": builtArm(true),
 	"focus-1":      focusArm(1),
 	"focus-2":      focusArm(2),
+	"depth":        styleArm(letters.StyleDepth),
+	"growth":       styleArm(letters.StyleGrowth),
+	"bridge":       styleArm(letters.StyleBridge),
 }
 
 // focusArm is the built arm with R83's answers saved in its own copy:
@@ -197,12 +200,48 @@ func focusArm(count int) func(t *testing.T, e *evalEnv, provider ai.Provider) dr
 		if _, err := e.letters.SavePrefs(ctx, letters.Prefs{Count: count, Emphasis: []string{current}}); err != nil {
 			t.Fatal(err)
 		}
-		for _, job := range e.jobs(t, os.Getenv("LEGAJ_EVAL_JOBS")) {
-			if _, err := e.letters.SetFocus(ctx, job.app.ID, letters.FocusPick{}); err != nil {
-				t.Fatal(err)
-			}
-		}
+		allDefault(t, e)
 		return builtArm(false)(t, e, provider)
+	}
+}
+
+// styleArm is the built arm with one narrative style saved (R95's live
+// check): 2 roles, the two newest emphasized, the profile's first 3
+// skills as key skills and every job on Default, so each style applies to
+// every letter and the depth arm differs from the others in the style
+// line alone.
+func styleArm(style string) func(t *testing.T, e *evalEnv, provider ai.Provider) drafter {
+	return func(t *testing.T, e *evalEnv, provider ai.Provider) drafter {
+		ctx := context.Background()
+		v, err := e.letters.PrefsView(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(v.Roles) < 2 || len(v.Skills) == 0 {
+			t.Fatal("R95's live check needs a profile with 2 experiences and a skill")
+		}
+		prefs := letters.Prefs{
+			Count:     2,
+			Emphasis:  []string{v.Roles[0].ID, v.Roles[1].ID},
+			KeySkills: v.Skills[:min(3, len(v.Skills))],
+			Style:     style,
+		}
+		if _, err := e.letters.SavePrefs(ctx, prefs); err != nil {
+			t.Fatal(err)
+		}
+		allDefault(t, e)
+		return builtArm(false)(t, e, provider)
+	}
+}
+
+// allDefault picks Default for every eval job, so the saved answers alone
+// choose what the letters feature.
+func allDefault(t *testing.T, e *evalEnv) {
+	t.Helper()
+	for _, job := range e.jobs(t, os.Getenv("LEGAJ_EVAL_JOBS")) {
+		if _, err := e.letters.SetFocus(context.Background(), job.app.ID, letters.FocusPick{}); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

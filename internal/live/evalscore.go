@@ -196,8 +196,10 @@ func LongestCopiedRun(body, description string) (int, string) {
 // prompt as replayed in F1; built is the production prompt; no-mandate-4 is
 // the production prompt without Strict Mandate 4; focus-1 and focus-2 are
 // the production prompt with R83's answers set to 1 or 2 roles and the
-// current role emphasized, every job on Default (R83's live check).
-var Arms = []string{"baseline", "built", "no-mandate-4", "focus-1", "focus-2"}
+// current role emphasized, every job on Default (R83's live check);
+// depth, growth and bridge are the production prompt with one narrative
+// style saved, the same answers otherwise (R95's live check).
+var Arms = []string{"baseline", "built", "no-mandate-4", "focus-1", "focus-2", "depth", "growth", "bridge"}
 
 // ParseArms reads LEGAJ_EVAL_ARMS: comma-separated arm names, case and
 // spaces ignored, repeats dropped. Empty means baseline and built.

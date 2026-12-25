@@ -219,6 +219,7 @@ export function baseData(rows = 60): FakeData {
         { section: 'experience', id: 'e3', label: 'Sales Associate, Contoso Retail' },
       ],
       skills: ['SQL', 'Power BI', 'Forecasting', 'Survey design'],
+      style: 'growth',
     },
     letterFocus: {
       kind: 'Research',
@@ -232,6 +233,7 @@ export function baseData(rows = 60): FakeData {
       ],
       count: 2,
       keySkills: ['Supply chain analytics'],
+      style: 'growth',
       tags: ['Research', 'Sales'],
     },
   };

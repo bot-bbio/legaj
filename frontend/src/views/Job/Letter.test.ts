@@ -62,6 +62,7 @@ const focus = (extra: Partial<LetterFocusView> = {}): LetterFocusView => ({
   featured: [],
   count: 2,
   keySkills: [],
+  style: 'depth',
   tags: [],
   ...extra,
 });

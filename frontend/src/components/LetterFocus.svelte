@@ -2,7 +2,8 @@
   /**
    * Letter focus (R83): which of the user's roles a letter features when the
    * job doesn't match one of their tags (R94's Default), how many roles it
-   * mentions, and the key skills that connect them. Every answer has a
+   * mentions, the key skills that connect them, and the narrative style
+   * (R95). Every answer has a
    * default, so skipping still gives a working letter. Saved apart from the
    * template, to the letter preferences; they apply to the next draft.
    */
@@ -17,10 +18,18 @@
   const MAX_SKILLS = 5;
   const MAX_SKILL_LENGTH = 60;
 
+  /** The narrative styles (R95, D97), each with a one-line example. Depth, the default, adds nothing to V1's plan. */
+  const STYLES = [
+    { id: 'depth', name: 'Depth', example: 'Your featured role carries the middle of the letter, told in depth.' },
+    { id: 'growth', name: 'Growth story', example: 'Your earlier role first, then what it led to in the featured one.' },
+    { id: 'bridge', name: 'Skills bridge', example: 'Each key skill, shown in a different role.' },
+  ];
+
   let view = $state<LetterPrefsView | null>(null);
   let count = $state(2);
   let emphasis = $state<string[]>([]);
   let skills = $state<string[]>([]);
+  let style = $state('depth');
   let typed = $state('');
   let dirty = $state(false);
   let busy = $state(false);
@@ -36,6 +45,7 @@
     const first = v.roles[0];
     if (emphasis.length === 0 && first) emphasis = [first.id];
     skills = [...v.keySkills];
+    style = v.style;
     dirty = false;
   }
 
@@ -49,6 +59,19 @@
   const counts = $derived(view ? Array.from({ length: Math.min(MAX_COUNT, view.roles.length) }, (_, i) => i + 1) : []);
   const chosen = $derived(new Set(skills.map(tagKey)));
   const picks = $derived(view ? view.skills.filter((s) => !chosen.has(tagKey(s))) : []);
+
+  /**
+   * Whether a style can apply with these answers: Growth story needs two roles to mention, Skills bridge a key
+   * skill. A job's letter rechecks at draft time (R95).
+   */
+  function offered(id: string): boolean {
+    if (id === 'growth') return count >= 2;
+    if (id === 'bridge') return skills.length > 0;
+    return id === 'depth';
+  }
+
+  /** The style letters use, and the one checked and saved: a saved style that can't apply reads as Depth. */
+  const shown = $derived(offered(style) ? style : 'depth');
 
   function changed(): void {
     dirty = true;
@@ -87,7 +110,7 @@
     busy = true;
     failure = '';
     try {
-      load(await api.saveLetterPrefs({ count, emphasis, keySkills: skills }));
+      load(await api.saveLetterPrefs({ count, emphasis, keySkills: skills, style: shown }));
       note = 'Saved. New letters use this focus.';
     } catch (err) {
       failure = errorMessage(err);
@@ -175,6 +198,28 @@
       </div>
     </fieldset>
 
+    <fieldset>
+      <legend>Narrative style</legend>
+      {#each STYLES as s (s.id)}
+        <label class="choice style">
+          <input
+            type="radio"
+            name="letter-style"
+            value={s.id}
+            checked={shown === s.id}
+            disabled={!offered(s.id)}
+            onchange={() => {
+              style = s.id;
+              changed();
+            }}
+          />
+          <span><strong>{s.name}</strong> <span class="example">{s.example}</span></span>
+        </label>
+      {/each}
+      {#if count < 2}<p class="muted">Growth story needs two or more roles to mention.</p>{/if}
+      {#if skills.length === 0}<p class="muted">Skills bridge needs at least one key skill.</p>{/if}
+    </fieldset>
+
     <div class="actions">
       <button type="submit" disabled={!dirty || busy}>Save letter focus</button>
     </div>
@@ -205,6 +250,15 @@
     display: flex;
     align-items: center;
     gap: 0.4rem;
+  }
+  .style {
+    align-items: flex-start;
+    margin: 0.3rem 0;
+  }
+  .example {
+    display: block;
+    color: var(--muted);
+    font-size: 0.9em;
   }
   .chip {
     display: inline-flex;

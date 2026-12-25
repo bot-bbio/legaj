@@ -63,6 +63,14 @@ const (
 	firstFocusLine  = 5
 )
 
+// The narrative styles' lines (R95, D97): V1's paragraph plan is never
+// edited; a style is one Strict Mandate after the focus lines, sent only
+// for a letter it applies to (Focus.Style).
+const (
+	growthMandate = `Paragraphs 2-3: the earlier role first, then what it led to in the featured role.`
+	bridgeMandate = `Paragraphs 2-3: each takes one key skill and shows it in a different role.`
+)
+
 // promptProfile is the part of the profile a letter needs. Email, phone,
 // location and links stay out: the PDF header adds them, and the model
 // has no use for them (data minimization).
@@ -201,10 +209,11 @@ type focusLines struct {
 	featured []string
 	count    int
 	skills   []string
+	style    string
 }
 
 func linesOf(f Focus) focusLines {
-	out := focusLines{count: f.Count}
+	out := focusLines{count: f.Count, style: f.Style}
 	for _, e := range f.Featured {
 		if l := oneLine(e.Label); l != "" {
 			out.featured = append(out.featured, l)
@@ -251,6 +260,13 @@ func (fl focusLines) mandates() []string {
 	}
 	if len(fl.skills) > 0 {
 		out = append(out, skillsMandate)
+	}
+	// Focus.Style is already the style that applies to this letter.
+	switch fl.style {
+	case StyleGrowth:
+		out = append(out, growthMandate)
+	case StyleBridge:
+		out = append(out, bridgeMandate)
 	}
 	return out
 }

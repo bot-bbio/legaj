@@ -24,15 +24,30 @@ const (
 	maxBody    = 20_000
 )
 
-// DraftInput names a follow-up (kind, application, and the round for a
-// thank-you) and carries the user's text.
+// DueRef names the due item a draft answers (R84): an application's
+// applied nudge (RoundID 0) or a round's thank-you. Kind DueNone: it
+// answers none. In a DraftInput an empty Kind means "the one its own kind
+// and round answer" (dueFor), which is how a draft starts.
+type DueRef struct {
+	Kind    Kind  `json:"kind"`
+	RoundID int64 `json:"roundId"`
+}
+
+// DueNone is the DueRef kind of a draft that answers no due item. A view
+// always names one or the other, so a draft sent back as shown is found
+// again even after a switch to a kind that falls due.
+const DueNone Kind = "none"
+
+// DraftInput names a follow-up (kind, application, and the round it's
+// about, if any) and carries the user's text.
 type DraftInput struct {
 	Kind    Kind   `json:"kind"`
 	AppID   int64  `json:"appId"`
-	RoundID int64  `json:"roundId"` // thank-yous only
+	RoundID int64  `json:"roundId"` // 0: no round; never for an applied nudge
 	To      string `json:"to"`
 	Subject string `json:"subject"`
 	Body    string `json:"body"`
+	Due     DueRef `json:"due"`
 }
 
 // DraftView is a draft with what must be fixed before sending (R27) and
@@ -44,6 +59,7 @@ type DraftView struct {
 	To       string   `json:"to"`
 	Subject  string   `json:"subject"`
 	Body     string   `json:"body"`
+	Due      DueRef   `json:"due"`
 	Problems []string `json:"problems"`
 	Warnings []string `json:"warnings"`
 }
@@ -51,10 +67,25 @@ type DraftView struct {
 var (
 	errNoApp   = apperr.New(apperr.CodeNotFound, "That application no longer exists.")
 	errNoRound = apperr.New(apperr.CodeNotFound, "That interview round no longer exists.")
+	errBadDue  = apperr.New(apperr.CodeInvalid, "That follow-up doesn't answer anything due for this job.")
+	errTaken   = apperr.New(apperr.CodeConflict, "This job already has a draft of that kind. Send, skip or edit that one instead.")
 )
 
 func writeErr(err error) error {
 	return apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't save the follow-up. Try again.")
+}
+
+// querier is a database handle or a transaction.
+type querier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func known(k Kind) bool {
+	switch k {
+	case KindAppliedNudge, KindThankYou, KindCheckIn, KindCustom:
+		return true
+	}
+	return false
 }
 
 // subject is what a follow-up is about.
@@ -65,17 +96,16 @@ type subject struct {
 }
 
 // target checks the kind and that the application (and round) exist, and
-// returns what the template needs.
+// returns what the template needs. Any kind goes on any live application,
+// at any stage (R84); every kind but an applied nudge may be about one of
+// its rounds.
 func (s *Service) target(ctx context.Context, k Kind, appID, roundID int64) (subject, error) {
 	var sub subject
-	switch k {
-	case KindAppliedNudge:
-		if roundID != 0 {
-			return sub, apperr.New(apperr.CodeInvalid, "An application follow-up doesn't belong to an interview round.")
-		}
-	case KindThankYou:
-	default:
+	switch {
+	case !known(k):
 		return sub, apperr.New(apperr.CodeInvalid, "Unknown follow-up type.")
+	case k == KindAppliedNudge && roundID != 0:
+		return sub, apperr.New(apperr.CodeInvalid, "An application follow-up doesn't belong to an interview round.")
 	}
 	var changed sql.NullString
 	err := s.cfg.DB.Reader().QueryRowContext(ctx, `SELECT company, role,
@@ -93,7 +123,7 @@ func (s *Service) target(ctx context.Context, k Kind, appID, roundID int64) (sub
 			sub.daysSince = CalendarDays(t, s.cfg.Now(), s.cfg.Loc())
 		}
 	}
-	if k == KindThankYou {
+	if roundID != 0 {
 		var interviewers string
 		err := s.cfg.DB.Reader().QueryRowContext(ctx, `SELECT interviewers FROM rounds
 			WHERE id = ? AND application_id = ?`, roundID, appID).Scan(&interviewers)
@@ -108,18 +138,70 @@ func (s *Service) target(ctx context.Context, k Kind, appID, roundID int64) (sub
 	return sub, nil
 }
 
-// findDraft returns the stored draft row for a follow-up, if any.
-func findDraft(ctx context.Context, q interface {
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-}, k Kind, appID, roundID int64) (int64, DraftInput, error) {
-	in := DraftInput{Kind: k, AppID: appID, RoundID: roundID}
-	var id int64
-	err := q.QueryRowContext(ctx, `SELECT id, recipient, subject, body FROM followups
-		WHERE application_id = ? AND kind = ? AND coalesce(round_id, 0) = ? AND status = 'draft'
-		ORDER BY id DESC LIMIT 1`, appID, string(k), roundID).Scan(&id, &in.To, &in.Subject, &in.Body)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, in, nil
+// dueFor is the due item a new draft of kind k answers (R84, D29): an
+// applied nudge answers its application's nudge and a thank-you its
+// round's, so one written by hand still stops that item falling due. A
+// thank-you with no round, a check-in and a custom answer none. Item 53's
+// check-in rule (R86) may give check-ins theirs here.
+func dueFor(k Kind, roundID int64) DueRef {
+	switch {
+	case k == KindAppliedNudge:
+		return DueRef{Kind: KindAppliedNudge}
+	case k == KindThankYou && roundID != 0:
+		return DueRef{Kind: KindThankYou, RoundID: roundID}
 	}
+	return DueRef{Kind: DueNone}
+}
+
+// answers is the due item an input's draft answers: the one it names,
+// once checked, or else the one its own kind and round answer.
+func (s *Service) answers(ctx context.Context, in DraftInput) (DueRef, error) {
+	d := in.Due
+	switch d.Kind {
+	case "":
+		return dueFor(in.Kind, in.RoundID), nil
+	case DueNone, KindAppliedNudge:
+		if d.RoundID != 0 {
+			return DueRef{}, errBadDue
+		}
+		return d, nil
+	case KindThankYou:
+		var one int
+		err := s.cfg.DB.Reader().QueryRowContext(ctx, `SELECT 1 FROM rounds WHERE id = ? AND application_id = ?`,
+			d.RoundID, in.AppID).Scan(&one)
+		if errors.Is(err, sql.ErrNoRows) {
+			return DueRef{}, errBadDue
+		}
+		if err != nil {
+			return DueRef{}, readErr(err)
+		}
+		return d, nil
+	}
+	return DueRef{}, errBadDue
+}
+
+// findDraft returns the stored draft row for a follow-up, if any (R84). A
+// draft that answers a due item is that item's draft, whatever its kind
+// and round are now; one that answers none is found by its kind and round.
+func findDraft(ctx context.Context, q querier, appID int64, k Kind, roundID int64, due DueRef) (int64, DraftInput, error) {
+	in := DraftInput{Kind: k, AppID: appID, RoundID: roundID, Due: due}
+	var row *sql.Row
+	if due.Kind == DueNone {
+		row = q.QueryRowContext(ctx, `SELECT id, kind, coalesce(round_id, 0), recipient, subject, body FROM followups
+			WHERE application_id = ? AND kind = ? AND coalesce(round_id, 0) = ? AND due_kind IS NULL AND status = 'draft'
+			ORDER BY id DESC LIMIT 1`, appID, string(k), roundID)
+	} else {
+		row = q.QueryRowContext(ctx, `SELECT id, kind, coalesce(round_id, 0), recipient, subject, body FROM followups
+			WHERE application_id = ? AND due_kind = ? AND coalesce(due_round_id, 0) = ? AND status = 'draft'
+			ORDER BY id DESC LIMIT 1`, appID, string(due.Kind), due.RoundID)
+	}
+	var id int64
+	var kind string
+	err := row.Scan(&id, &kind, &in.RoundID, &in.To, &in.Subject, &in.Body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, DraftInput{Kind: k, AppID: appID, RoundID: roundID, Due: due}, nil
+	}
+	in.Kind = Kind(kind)
 	return id, in, err
 }
 
@@ -130,40 +212,50 @@ func view(in DraftInput) DraftView {
 		problems = append(problems, "Add a subject.")
 	}
 	return DraftView{
-		Kind: in.Kind, AppID: in.AppID, RoundID: in.RoundID, To: in.To, Subject: in.Subject, Body: in.Body,
+		Kind: in.Kind, AppID: in.AppID, RoundID: in.RoundID, To: in.To, Subject: in.Subject, Body: in.Body, Due: in.Due,
 		Problems: problems, Warnings: m.Warnings(),
 	}
 }
 
-// Draft returns the user's saved draft for a follow-up, or a fresh one
-// rendered from the default template (R27).
-func (s *Service) Draft(ctx context.Context, k Kind, appID, roundID int64) (DraftView, error) {
-	sub, err := s.target(ctx, k, appID, roundID)
-	if err != nil {
-		return DraftView{}, err
-	}
-	id, saved, err := findDraft(ctx, s.cfg.DB.Reader(), k, appID, roundID)
-	if err != nil {
-		return DraftView{}, readErr(err)
-	}
-	if id != 0 {
-		return view(saved), nil
-	}
+// fresh renders kind k's built-in template for a follow-up (R27, R88). A
+// round's first interviewer is greeted and, when their address is known,
+// is the recipient.
+func (s *Service) fresh(ctx context.Context, k Kind, appID, roundID int64, sub subject) DraftInput {
 	name := ""
 	if s.cfg.Profile != nil {
 		if p, err := s.cfg.Profile.Get(ctx); err == nil {
 			name = p.FullName
 		}
 	}
-	r := Render(DefaultTemplate(k), Values{
+	r := RenderDefault(k, Values{
 		Company: sub.company, Role: sub.role, Interviewer: sub.interviewer.Name, DaysSince: sub.daysSince, Name: name,
 	})
-	// A thank-you goes to the interviewer when their address is known.
 	to := ""
 	if e := strings.TrimSpace(sub.interviewer.Email); recipientRE.MatchString(e) {
 		to = e
 	}
-	return view(DraftInput{Kind: k, AppID: appID, RoundID: roundID, To: to, Subject: r.Subject, Body: r.Body}), nil
+	return DraftInput{Kind: k, AppID: appID, RoundID: roundID, To: to, Subject: r.Subject, Body: r.Body}
+}
+
+// Draft returns the user's saved draft for a follow-up, or a fresh one
+// rendered from the default template (R27). Opening a due item finds its
+// draft even after the draft was switched to another kind (R84).
+func (s *Service) Draft(ctx context.Context, k Kind, appID, roundID int64) (DraftView, error) {
+	sub, err := s.target(ctx, k, appID, roundID)
+	if err != nil {
+		return DraftView{}, err
+	}
+	due := dueFor(k, roundID)
+	id, saved, err := findDraft(ctx, s.cfg.DB.Reader(), appID, k, roundID, due)
+	if err != nil {
+		return DraftView{}, readErr(err)
+	}
+	if id != 0 {
+		return view(saved), nil
+	}
+	in := s.fresh(ctx, k, appID, roundID, sub)
+	in.Due = due
+	return view(in), nil
 }
 
 func validate(in DraftInput) error {
@@ -179,6 +271,7 @@ func validate(in DraftInput) error {
 	return nil
 }
 
+// nullRound stores round 0 as NULL.
 func nullRound(id int64) any {
 	if id == 0 {
 		return nil
@@ -186,29 +279,53 @@ func nullRound(id int64) any {
 	return id
 }
 
-// SaveDraft stores the user's edits; one draft per follow-up.
-func (s *Service) SaveDraft(ctx context.Context, in DraftInput) (DraftView, error) {
+// nullDue stores "answers none" as a NULL due_kind.
+func nullDue(d DueRef) any {
+	if d.Kind == DueNone {
+		return nil
+	}
+	return string(d.Kind)
+}
+
+// prepare checks an input and works out the due item its draft answers.
+func (s *Service) prepare(ctx context.Context, in DraftInput) (DraftInput, error) {
 	in.To = strings.TrimSpace(in.To)
 	if err := validate(in); err != nil {
-		return DraftView{}, err
+		return in, err
 	}
 	if _, err := s.target(ctx, in.Kind, in.AppID, in.RoundID); err != nil {
+		return in, err
+	}
+	due, err := s.answers(ctx, in)
+	if err != nil {
+		return in, err
+	}
+	in.Due = due
+	return in, nil
+}
+
+// SaveDraft stores the user's edits; one draft per follow-up. The draft
+// is stored as the composer shows it: its kind, round and text.
+func (s *Service) SaveDraft(ctx context.Context, in DraftInput) (DraftView, error) {
+	in, err := s.prepare(ctx, in)
+	if err != nil {
 		return DraftView{}, err
 	}
 	now := store.FormatTime(s.cfg.Now())
-	err := events.Mutate(ctx, s.cfg.DB, s.cfg.Bus, events.Change(events.EntityFollowup, in.AppID), func(tx *sql.Tx) error {
-		id, _, err := findDraft(ctx, tx, in.Kind, in.AppID, in.RoundID)
+	err = events.Mutate(ctx, s.cfg.DB, s.cfg.Bus, events.Change(events.EntityFollowup, in.AppID), func(tx *sql.Tx) error {
+		id, _, err := findDraft(ctx, tx, in.AppID, in.Kind, in.RoundID, in.Due)
 		if err != nil {
 			return writeErr(err)
 		}
 		if id != 0 {
-			_, err = tx.ExecContext(ctx, `UPDATE followups SET recipient = ?, subject = ?, body = ? WHERE id = ?`,
-				in.To, in.Subject, in.Body, id)
+			_, err = tx.ExecContext(ctx, `UPDATE followups SET kind = ?, round_id = ?, recipient = ?, subject = ?, body = ?
+				WHERE id = ?`, string(in.Kind), nullRound(in.RoundID), in.To, in.Subject, in.Body, id)
 		} else {
 			_, err = tx.ExecContext(ctx, `INSERT INTO followups
-				(application_id, round_id, kind, status, recipient, subject, body, created_at)
-				VALUES (?, ?, ?, 'draft', ?, ?, ?, ?)`,
-				in.AppID, nullRound(in.RoundID), string(in.Kind), in.To, in.Subject, in.Body, now)
+				(application_id, round_id, kind, status, recipient, subject, body, created_at, due_kind, due_round_id)
+				VALUES (?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)`,
+				in.AppID, nullRound(in.RoundID), string(in.Kind), in.To, in.Subject, in.Body, now,
+				nullDue(in.Due), nullRound(in.Due.RoundID))
 		}
 		if err != nil {
 			return writeErr(err)
@@ -219,6 +336,68 @@ func (s *Service) SaveDraft(ctx context.Context, in DraftInput) (DraftView, erro
 		return DraftView{}, apperr.Public(err)
 	}
 	return view(in), nil
+}
+
+// Switch changes a draft's kind (R84, D90 e): it renders kind k's built-in
+// template for the same application, keeping the recipient exactly as the
+// user left it, the round (an applied nudge never has one) and the due
+// item the draft answers, and saves it over the stored draft. The subject
+// and body are always replaced; asking first is the composer's job. A
+// switch onto another stored draft (only drafts that answer no due item
+// can meet) is refused, so no text is lost.
+func (s *Service) Switch(ctx context.Context, in DraftInput, k Kind) (DraftView, error) {
+	if _, err := s.target(ctx, in.Kind, in.AppID, in.RoundID); err != nil {
+		return DraftView{}, err
+	}
+	due, err := s.answers(ctx, in)
+	if err != nil {
+		return DraftView{}, err
+	}
+	round := in.RoundID
+	if k == KindAppliedNudge {
+		round = 0
+	}
+	sub, err := s.target(ctx, k, in.AppID, round)
+	if err != nil {
+		return DraftView{}, err
+	}
+	out := s.fresh(ctx, k, in.AppID, round, sub)
+	out.To, out.Due = strings.TrimSpace(in.To), due
+	if err := validate(out); err != nil {
+		return DraftView{}, err
+	}
+	now := store.FormatTime(s.cfg.Now())
+	err = events.Mutate(ctx, s.cfg.DB, s.cfg.Bus, events.Change(events.EntityFollowup, in.AppID), func(tx *sql.Tx) error {
+		id, _, err := findDraft(ctx, tx, in.AppID, in.Kind, in.RoundID, due)
+		if err != nil {
+			return writeErr(err)
+		}
+		taken, _, err := findDraft(ctx, tx, out.AppID, out.Kind, out.RoundID, due)
+		if err != nil {
+			return writeErr(err)
+		}
+		if taken != 0 && taken != id {
+			return errTaken
+		}
+		if id != 0 {
+			_, err = tx.ExecContext(ctx, `UPDATE followups SET kind = ?, round_id = ?, recipient = ?, subject = ?, body = ?
+				WHERE id = ?`, string(out.Kind), nullRound(out.RoundID), out.To, out.Subject, out.Body, id)
+		} else {
+			_, err = tx.ExecContext(ctx, `INSERT INTO followups
+				(application_id, round_id, kind, status, recipient, subject, body, created_at, due_kind, due_round_id)
+				VALUES (?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)`,
+				out.AppID, nullRound(out.RoundID), string(out.Kind), out.To, out.Subject, out.Body, now,
+				nullDue(due), nullRound(due.RoundID))
+		}
+		if err != nil {
+			return writeErr(err)
+		}
+		return nil
+	})
+	if err != nil {
+		return DraftView{}, apperr.Public(err)
+	}
+	return view(out), nil
 }
 
 // Compose saves the draft and returns its compose link (R29). A draft with
@@ -237,36 +416,35 @@ func (s *Service) Compose(ctx context.Context, in DraftInput, c Client) (string,
 
 // Log records the user's answer to "Sent?" (R29): sent or skipped. It
 // resolves the stored draft, or records one if there was none, and the
-// follow-up stops being due.
+// due item it answers stops being due (R84).
 func (s *Service) Log(ctx context.Context, in DraftInput, status string) error {
 	if status != StatusSent && status != StatusSkipped {
 		return apperr.New(apperr.CodeInvalid, "A follow-up can only be logged as sent or skipped.")
 	}
-	in.To = strings.TrimSpace(in.To)
-	if err := validate(in); err != nil {
-		return err
-	}
-	if _, err := s.target(ctx, in.Kind, in.AppID, in.RoundID); err != nil {
+	in, err := s.prepare(ctx, in)
+	if err != nil {
 		return err
 	}
 	now := store.FormatTime(s.cfg.Now())
-	err := events.Mutate(ctx, s.cfg.DB, s.cfg.Bus, events.Change(events.EntityFollowup, in.AppID), func(tx *sql.Tx) error {
-		id, saved, err := findDraft(ctx, tx, in.Kind, in.AppID, in.RoundID)
+	err = events.Mutate(ctx, s.cfg.DB, s.cfg.Bus, events.Change(events.EntityFollowup, in.AppID), func(tx *sql.Tx) error {
+		id, saved, err := findDraft(ctx, tx, in.AppID, in.Kind, in.RoundID, in.Due)
 		if err != nil {
 			return writeErr(err)
 		}
-		// Keep what was sent; a skip without text keeps the saved draft's.
+		// Keep what was sent; a skip without text keeps the saved draft as
+		// it is, kind and round included.
 		if in.Subject == "" && in.Body == "" {
-			in.To, in.Subject, in.Body = saved.To, saved.Subject, saved.Body
+			in.Kind, in.RoundID, in.To, in.Subject, in.Body = saved.Kind, saved.RoundID, saved.To, saved.Subject, saved.Body
 		}
 		if id != 0 {
-			_, err = tx.ExecContext(ctx, `UPDATE followups SET status = ?, recipient = ?, subject = ?, body = ?, resolved_at = ?
-				WHERE id = ?`, status, in.To, in.Subject, in.Body, now, id)
+			_, err = tx.ExecContext(ctx, `UPDATE followups SET status = ?, kind = ?, round_id = ?, recipient = ?, subject = ?, body = ?,
+				resolved_at = ? WHERE id = ?`, status, string(in.Kind), nullRound(in.RoundID), in.To, in.Subject, in.Body, now, id)
 		} else {
 			_, err = tx.ExecContext(ctx, `INSERT INTO followups
-				(application_id, round_id, kind, status, recipient, subject, body, created_at, resolved_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				in.AppID, nullRound(in.RoundID), string(in.Kind), status, in.To, in.Subject, in.Body, now, now)
+				(application_id, round_id, kind, status, recipient, subject, body, created_at, resolved_at, due_kind, due_round_id)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				in.AppID, nullRound(in.RoundID), string(in.Kind), status, in.To, in.Subject, in.Body, now, now,
+				nullDue(in.Due), nullRound(in.Due.RoundID))
 		}
 		if err != nil {
 			return writeErr(err)

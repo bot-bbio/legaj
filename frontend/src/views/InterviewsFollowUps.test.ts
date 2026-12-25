@@ -35,6 +35,7 @@ const draftFor = (d: DueView, problems: string[] = []): FollowupDraft => ({
   to: '',
   subject: `About ${d.company}`,
   body: `Hello ${d.company}`,
+  due: { kind: d.kind, roundId: d.roundId },
   problems,
   warnings: [],
 });

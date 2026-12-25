@@ -65,6 +65,19 @@ func (f *FollowupsAPI) SaveDraft(in followups.DraftInput) (followups.DraftView, 
 	return d, f.app.public("FollowupsAPI.SaveDraft", err)
 }
 
+// Switch changes a draft's kind (R84): the kind's template for the same
+// job, keeping the recipient, the round (a nudge has none) and the due item
+// the draft answers. It replaces the subject and body; the composer asks
+// "Replace your draft?" first.
+func (f *FollowupsAPI) Switch(in followups.DraftInput, kind string) (followups.DraftView, error) {
+	_, svc, err := f.app.services()
+	if err != nil {
+		return followups.DraftView{}, err
+	}
+	d, err := svc.Followups.Switch(f.app.ctx, in, followups.Kind(kind))
+	return d, f.app.public("FollowupsAPI.Switch", err)
+}
+
 // OpenCompose saves the draft and opens a compose window in the chosen
 // mail client (R29). Nothing is sent: the user presses Send there.
 func (f *FollowupsAPI) OpenCompose(in followups.DraftInput, client string) error {

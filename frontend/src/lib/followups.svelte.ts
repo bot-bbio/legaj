@@ -22,6 +22,7 @@ const input = (d: FollowupDraft): FollowupInput => ({
   to: d.to,
   subject: d.subject,
   body: d.body,
+  due: d.due,
 });
 
 /**
@@ -141,7 +142,16 @@ export class FollowupSession {
     this.errors[key] = '';
     try {
       const draft = this.drafts[key];
-      const fallback: FollowupInput = { kind: d.kind, appId: d.appId, roundId: d.roundId, to: '', subject: '', body: '' };
+      // No draft loaded: the backend works out the due item from the kind.
+      const fallback: FollowupInput = {
+        kind: d.kind,
+        appId: d.appId,
+        roundId: d.roundId,
+        to: '',
+        subject: '',
+        body: '',
+        due: { kind: '', roundId: 0 },
+      };
       await api.logFollowup(draft ? input(draft) : fallback, status);
       this.opened[key] = false;
       await dueStore.refresh();

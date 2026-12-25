@@ -98,12 +98,13 @@ func TestR28_DueAfter7LocalDaysNoActivity(t *testing.T) {
 		t.Fatalf("due on day 7: %+v", got)
 	}
 
-	// A logged follow-up (sent or skipped) clears it; a draft doesn't.
-	f.exec(t, `INSERT INTO followups (application_id, kind, status, created_at) VALUES (?, 'applied_nudge', 'draft', '')`, id)
+	// A logged follow-up (sent or skipped) answering the nudge clears it; a
+	// draft doesn't.
+	f.exec(t, `INSERT INTO followups (application_id, kind, status, created_at, due_kind) VALUES (?, 'applied_nudge', 'draft', '', 'applied_nudge')`, id)
 	if len(f.due(t)) != 1 {
 		t.Fatal("a draft isn't a logged follow-up")
 	}
-	f.exec(t, `INSERT INTO followups (application_id, kind, status, created_at, resolved_at) VALUES (?, 'applied_nudge', 'sent', '', '')`, id)
+	f.exec(t, `INSERT INTO followups (application_id, kind, status, created_at, resolved_at, due_kind) VALUES (?, 'applied_nudge', 'sent', '', '', 'applied_nudge')`, id)
 	if got := f.due(t); len(got) != 0 {
 		t.Fatalf("still due after a sent follow-up: %+v", got)
 	}
@@ -197,8 +198,8 @@ func TestR28_ThankYouDueAtRoundEndAcrossZones(t *testing.T) {
 		t.Fatalf("thank-you due for a rejected application: %+v", got)
 	}
 	f.exec(t, `UPDATE applications SET stage = 'interviewing' WHERE id = ?`, id)
-	f.exec(t, `INSERT INTO followups (application_id, round_id, kind, status, created_at, resolved_at)
-		VALUES (?, ?, 'thank_you', 'skipped', '', '')`, id, round)
+	f.exec(t, `INSERT INTO followups (application_id, round_id, kind, status, created_at, resolved_at, due_kind, due_round_id)
+		VALUES (?, ?, 'thank_you', 'skipped', '', '', 'thank_you', ?)`, id, round, round)
 	if got := f.due(t); len(got) != 0 {
 		t.Fatalf("still due after it was skipped: %+v", got)
 	}

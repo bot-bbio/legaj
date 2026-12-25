@@ -38,10 +38,14 @@ type Values struct {
 	Name        string // the user, for the signature
 }
 
+// greeting opens the built-in templates written to a person (R88): "Hi",
+// never "Dear".
+const greeting = "Hi {interviewer},"
+
 var defaults = map[Kind]Template{
 	KindAppliedNudge: {
 		Subject: "Following up on my {role} application",
-		Body: "Hello,\n\n" +
+		Body: "Hi,\n\n" +
 			"I applied for the {role} position at {company} {days_since} ago and wanted to follow up. " +
 			"I'm still very interested in the role and would welcome the chance to talk about how I could contribute.\n\n" +
 			"Thank you for your time.\n\n" +
@@ -49,15 +53,40 @@ var defaults = map[Kind]Template{
 	},
 	KindThankYou: {
 		Subject: "Thank you for the {role} interview",
-		Body: "Dear {interviewer},\n\n" +
+		Body: greeting + "\n\n" +
 			"Thank you for taking the time to speak with me about the {role} position at {company}. " +
 			"I enjoyed our conversation and I'm even more excited about the opportunity.\n\n" +
 			"Best regards,\n{name}",
+	},
+	KindCheckIn: {
+		Subject: "Checking in on the {role} role",
+		Body: greeting + "\n\n" +
+			"I wanted to check in on the {role} position at {company}. " +
+			"Is there any update on the next steps? I'm still very interested in the role.\n\n" +
+			"Best regards,\n{name}",
+	},
+	// Custom holds only the greeting and the sign-off (D90 b).
+	KindCustom: {
+		Subject: "{role} at {company}",
+		Body:    "Hi,\n\nBest regards,\n{name}",
 	},
 }
 
 // DefaultTemplate returns the built-in template for a kind.
 func DefaultTemplate(k Kind) Template { return defaults[k] }
+
+// RenderDefault fills a kind's built-in template (R27, R88). With no
+// interviewer name, its "Hi {interviewer}," greeting becomes "Hi,", which
+// isn't flagged; a {interviewer} anywhere else still is.
+func RenderDefault(k Kind, v Values) Rendered {
+	t := DefaultTemplate(k)
+	if strings.TrimSpace(v.Interviewer) == "" {
+		if rest, ok := strings.CutPrefix(t.Body, greeting); ok {
+			t.Body = "Hi," + rest
+		}
+	}
+	return Render(t, v)
+}
 
 // placeholderRE matches {word} placeholders: lower-case letters and
 // underscores only, so ordinary text in braces isn't mistaken for one.

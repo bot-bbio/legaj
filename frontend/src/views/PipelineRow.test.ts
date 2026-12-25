@@ -77,7 +77,17 @@ const api = {
   followupsDue: vi.fn<() => Promise<DueView[]>>(),
   followupDraft: vi.fn<(k: FollowupKind, appId: number, roundId: number) => Promise<FollowupDraft>>(
     (kind, appId, roundId) =>
-      Promise.resolve({ kind, appId, roundId, to: '', subject: 'Following up', body: '', problems: [], warnings: [] }),
+      Promise.resolve({
+        kind,
+        appId,
+        roundId,
+        to: '',
+        subject: 'Following up',
+        body: '',
+        due: { kind, roundId },
+        problems: [],
+        warnings: [],
+      }),
   ),
   generateLetters: vi.fn<(ids: number[]) => Promise<GenerateResult>>(),
   reviewQueue: vi.fn<() => Promise<ReviewItem[]>>(),

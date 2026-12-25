@@ -111,7 +111,17 @@ describe("R73 the job page's follow-ups", () => {
     mailClient.set('gmail');
     api.followupsDue.mockResolvedValue([otherJob, nudge]);
     api.followupDraft.mockImplementation((kind, appId, roundId) =>
-      Promise.resolve({ kind, appId, roundId, to: '', subject: 'Following up', body: 'Hello', problems: [], warnings: [] }),
+      Promise.resolve({
+        kind,
+        appId,
+        roundId,
+        to: '',
+        subject: 'Following up',
+        body: 'Hello',
+        due: { kind, roundId },
+        problems: [],
+        warnings: [],
+      }),
     );
   });
 

@@ -74,10 +74,14 @@ func readErr(err error) error {
 // Due lists every follow-up due now, oldest first (R28):
 //   - an applied nudge, once the row has sat in Applied for the configured
 //     number of local calendar days since its latest stage change, until a
-//     nudge is logged as sent or skipped;
+//     follow-up answering it is logged as sent or skipped;
 //   - an interview thank-you, from the round's end (its UTC start plus its
-//     duration) until one is logged, unless the application was rejected,
-//     withdrawn or ghosted (R73).
+//     duration) until a follow-up answering it is logged, unless the
+//     application was rejected, withdrawn or ghosted (R73).
+//
+// A follow-up answers the due item it was opened from, whatever its kind
+// is by then (R84): a thank-you switched to a check-in and sent still
+// clears the thank-you, and one written with no round clears nothing.
 func (s *Service) Due(ctx context.Context) ([]DueItem, error) {
 	now, loc := s.cfg.Now(), s.cfg.Loc()
 	days := s.cfg.Days(ctx)
@@ -88,7 +92,7 @@ func (s *Service) Due(ctx context.Context) ([]DueItem, error) {
 		FROM applications a
 		WHERE a.deleted_at IS NULL AND a.stage = 'applied'
 		  AND NOT EXISTS (SELECT 1 FROM followups f WHERE f.application_id = a.id
-		                  AND f.kind = 'applied_nudge' AND f.status IN ('sent', 'skipped'))`)
+		                  AND f.due_kind = 'applied_nudge' AND f.status IN ('sent', 'skipped'))`)
 	if err != nil {
 		return nil, readErr(err)
 	}
@@ -122,8 +126,8 @@ func (s *Service) Due(ctx context.Context) ([]DueItem, error) {
 			r.starts_at, r.duration_min, r.interviewers
 		FROM rounds r JOIN applications a ON a.id = r.application_id
 		WHERE a.deleted_at IS NULL AND a.stage NOT IN ('rejected', 'withdrawn', 'ghosted')
-		  AND NOT EXISTS (SELECT 1 FROM followups f WHERE f.round_id = r.id
-		                  AND f.kind = 'thank_you' AND f.status IN ('sent', 'skipped'))`)
+		  AND NOT EXISTS (SELECT 1 FROM followups f WHERE f.due_kind = 'thank_you'
+		                  AND f.due_round_id = r.id AND f.status IN ('sent', 'skipped'))`)
 	if err != nil {
 		return nil, readErr(err)
 	}

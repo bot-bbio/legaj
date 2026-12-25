@@ -27,7 +27,7 @@ func TestR27_PlaceholdersFilled(t *testing.T) {
 	}
 
 	thanks := followups.Render(followups.DefaultTemplate(followups.KindThankYou), v)
-	if len(thanks.Problems) != 0 || !strings.Contains(thanks.Body, "Dear Łukasz Żółć,") {
+	if len(thanks.Problems) != 0 || !strings.Contains(thanks.Body, "Hi Łukasz Żółć,") {
 		t.Fatalf("thank-you = %+v", thanks)
 	}
 

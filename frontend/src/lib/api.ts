@@ -101,7 +101,7 @@ export type Suggestion = Plain<answers.Suggestion>;
 export type DueView = Plain<main.DueView>;
 export type FollowupDraft = Plain<followups.DraftView>;
 export type FollowupInput = Plain<followups.DraftInput>;
-export type FollowupKind = 'applied_nudge' | 'thank_you';
+export type FollowupKind = 'applied_nudge' | 'thank_you' | 'check_in' | 'custom';
 export type MailClient = 'gmail' | 'outlook' | 'outlook365' | 'mailto';
 export type RoundView = Plain<main.RoundView>;
 export type RoundLists = Plain<main.RoundLists>;
@@ -249,6 +249,13 @@ export const api = {
     FollowupsAPI.Draft(kind, appId, roundId),
   saveFollowupDraft: (d: FollowupInput): Promise<FollowupDraft> =>
     FollowupsAPI.SaveDraft(followups.DraftInput.createFrom(d)),
+  /**
+   * Changes a draft's kind (R84): the kind's template, keeping the recipient,
+   * the round (a nudge has none) and the due item it answers. It replaces the
+   * subject and body, so ask before switching an edited draft.
+   */
+  switchFollowup: (d: FollowupInput, kind: FollowupKind): Promise<FollowupDraft> =>
+    FollowupsAPI.Switch(followups.DraftInput.createFrom(d), kind),
   /** Opens a compose window in the user's mail client; nothing is sent from LeGaJ (D10). */
   openCompose: (d: FollowupInput, client: MailClient): Promise<void> =>
     FollowupsAPI.OpenCompose(followups.DraftInput.createFrom(d), client),

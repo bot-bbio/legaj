@@ -168,7 +168,8 @@ func checkRewrite(text string) (rewrite, string) {
 // R87, D86). in is the draft as the composer shows it, unsaved edits
 // included. The request carries only the kind, the company and role (read
 // from the live application), the draft's subject and body, and the
-// direction, each in its own delimited block (R35). An answer that fails
+// direction, each in its own delimited block (R35). A draft that still has
+// a {word} placeholder is refused before any request. An answer that fails
 // LeGaJ's checks is retried once with the reason, then refused. On success
 // the rewrite is stored through SaveDraft, with the model that wrote it
 // (R68); on any failure nothing is stored, and a provider error is returned
@@ -197,6 +198,15 @@ func (s *Service) Guide(ctx context.Context, in DraftInput, direction string) (D
 	in, err = s.prepare(ctx, in)
 	if err != nil {
 		return DraftView{}, err
+	}
+	// A rewrite keeps the sign-off and may hold no {word}, so a draft that
+	// still has one (say {name}, with no name in the profile) could never
+	// pass: the user fills it in first.
+	for _, text := range []string{in.Subject, in.Body} {
+		if m := bracesRE.FindString(text); m != "" {
+			return DraftView{}, apperr.New(apperr.CodeInvalid,
+				fmt.Sprintf("Fill in %s in the draft first: Guide it can't keep a placeholder.", m))
+		}
 	}
 	data := guideData{
 		kind: kindNames[in.Kind], company: company, role: role, subject: in.Subject, body: in.Body, direction: direction,

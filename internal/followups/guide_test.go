@@ -90,13 +90,16 @@ func (l lax) Generate(ctx context.Context, req ai.Request) (ai.Response, error) 
 	return l.fake.Generate(ctx, req)
 }
 
-// job adds an Interviewing application with notes, a link and a
-// description, none of which a guided rewrite may send.
+// job adds an Interviewing application, applied 8 days ago, with notes, a
+// link and a description, none of which a guided rewrite may send. Its
+// nudge counts from the move into Applied (G-I3), so it has no placeholder.
 func (g *guideFixture) job(t *testing.T, company, role string) int64 {
 	t.Helper()
 	ts := store.FormatTime(g.now.AddDate(0, 0, -8))
 	id := g.exec(t, `INSERT INTO applications (company, role, url, description, notes, source, stage, applied_at, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, 'clip', 'interviewing', ?, ?, ?)`, company, role, sentinelURL, sentinelJD, sentinelNotes, ts, ts, ts)
+	g.exec(t, `INSERT INTO stage_events (application_id, from_stage, to_stage, cause, reason, at)
+		VALUES (?, 'ready', 'applied', 'user', '', ?)`, id, ts)
 	g.exec(t, `INSERT INTO stage_events (application_id, from_stage, to_stage, cause, reason, at)
 		VALUES (?, 'applied', 'interviewing', 'user', '', ?)`, id, ts)
 	return id
@@ -458,6 +461,43 @@ func TestR87_LeftoverPlaceholdersOrDearRetriedOnceThenRefused(t *testing.T) {
 		})
 	}
 }
+
+// TestR87_PlaceholderInTheDraftRefusedFirst (G-CR4): a draft that still has
+// a {word} (such as {name} with no name in the profile) can't come back
+// without one, since the rewrite keeps the sign-off and may not use
+// placeholders. Guide refuses it before any request, naming the first one
+// (the subject's before the body's), and stores nothing.
+func TestR87_PlaceholderInTheDraftRefusedFirst(t *testing.T) {
+	g := newGuide(t)
+	app := g.job(t, "Acme", "Analyst")
+	in := input(g.draft(t, followups.KindAppliedNudge, app, 0))
+	if len(in.Body) == 0 || bracesRE.MatchString(in.Subject+in.Body) {
+		t.Fatalf("setup: the nudge has a placeholder already: %+v", in)
+	}
+	before, changes := g.rows(t), g.changes()
+	for _, c := range []struct{ name, subject, body, want string }{
+		{"{name} in the sign-off", in.Subject, "Hi,\n\nStill keen.\n\nBest regards,\n{name}", "{name}"},
+		{"the subject's first", "{role} at {company}", "Hi,\n\nStill keen.\n\nBest regards,\n{name}", "{role}"},
+		{"any case or spacing", in.Subject, "Hi {Hiring Manager},\n\nStill keen.", "{Hiring Manager}"},
+	} {
+		d := in
+		d.Subject, d.Body = c.subject, c.body
+		_, err := g.svc.Guide(ctx, d, "Keep it short")
+		msg := "Fill in " + c.want + " in the draft first: Guide it can't keep a placeholder."
+		if apperr.CodeOf(err) != apperr.CodeInvalid || apperr.UserMessage(err) != msg {
+			t.Errorf("%s: err = %v, want %q", c.name, err, msg)
+		}
+	}
+	if n := len(g.fake.Requests()); n != 0 {
+		t.Fatalf("%d requests were sent for drafts with a placeholder", n)
+	}
+	if g.rows(t) != before || g.changes() != changes {
+		t.Fatal("a refused draft stored something or announced a change")
+	}
+}
+
+// bracesRE is guide.go's {word} rule.
+var bracesRE = regexp.MustCompile(`\{[^{}\n]{1,40}\}`)
 
 func TestR87_FailureLeavesTheDraft(t *testing.T) {
 	noKey := apperr.New(apperr.CodeAIKeyMissing, "Add your Gemini API key in Settings first.")

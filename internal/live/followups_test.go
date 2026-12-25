@@ -4,12 +4,14 @@ package live_test
 
 import (
 	"context"
+	"database/sql"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/bot-bbio/legaj/internal/followups"
+	"github.com/bot-bbio/legaj/internal/store"
 )
 
 // TestLive_FollowupGuide (R69, R87): "Guide it" on the synthetic job's
@@ -21,6 +23,14 @@ func TestLive_FollowupGuide(t *testing.T) {
 	w := newWriting(t, provider)
 	ctx := liveCtx(t)
 	id := w.job(t)
+	// Applied, so the nudge's {days_since} is filled: Guide it refuses a
+	// draft with a placeholder left.
+	if err := w.db.Tx(ctx, func(tx *sql.Tx) error {
+		_, err := w.machine.Transition(ctx, tx, id, store.StageApplied, "")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 	svc := followups.NewService(followups.Config{
 		DB: w.db, Bus: w.bus, Now: time.Now, Profile: w.profile, AI: provider,
 		Model: func(context.Context) string { return liveModel() },

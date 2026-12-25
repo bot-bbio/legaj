@@ -636,10 +636,76 @@ func TestR86_DueCheckInGreetsTheLatestInterviewer(t *testing.T) {
 	}
 }
 
+// TestR86_ASwitchedCheckInCountsForTheSpell (R86: "no check-in logged as
+// sent or skipped since the spell started"; amends DI-34): a check-in
+// logged in the spell counts for it whatever due item its draft answers. A
+// thank-you's draft switched to a check-in and sent or skipped clears both
+// the thank-you and the spell's check-in; so does a custom one switched to
+// a check-in, which answers nothing. A check-in from an earlier spell
+// doesn't count for the next.
+func TestR86_ASwitchedCheckInCountsForTheSpell(t *testing.T) {
+	f, _ := newKinds(t)
+	loc := zone(t, "Europe/Warsaw")
+	start := time.Date(2026, 11, 2, 9, 0, 0, 0, loc) // an hour long: the spell starts at 10:00
+	apps := map[string]int64{}
+	rounds := map[string]int64{}
+	for _, name := range []string{"Sent", "Skipped", "Custom", "Control"} {
+		apps[name] = f.applied(t, name, store.StageInterviewing, start.AddDate(0, 0, -3))
+		rounds[name] = f.round(t, apps[name], start, `[{"name":"Grace Hopper"}]`)
+	}
+	f.now = start.Add(2 * time.Hour)
+	for name, status := range map[string]string{"Sent": followups.StatusSent, "Skipped": followups.StatusSkipped} {
+		sw, err := f.svc.Switch(ctx, input(f.draft(t, followups.KindThankYou, apps[name], rounds[name])), followups.KindCheckIn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sw.Kind != followups.KindCheckIn || sw.Due != thanksDue(rounds[name]) {
+			t.Fatalf("setup: %s: the thank-you switched to a check-in = %+v", name, sw)
+		}
+		if err := f.svc.Log(ctx, input(sw), status); err != nil {
+			t.Fatal(err)
+		}
+	}
+	custom, err := f.svc.Switch(ctx, input(f.draft(t, followups.KindCustom, apps["Custom"], 0)), followups.KindCheckIn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if custom.Kind != followups.KindCheckIn || custom.Due != noDue {
+		t.Fatalf("setup: custom switched to a check-in = %+v", custom)
+	}
+	if err := f.svc.Log(ctx, input(custom), followups.StatusSent); err != nil {
+		t.Fatal(err)
+	}
+
+	f.now = time.Date(2026, 11, 9, 8, 0, 0, 0, loc) // 7 quiet days
+	items := f.due(t)
+	for _, name := range []string{"Sent", "Skipped", "Custom"} {
+		if it, ok := checkInFor(items, apps[name]); ok {
+			t.Errorf("%s: a check-in is due although one was logged in the spell: %+v", name, it)
+		}
+	}
+	for _, name := range []string{"Sent", "Skipped"} {
+		if isDue(items, followups.KindThankYou, apps[name], rounds[name]) {
+			t.Errorf("%s: the thank-you is still due after its draft was logged as a check-in", name)
+		}
+	}
+	if _, ok := checkInFor(items, apps["Control"]); !ok {
+		t.Fatalf("setup: Control, with nothing logged, has no check-in due: %+v", items)
+	}
+
+	// A later round starts a new spell, which the old check-in doesn't cover.
+	f.round(t, apps["Sent"], time.Date(2026, 11, 10, 9, 0, 0, 0, loc), `[{"name":"Alan Turing"}]`)
+	f.now = time.Date(2026, 11, 17, 8, 0, 0, 0, loc)
+	if _, ok := checkInFor(f.due(t), apps["Sent"]); !ok {
+		t.Fatal("a check-in logged in an earlier spell counted for the next")
+	}
+}
+
 // TestR86_SwitchedDraftsKeepTheirDueItem (R84, DI-21): a check-in's draft
 // switched to custom still answers the check-in; a thank-you's switched to
 // a check-in answers the thank-you; a custom switched to a check-in
-// answers nothing.
+// answers nothing. Sent, the two check-ins count for the spell all the
+// same (R86; TestR86_ASwitchedCheckInCountsForTheSpell).
 func TestR86_SwitchedDraftsKeepTheirDueItem(t *testing.T) {
 	f, _ := newKinds(t)
 	loc := zone(t, "Europe/Warsaw")
@@ -687,7 +753,7 @@ func TestR86_SwitchedDraftsKeepTheirDueItem(t *testing.T) {
 	if isDue(items, followups.KindThankYou, globex, gr) {
 		t.Fatalf("the thank-you's draft, switched to a check-in and sent, didn't clear the thank-you: %+v", items)
 	}
-	if _, ok := checkInFor(items, globex); !ok {
-		t.Fatalf("check-ins that answer other items cleared the check-in: %+v", items)
+	if it, ok := checkInFor(items, globex); ok {
+		t.Fatalf("check-ins logged in the spell, answering other items, didn't count for it: %+v", it)
 	}
 }

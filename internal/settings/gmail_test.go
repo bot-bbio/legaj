@@ -134,12 +134,13 @@ func TestR89_SaveGmailAddressStoresOnlyThatKey(t *testing.T) {
 	}
 }
 
-// TestR89_SaveSettingsRoundTripsTheAddress: the Settings page and
-// Pipeline's switch save {...loaded, change}, which carries the address,
-// so it's kept; Save trims it; and an explicit "" clears it, as for any
-// other field (the field's omitempty doesn't skip it). A registry refusal
-// puts it back with the rest.
-func TestR89_SaveSettingsRoundTripsTheAddress(t *testing.T) {
+// TestR89_SaveSettingsLeavesTheAddressAlone (G-CR6, amends DI-66): only
+// Send with writes the Gmail address (SaveGmailAddress). The Settings page
+// and Pipeline's switch save {...loaded, change}, a copy that may be stale
+// by then, so Save never writes the address, "" or another one alike, and
+// returns the one stored; a registry refusal's revert leaves it too. Get
+// still returns it.
+func TestR89_SaveSettingsLeavesTheAddressAlone(t *testing.T) {
 	// The whole-struct checks here and in settings_test.go see the address.
 	named := settings.Defaults()
 	named.GmailAddress = "ada@gmail.com"
@@ -148,6 +149,19 @@ func TestR89_SaveSettingsRoundTripsTheAddress(t *testing.T) {
 	}
 
 	f := newFixture(t)
+	// With none stored, Save writes none, whatever it's given.
+	for _, a := range []string{"", "stale@gmail.com"} {
+		in := settings.Defaults()
+		in.GmailAddress = a
+		saved, err := f.svc.Save(ctx, in)
+		if err != nil || saved.GmailAddress != "" {
+			t.Fatalf("Save(%q) = %+v %v, want no address", a, saved, err)
+		}
+		if keys := f.storedKeys(t); slices.Contains(keys, "gmailAddress") {
+			t.Fatalf("Save(%q) stored the address: keys %v", a, keys)
+		}
+	}
+
 	if _, err := f.svc.SaveGmailAddress(ctx, "ada@gmail.com"); err != nil {
 		t.Fatal(err)
 	}
@@ -163,31 +177,34 @@ func TestR89_SaveSettingsRoundTripsTheAddress(t *testing.T) {
 		t.Fatalf("after Save(loaded): %+v", s)
 	}
 
-	in := settings.Defaults()
-	in.GmailAddress = "  work@acme.com\t"
-	saved, err := f.svc.Save(ctx, in)
-	if err != nil || saved.GmailAddress != "work@acme.com" {
-		t.Fatalf("Save = %+v %v, want the address trimmed", saved, err)
-	}
-	if s, _ := f.svc.Get(ctx); s.GmailAddress != "work@acme.com" {
-		t.Fatalf("stored %q, want it trimmed", s.GmailAddress)
+	// A stale copy: emptied, or another address. The other fields are saved.
+	for i, stale := range []string{"", "work@acme.com", "  other@gmail.com\t"} {
+		in, err := f.svc.Get(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		in.GmailAddress, in.FollowUpDays = stale, 10+i
+		saved, err := f.svc.Save(ctx, in)
+		if err != nil || saved.GmailAddress != "ada@gmail.com" || saved.FollowUpDays != 10+i {
+			t.Fatalf("Save with %q = %+v %v, want the stored address kept", stale, saved, err)
+		}
+		if s, _ := f.svc.Get(ctx); s.GmailAddress != "ada@gmail.com" || s.FollowUpDays != 10+i {
+			t.Fatalf("after Save with %q: %+v, want the stored address kept", stale, s)
+		}
 	}
 
-	if _, err := f.svc.Save(ctx, settings.Defaults()); err != nil {
+	before, err := f.svc.Get(ctx)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if s, _ := f.svc.Get(ctx); !s.Equal(settings.Defaults()) {
-		t.Fatalf("Save with no address: %+v, want it cleared", s)
-	}
-
 	f.auto.failNext = errors.New("access denied")
-	in = settings.Defaults()
+	in := settings.Defaults()
 	in.StartWithWindows = true
-	in.GmailAddress = "ada@gmail.com"
+	in.GmailAddress = "work@acme.com"
 	if _, err := f.svc.Save(ctx, in); err == nil {
 		t.Fatal("Save succeeded although the registry write failed")
 	}
-	if s, _ := f.svc.Get(ctx); !s.Equal(settings.Defaults()) {
-		t.Fatalf("after the registry refused: %+v, want the address put back to none", s)
+	if s, _ := f.svc.Get(ctx); !s.Equal(before) {
+		t.Fatalf("after the registry refused: %+v, want %+v", s, before)
 	}
 }

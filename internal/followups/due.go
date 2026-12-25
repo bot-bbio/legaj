@@ -89,7 +89,9 @@ func readErr(err error) error {
 //
 // A follow-up answers the due item it was opened from, whatever its kind
 // is by then (R84): a thank-you switched to a check-in and sent still
-// clears the thank-you, and one written with no round clears nothing.
+// clears the thank-you, and one written with no round clears nothing. Any
+// check-in logged in a quiet spell also counts for that spell (R86), so
+// that switched thank-you clears the spell's check-in too.
 func (s *Service) Due(ctx context.Context) ([]DueItem, error) {
 	now, loc := s.cfg.Now(), s.cfg.Loc()
 	days := s.cfg.Days(ctx)
@@ -193,12 +195,14 @@ func (sp *spell) start() time.Time {
 
 // checkIns lists the check-ins due now (R86, D85): one per quiet spell of
 // a live application at Interviewing. It is due once the spell is N local
-// calendar days old, while no round ends after now, until a follow-up
-// answering the application's check-in is logged as sent or skipped at or
-// after the spell's start; a later round's end or another move into
-// Interviewing starts a new spell. A time that can't be read leaves the
-// application with nothing due. The item names the latest round, so its
-// draft greets that round's first interviewer.
+// calendar days old, while no round ends after now, until a check-in (a
+// follow-up of that kind, or one answering the application's check-in) is
+// logged as sent or skipped at or after the spell's start (R86: "no
+// check-in logged as sent or skipped since the spell started"; a
+// thank-you switched to a check-in counts); a later round's end or another
+// move into Interviewing starts a new spell. A time that can't be read
+// leaves the application with nothing due. The item names the latest
+// round, so its draft greets that round's first interviewer.
 func (s *Service) checkIns(ctx context.Context, now time.Time, loc *time.Location, days int) ([]DueItem, error) {
 	rows, err := s.cfg.DB.Reader().QueryContext(ctx, `SELECT a.id, a.company, a.role,
 			(SELECT max(e.at) FROM stage_events e WHERE e.application_id = a.id AND e.to_stage = 'interviewing'),
@@ -248,10 +252,11 @@ func (s *Service) checkIns(ctx context.Context, now time.Time, loc *time.Locatio
 		return nil, readErr(err)
 	}
 
-	// The latest logged follow-up answering each application's check-in.
+	// The latest logged check-in of each application: one of that kind, or
+	// one answering its check-in, whatever its kind is by then.
 	logged := map[int64]sql.NullString{}
 	lrows, err := s.cfg.DB.Reader().QueryContext(ctx, `SELECT application_id, max(resolved_at) FROM followups
-		WHERE due_kind = 'check_in' AND status IN ('sent', 'skipped') GROUP BY application_id`)
+		WHERE (kind = 'check_in' OR due_kind = 'check_in') AND status IN ('sent', 'skipped') GROUP BY application_id`)
 	if err != nil {
 		return nil, readErr(err)
 	}

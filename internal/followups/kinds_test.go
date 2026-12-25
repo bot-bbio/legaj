@@ -2,6 +2,7 @@ package followups_test
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -184,13 +185,16 @@ func TestR84_AnyKindOnAnyApplication(t *testing.T) {
 		followups.KindCheckIn:      checkInDue, // the application's, with or without a round (R86)
 		followups.KindCustom:       noDue,
 	}
+	// A Lead never applied, so its nudge's {days_since} is the user's to
+	// fill in (TestR84_NudgeOnANeverAppliedJobIsFlagged).
+	flagged := map[followups.Kind][]string{followups.KindAppliedNudge: {"Fill in {days_since} before sending."}}
 	for _, k := range allKinds {
 		d, err := f.svc.Draft(ctx, k, saved, 0)
 		if err != nil {
 			t.Errorf("%s with no round at Lead: %v", k, err)
 			continue
 		}
-		if d.Kind != k || d.AppID != saved || d.RoundID != 0 || d.Subject != subjects[k] || d.Due != dues[k] || len(d.Problems) != 0 {
+		if d.Kind != k || d.AppID != saved || d.RoundID != 0 || d.Subject != subjects[k] || d.Due != dues[k] || !slices.Equal(d.Problems, flagged[k]) {
 			t.Errorf("%s with no round = %+v", k, d)
 		}
 	}
@@ -572,8 +576,11 @@ func TestR84_NoDueItemSurvivesASwitch(t *testing.T) {
 	if n := f.count(t, `SELECT count(*) FROM followups WHERE application_id = ?`, app); n != 1 {
 		t.Fatalf("%d drafts after saving the switched one, want 1", n)
 	}
-	if own := f.draft(t, followups.KindAppliedNudge, app, 0); own.Due != nudgeDue || own.Body == edited.Body {
-		t.Fatalf("the due nudge opens %+v, want its own fresh draft", own)
+	// With no draft of its own, the nudge opens the switched draft as it is,
+	// still answering nothing, so a started draft can be reopened (G-CR1,
+	// TestR84_StartedDraftSwitchedToADueKindReopens).
+	if own := f.draft(t, followups.KindAppliedNudge, app, 0); own.Due != noDue || own.Body != edited.Body {
+		t.Fatalf("the nudge opens %+v, want the switched draft, answering nothing", own)
 	}
 	if err := f.svc.Log(ctx, edited, followups.StatusSent); err != nil {
 		t.Fatal(err)
@@ -583,6 +590,58 @@ func TestR84_NoDueItemSurvivesASwitch(t *testing.T) {
 	}
 	if !isDue(f.due(t), followups.KindAppliedNudge, app, 0) {
 		t.Fatal("a draft that answers no due item cleared the nudge")
+	}
+	// Sent, it's history: the due nudge opens its own fresh draft.
+	if own := f.draft(t, followups.KindAppliedNudge, app, 0); own.Due != nudgeDue || own.Body == edited.Body {
+		t.Fatalf("the due nudge opens %+v, want its own fresh draft", own)
+	}
+}
+
+// TestR84_StartedDraftSwitchedToADueKindReopens (G-CR1): a started draft
+// answers no due item (DueNone). Switched to a kind that has one (a
+// check-in, an applied nudge, a thank-you with a round) and edited, it is
+// stored with no due item; opened again by its new kind and round, as the
+// composer does after the screen is left, it comes back with the typed
+// text, not a fresh template.
+func TestR84_StartedDraftSwitchedToADueKindReopens(t *testing.T) {
+	f, _ := newKinds(t)
+	app := f.applied(t, "Acme", store.StageInterviewing, f.now.AddDate(0, 0, -8))
+	round := f.round(t, app, f.now.Add(48*time.Hour), `[{"name":"Grace Hopper","email":"grace@example.com"}]`)
+	for _, c := range []struct {
+		to    followups.Kind
+		round int64
+	}{
+		{followups.KindCheckIn, 0},
+		{followups.KindAppliedNudge, 0},
+		{followups.KindThankYou, round},
+	} {
+		started := f.draft(t, followups.KindCustom, app, c.round)
+		if started.Due != noDue {
+			t.Fatalf("setup: custom answers %+v", started.Due)
+		}
+		sw, err := f.svc.Switch(ctx, input(started), c.to)
+		if err != nil {
+			t.Fatalf("custom to %s: %v", c.to, err)
+		}
+		if sw.Kind != c.to || sw.RoundID != c.round || sw.Due != noDue {
+			t.Fatalf("custom switched to %s = %+v", c.to, sw)
+		}
+		typed := input(sw)
+		typed.Body = "Hi,\n\nMy own " + string(c.to) + " words.\n\nAda Lovelace"
+		if _, err := f.svc.SaveDraft(ctx, typed); err != nil {
+			t.Fatal(err)
+		}
+		again := f.draft(t, c.to, app, c.round)
+		if again.Kind != c.to || again.RoundID != c.round || again.Body != typed.Body || again.Due != noDue || !again.Edited {
+			t.Errorf("%s (round %d) reopened = %+v, want the typed draft, answering nothing", c.to, c.round, again)
+		}
+		// Sent as reopened: the same row, nothing left over.
+		if err := f.svc.Log(ctx, input(again), followups.StatusSent); err != nil {
+			t.Fatal(err)
+		}
+		if n := f.count(t, `SELECT count(*) FROM followups WHERE application_id = ? AND status = 'draft'`, app); n != 0 {
+			t.Fatalf("%s: %d drafts left after sending the reopened one", c.to, n)
+		}
 	}
 }
 
@@ -638,5 +697,50 @@ func TestR84_StoredEditedDraftSaysSo(t *testing.T) {
 	}
 	if got := f.draft(t, followups.KindThankYou, app, round); got.Kind != followups.KindCheckIn || got.Edited || got.Body != sw.Body {
 		t.Fatalf("the thank-you's due item opens %+v, want the switched check-in, not edited", got)
+	}
+}
+
+// TestR84_NudgeDaysCountFromApplying (G-I3): an applied nudge's
+// {days_since} is the local calendar days since the latest move into
+// Applied, not since the latest stage change: "I applied … 30 days ago"
+// stays true once the job has moved on to Interviewing.
+func TestR84_NudgeDaysCountFromApplying(t *testing.T) {
+	f, _ := newKinds(t) // 10 November, 09:00
+	moved := f.applied(t, "Acme", store.StageApplied, f.now.AddDate(0, 0, -30))
+	f.move(t, moved, store.StageApplied, store.StageInterviewing, f.now.AddDate(0, 0, -1))
+	// Applied twice: the latest move into Applied counts.
+	again := f.applied(t, "Globex", store.StageApplied, f.now.AddDate(0, 0, -30))
+	f.move(t, again, store.StageApplied, store.StageReady, f.now.AddDate(0, 0, -20))
+	f.move(t, again, store.StageReady, store.StageApplied, f.now.AddDate(0, 0, -10))
+	f.move(t, again, store.StageApplied, store.StageOffer, f.now.AddDate(0, 0, -2))
+	for app, want := range map[int64]string{
+		moved: "I applied for the Engineer position at Acme 30 days ago",
+		again: "I applied for the Engineer position at Globex 10 days ago",
+	} {
+		d := f.draft(t, followups.KindAppliedNudge, app, 0)
+		if !strings.Contains(d.Body, want) || len(d.Problems) != 0 {
+			t.Errorf("nudge = %q %v, want %q", d.Body, d.Problems, want)
+		}
+	}
+}
+
+// TestR84_NudgeOnANeverAppliedJobIsFlagged (G-I3, R27): a job that never
+// moved into Applied (a Lead, or one a round took straight to
+// Interviewing) has no applying date, so the nudge's {days_since} stays
+// visible and the draft is flagged for the user to fill in, as for an
+// empty placeholder.
+func TestR84_NudgeOnANeverAppliedJobIsFlagged(t *testing.T) {
+	f, _ := newKinds(t)
+	lead := f.applied(t, "Acme", store.StageLead, f.now.AddDate(0, 0, -5))
+	skipped := f.applied(t, "Globex", store.StageLead, f.now.AddDate(0, 0, -9))
+	f.move(t, skipped, store.StageLead, store.StageInterviewing, f.now.AddDate(0, 0, -4))
+	for _, app := range []int64{lead, skipped} {
+		d := f.draft(t, followups.KindAppliedNudge, app, 0)
+		if !strings.Contains(d.Body, " {days_since} ago") || !slices.Equal(d.Problems, []string{"Fill in {days_since} before sending."}) {
+			t.Errorf("a never-applied job's nudge = %q %v, want {days_since} flagged", d.Body, d.Problems)
+		}
+		if _, err := f.svc.Compose(ctx, input(d), followups.Gmail, ""); apperr.CodeOf(err) != apperr.CodeInvalid {
+			t.Errorf("a flagged nudge was composed: err = %v", err)
+		}
 	}
 }

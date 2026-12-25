@@ -72,8 +72,9 @@ type Settings struct {
 	// (R76).
 	Appearance Appearance `json:"appearance"`
 	// GmailAddress is the Gmail account follow-up drafts open in (R89),
-	// set under Send with; empty names none. omitempty keeps the field
-	// optional for the frontend, so saving "" still clears it (toKeyValues).
+	// set under Send with; empty names none. Only SaveGmailAddress writes
+	// it: Save keeps the stored one. omitempty keeps the field optional for
+	// the frontend.
 	GmailAddress string `json:"gmailAddress,omitempty"`
 }
 
@@ -224,9 +225,10 @@ func (s *Service) Get(ctx context.Context) (Settings, error) {
 // to the registry. If the registry refuses, the previous settings are put
 // back and an error returned, so the setting and Windows agree. Saves are
 // serialized, so that revert can never undo another save. Emits a settings
-// change (R3).
+// change (R3). The Gmail address is Send with's (SaveGmailAddress): the
+// caller's copy may be stale, so Save never writes it, and what it returns
+// carries the stored one.
 func (s *Service) Save(ctx context.Context, in Settings) (Settings, error) {
-	in.GmailAddress = strings.TrimSpace(in.GmailAddress)
 	if err := Validate(in); err != nil {
 		return Settings{}, err
 	}
@@ -251,10 +253,12 @@ func (s *Service) Save(ctx context.Context, in Settings) (Settings, error) {
 			return Settings{}, err
 		}
 	}
+	in.GmailAddress = current.GmailAddress // as stored: store never writes it
 	return in, nil
 }
 
-// store writes every setting in one transaction and emits a change.
+// store writes every setting but the Gmail address in one transaction and
+// emits a change.
 func (s *Service) store(ctx context.Context, in Settings) error {
 	values, err := toKeyValues(in)
 	if err != nil {
@@ -344,7 +348,8 @@ func (s *Service) applyAutostart(on bool) error {
 	return nil
 }
 
-// toKeyValues splits a Settings value into its stored JSON keys.
+// toKeyValues splits a Settings value into its stored JSON keys, less the
+// Gmail address, which only SaveGmailAddress stores.
 func toKeyValues(in Settings) (map[string]json.RawMessage, error) {
 	data, err := json.Marshal(in)
 	if err != nil {
@@ -354,12 +359,9 @@ func toKeyValues(in Settings) (map[string]json.RawMessage, error) {
 	if err := json.Unmarshal(data, &out); err != nil {
 		return nil, err
 	}
+	delete(out, gmailAddressKey)
 	if len(out) == 0 {
 		return nil, errors.New("settings: nothing to store")
-	}
-	// omitempty leaves an empty address out; store it, so "" clears it.
-	if _, ok := out[gmailAddressKey]; !ok {
-		out[gmailAddressKey] = json.RawMessage(`""`)
 	}
 	return out, nil
 }

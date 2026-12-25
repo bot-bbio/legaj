@@ -367,8 +367,9 @@ func (s *Service) Undo(ctx context.Context, token string) (UndoResult, error) {
 }
 
 // moveChildren re-parents the work a soft-deleted row owns (letters,
-// interview rounds, answers, follow-ups) onto the live row that replaced
-// it, so the coming purge removes only the empty shell. Approved letter
+// interview rounds, answers, follow-ups, and its questions to ask unless
+// the live row has its own) onto the live row that replaced it, so the
+// coming purge removes only the empty shell. Approved letter
 // versions are renumbered after the live row's own. Stage history stays
 // with the old row: copied over, it would contradict the live row's own.
 // Moved rounds advance the live row exactly as adding a round does (R30).
@@ -411,6 +412,15 @@ func (s *Service) moveChildren(ctx context.Context, tx *sql.Tx, from, to int64) 
 		if table == "rounds" {
 			movedRounds, _ = r.RowsAffected()
 		}
+	}
+	// Questions to ask are the application's (R85): the live row keeps its
+	// own list, or takes the old row's, with its model, when it has none.
+	if _, err := tx.ExecContext(ctx, `UPDATE applications SET
+			questions = (SELECT o.questions FROM applications o WHERE o.id = ?),
+			questions_model = (SELECT o.questions_model FROM applications o WHERE o.id = ?)
+		WHERE id = ? AND questions IN ('', '[]')
+		  AND (SELECT o.questions FROM applications o WHERE o.id = ?) NOT IN ('', '[]')`, from, from, to, from); err != nil {
+		return storageErr(err)
 	}
 	if movedRounds > 0 {
 		if _, err := s.cfg.Machine.AutoAdvance(ctx, tx, to, RuleRoundAdded); err != nil {

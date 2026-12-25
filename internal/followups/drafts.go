@@ -107,7 +107,10 @@ type subject struct {
 // target checks the kind and that the application (and round) exist, and
 // returns what the template needs. Any kind goes on any live application,
 // at any stage (R84); every kind but an applied nudge may be about one of
-// its rounds.
+// its rounds. {days_since}, which only the applied nudge uses ("I applied
+// … ago"), counts from the latest move into Applied, whatever the stage is
+// now; a job that never moved there has none (-1), so the draft is flagged
+// for the user to fill in (R27).
 func (s *Service) target(ctx context.Context, k Kind, appID, roundID int64) (subject, error) {
 	var sub subject
 	switch {
@@ -116,10 +119,10 @@ func (s *Service) target(ctx context.Context, k Kind, appID, roundID int64) (sub
 	case k == KindAppliedNudge && roundID != 0:
 		return sub, apperr.New(apperr.CodeInvalid, "An application follow-up doesn't belong to an interview round.")
 	}
-	var changed sql.NullString
+	var applied sql.NullString
 	err := s.cfg.DB.Reader().QueryRowContext(ctx, `SELECT company, role,
-			(SELECT max(e.at) FROM stage_events e WHERE e.application_id = a.id)
-		FROM applications a WHERE id = ? AND deleted_at IS NULL`, appID).Scan(&sub.company, &sub.role, &changed)
+			(SELECT max(e.at) FROM stage_events e WHERE e.application_id = a.id AND e.to_stage = 'applied')
+		FROM applications a WHERE id = ? AND deleted_at IS NULL`, appID).Scan(&sub.company, &sub.role, &applied)
 	if errors.Is(err, sql.ErrNoRows) {
 		return sub, errNoApp
 	}
@@ -127,8 +130,8 @@ func (s *Service) target(ctx context.Context, k Kind, appID, roundID int64) (sub
 		return sub, readErr(err)
 	}
 	sub.daysSince = -1
-	if changed.Valid {
-		if t, err := store.ParseTime(changed.String); err == nil {
+	if applied.Valid {
+		if t, err := store.ParseTime(applied.String); err == nil {
 			sub.daysSince = CalendarDays(t, s.cfg.Now(), s.cfg.Loc())
 		}
 	}
@@ -250,7 +253,10 @@ func (s *Service) fresh(ctx context.Context, k Kind, appID, roundID int64, sub s
 
 // Draft returns the user's saved draft for a follow-up, or a fresh one
 // rendered from the default template (R27). Opening a due item finds its
-// draft even after the draft was switched to another kind (R84).
+// draft even after the draft was switched to another kind (R84). With no
+// draft answering the due item, a stored draft of this kind and round
+// that answers none is found instead: one the user started and switched
+// to this kind, which can then be reopened after the screen is left.
 func (s *Service) Draft(ctx context.Context, k Kind, appID, roundID int64) (DraftView, error) {
 	sub, err := s.target(ctx, k, appID, roundID)
 	if err != nil {
@@ -258,6 +264,9 @@ func (s *Service) Draft(ctx context.Context, k Kind, appID, roundID int64) (Draf
 	}
 	due := dueFor(k, roundID)
 	id, saved, err := findDraft(ctx, s.cfg.DB.Reader(), appID, k, roundID, due)
+	if err == nil && id == 0 && due.Kind != DueNone {
+		id, saved, err = findDraft(ctx, s.cfg.DB.Reader(), appID, k, roundID, DueRef{Kind: DueNone})
+	}
 	if err != nil {
 		return DraftView{}, readErr(err)
 	}

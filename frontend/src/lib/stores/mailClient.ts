@@ -11,6 +11,8 @@ export interface MailClientInfo {
   label: string;
   /** The text of the button that opens a draft there. */
   action: string;
+  /** Shown under the picker while this client is chosen (R88). */
+  note?: string;
 }
 
 const GMAIL: MailClientInfo = { id: 'gmail', label: 'Gmail', action: 'Open in Gmail' };
@@ -19,7 +21,13 @@ export const MAIL_CLIENTS: readonly MailClientInfo[] = [
   GMAIL,
   { id: 'outlook', label: 'Outlook.com', action: 'Open in Outlook.com' },
   { id: 'outlook365', label: 'Outlook (work or school)', action: 'Open in Outlook' },
-  { id: 'mailto', label: 'My mail app', action: 'Open in your mail app' },
+  {
+    id: 'mailto',
+    label: 'My mail app',
+    action: 'Open in your mail app',
+    // Windows picks the app a mailto: link opens; LeGaJ can't (D87).
+    note: 'Opens your default mail app. To change it: Windows Settings › Apps › Default apps.',
+  },
 ];
 
 const KEY = 'legaj.mailClient';

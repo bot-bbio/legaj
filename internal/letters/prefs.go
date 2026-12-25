@@ -33,7 +33,25 @@ type Prefs struct {
 	KeySkills []string `json:"keySkills"`
 	// Style is the narrative style: one of Styles (R95).
 	Style string `json:"style"`
+	// Mode is how closely a letter keeps the user's own template: one of
+	// Modes (R98). Note is the user's note for every letter, at most 200
+	// characters. Both apply to the user's own template only (D99); they
+	// are saved with SaveMode, R83's answers with SavePrefs.
+	Mode string `json:"mode"`
+	Note string `json:"note"`
 }
+
+// The template modes (R98). Loose, the default, is R90's prompt; Strict
+// replaces V1's template line.
+const (
+	ModeLoose  = "loose"
+	ModeStrict = "strict"
+	MaxNote    = 200
+)
+
+// Modes are the modes LeGaJ offers; a saved one it no longer offers reads
+// as Loose (R98: a mode that fails live run B is cut).
+var Modes = []string{ModeLoose, ModeStrict}
 
 // The narrative styles (R95, D97). Depth, the default, adds no line;
 // Growth story and Skills bridge are a Strict Mandate line each, used only
@@ -78,7 +96,7 @@ const (
 // DefaultPrefs are the answers before the user gives any: two roles, the
 // current one featured, no key skills.
 func DefaultPrefs() Prefs {
-	return Prefs{Count: DefaultCount, Emphasis: []string{}, KeySkills: []string{}, Style: StyleDepth}
+	return Prefs{Count: DefaultCount, Emphasis: []string{}, KeySkills: []string{}, Style: StyleDepth, Mode: ModeLoose}
 }
 
 // Prefs returns the saved answers, or the defaults when none are saved or
@@ -88,8 +106,17 @@ func (s *Service) Prefs(ctx context.Context) (Prefs, error) {
 }
 
 func loadPrefs(ctx context.Context, db *store.DB) (Prefs, error) {
+	return readPrefs(ctx, db.Reader())
+}
+
+// rowQuerier is a database or a transaction.
+type rowQuerier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func readPrefs(ctx context.Context, q rowQuerier) (Prefs, error) {
 	var raw string
-	err := db.Reader().QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, prefsKey).Scan(&raw)
+	err := q.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, prefsKey).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return DefaultPrefs(), nil
 	}
@@ -102,6 +129,9 @@ func loadPrefs(ctx context.Context, db *store.DB) (Prefs, error) {
 	}
 	if !slices.Contains(Styles, p.Style) {
 		p.Style = StyleDepth // no longer offered, or saved before styles
+	}
+	if !slices.Contains(Modes, p.Mode) {
+		p.Mode = ModeLoose // no longer offered, or saved before modes
 	}
 	clean, err := cleanPrefs(p)
 	if err != nil {
@@ -138,29 +168,52 @@ func (s *Service) PrefsView(ctx context.Context) (PrefsView, error) {
 	return v, nil
 }
 
-// SavePrefs checks, cleans and stores the answers. They apply to the next
-// draft at once, bulk drafts included (R83, R3).
+// SavePrefs checks, cleans and stores R83's answers (and R95's style),
+// keeping the saved mode and note. They apply to the next draft at once,
+// bulk drafts included (R83, R3).
 func (s *Service) SavePrefs(ctx context.Context, in Prefs) (Prefs, error) {
-	p, err := cleanPrefs(in)
-	if err != nil {
-		return Prefs{}, err
-	}
-	value, err := json.Marshal(p)
-	if err != nil {
-		return Prefs{}, apperr.Wrap(err, apperr.CodeInternal, apperr.GenericMessage)
-	}
-	err = events.Mutate(ctx, s.cfg.DB, s.cfg.Bus, events.Change(events.EntitySettings), func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO settings(key, value) VALUES (?, ?)
-			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, prefsKey, string(value))
+	return s.updatePrefs(ctx, func(stored Prefs) Prefs {
+		in.Mode, in.Note = stored.Mode, stored.Note
+		return in
+	})
+}
+
+// SaveMode checks and stores the template mode and the note (R98), keeping
+// R83's answers. They apply to the next draft at once, bulk included.
+func (s *Service) SaveMode(ctx context.Context, mode, note string) (Prefs, error) {
+	return s.updatePrefs(ctx, func(stored Prefs) Prefs {
+		stored.Mode, stored.Note = mode, note
+		return stored
+	})
+}
+
+// updatePrefs reads the saved answers, changes them, checks and stores the
+// result, all in one transaction, so a save of R83's answers and one of
+// the mode never undo each other.
+func (s *Service) updatePrefs(ctx context.Context, change func(Prefs) Prefs) (Prefs, error) {
+	var out Prefs
+	err := events.Mutate(ctx, s.cfg.DB, s.cfg.Bus, events.Change(events.EntitySettings), func(tx *sql.Tx) error {
+		stored, err := readPrefs(ctx, tx)
 		if err != nil {
+			return err
+		}
+		if out, err = cleanPrefs(change(stored)); err != nil {
+			return err
+		}
+		value, err := json.Marshal(out)
+		if err != nil {
+			return apperr.Wrap(err, apperr.CodeInternal, apperr.GenericMessage)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO settings(key, value) VALUES (?, ?)
+			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, prefsKey, string(value)); err != nil {
 			return apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't save your letter style. Try again.")
 		}
 		return nil
 	})
 	if err != nil {
-		return Prefs{}, err
+		return Prefs{}, apperr.Public(err)
 	}
-	return p, nil
+	return out, nil
 }
 
 func invalidPrefs(format string, args ...any) error {
@@ -173,7 +226,16 @@ func cleanPrefs(in Prefs) (Prefs, error) {
 	if in.Count < 1 || in.Count > MaxCount {
 		return Prefs{}, invalidPrefs("Choose 1, 2 or 3 roles to mention.")
 	}
-	out := Prefs{Count: in.Count, Emphasis: []string{}, KeySkills: []string{}, Style: in.Style}
+	out := Prefs{Count: in.Count, Emphasis: []string{}, KeySkills: []string{}, Style: in.Style, Mode: in.Mode, Note: strings.TrimSpace(in.Note)}
+	if out.Mode == "" {
+		out.Mode = ModeLoose
+	}
+	if !slices.Contains(Modes, out.Mode) {
+		return Prefs{}, invalidPrefs("Choose Loose or Strict.")
+	}
+	if utf8.RuneCountInString(out.Note) > MaxNote {
+		return Prefs{}, invalidPrefs("A note has at most %d characters.", MaxNote)
+	}
 	if out.Style == "" {
 		out.Style = StyleDepth
 	}

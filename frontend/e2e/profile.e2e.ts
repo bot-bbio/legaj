@@ -80,6 +80,27 @@ for (const viewport of VIEWPORTS) {
         await snapshot(page, 'profile-full', scheme);
         await expectAllHandled(page);
       });
+
+      test('R98: the template mode, the note and the guide fit', async ({ page }) => {
+        await openProfile(page);
+        const mode = page.getByRole('group', { name: 'Template mode' });
+        await mode.scrollIntoViewIfNeeded();
+        await expect(page.getByRole('radio', { name: /^Strict/ })).toBeChecked();
+        await expect(page.getByRole('textbox', { name: /^Note/ })).toHaveValue('Shorter. Plainer words');
+        await expect(page.getByRole('group', { name: 'Note suggestions' }).getByRole('button')).toHaveCount(4);
+        expect(await horizontalOverflow(page)).toEqual([]);
+        expect(await unstyledFields(page)).toEqual([]);
+        await snapshot(page, 'profile-template-mode', scheme);
+        await page.getByRole('button', { name: 'Edit the current template' }).click();
+        const guide = page.getByRole('note', { name: 'Template guide' });
+        await guide.scrollIntoViewIfNeeded();
+        await expect(guide).toBeVisible();
+        expect(await horizontalOverflow(page)).toEqual([]);
+        expect(await sideColumns(page)).toEqual([]);
+        expect(await unstyledFields(page)).toEqual([]);
+        await snapshot(page, 'profile-template-guide', scheme);
+        await expectAllHandled(page);
+      });
     });
   }
 }

@@ -13,6 +13,20 @@ func (l *LettersAPI) LetterPrefs() (letters.PrefsView, error) {
 	return v, l.app.public("LettersAPI.LetterPrefs", err)
 }
 
+// SaveLetterMode stores the template mode and the note (R98), keeping R83's
+// answers; they apply to the next draft at once, bulk drafts included.
+func (l *LettersAPI) SaveLetterMode(mode, note string) (letters.PrefsView, error) {
+	_, svc, err := l.app.services()
+	if err != nil {
+		return letters.PrefsView{}, err
+	}
+	if _, err := svc.Letters.SaveMode(l.app.ctx, mode, note); err != nil {
+		return letters.PrefsView{}, l.app.public("LettersAPI.SaveLetterMode", err)
+	}
+	v, err := svc.Letters.PrefsView(l.app.ctx)
+	return v, l.app.public("LettersAPI.SaveLetterMode", err)
+}
+
 // SaveLetterPrefs stores R83's answers apart from the template; they apply
 // to the next draft at once, bulk drafts included.
 func (l *LettersAPI) SaveLetterPrefs(p letters.Prefs) (letters.PrefsView, error) {

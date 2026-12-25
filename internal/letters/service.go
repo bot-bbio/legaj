@@ -123,11 +123,21 @@ func (s *Service) draft(ctx context.Context, app store.Application) (Draft, erro
 	if err != nil {
 		return Draft{}, err
 	}
+	opts := promptOptions{focus: focus, noDataLine: s.cfg.OmitDataLine}
+	// The mode and the note steer the user's own template only; the
+	// built-in template always gets R90's prompt (R98, D99).
+	if tpl.Source == TemplateOwn {
+		prefs, err := loadPrefs(ctx, s.cfg.DB)
+		if err != nil {
+			return Draft{}, err
+		}
+		opts.strict, opts.note = prefs.Mode == ModeStrict, prefs.Note
+	}
 	var d Draft
 	var model string
 	reason := ""
 	for attempt := 1; attempt <= 2; attempt++ {
-		d, model, reason, err = s.attempt(ctx, app, p, tpl, rule, focus, reason)
+		d, model, reason, err = s.attempt(ctx, app, p, tpl, rule, opts, reason)
 		if apperr.CodeOf(err) == apperr.CodeAIInvalidOutput && attempt == 1 {
 			// Declined, cut off or empty: worth one more try, and if that
 			// fails too, its own message says so.
@@ -149,7 +159,7 @@ func (s *Service) draft(ctx context.Context, app store.Application) (Draft, erro
 	// one overflows too, fails a check or can't be had, the first is kept
 	// and flagged (R72). A cancelled request fails the save just below.
 	if d.TooLong = s.overflows(d, p, app); d.TooLong {
-		shorter, shorterModel, reason, err := s.attempt(ctx, app, p, tpl, rule, focus, shorterNote(ToPDF(d, p, app, s.cfg.Now())))
+		shorter, shorterModel, reason, err := s.attempt(ctx, app, p, tpl, rule, opts, shorterNote(ToPDF(d, p, app, s.cfg.Now())))
 		if err == nil && reason == "" {
 			d, model = shorter, shorterModel
 			d.TooLong = s.overflows(d, p, app)
@@ -203,8 +213,9 @@ func (s *Service) overflows(d Draft, p profile.Profile, app store.Application) b
 // split letter with the model that wrote it (R68). A reply that doesn't
 // split or fails a check comes back as a reason to retry; an AI error is
 // returned as is.
-func (s *Service) attempt(ctx context.Context, app store.Application, p profile.Profile, tpl Template, rule CompanyRule, focus Focus, retryReason string) (d Draft, model, reason string, err error) {
-	prompt, err := letterPrompt(app, p, tpl, promptOptions{retryReason: retryReason, noDataLine: s.cfg.OmitDataLine, focus: focus})
+func (s *Service) attempt(ctx context.Context, app store.Application, p profile.Profile, tpl Template, rule CompanyRule, opts promptOptions, retryReason string) (d Draft, model, reason string, err error) {
+	opts.retryReason = retryReason
+	prompt, err := letterPrompt(app, p, tpl, opts)
 	if err != nil {
 		return Draft{}, "", "", apperr.Wrap(err, apperr.CodeInternal, apperr.GenericMessage)
 	}

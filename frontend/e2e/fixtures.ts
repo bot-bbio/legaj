@@ -221,7 +221,11 @@ export function baseData(rows = 60): FakeData {
       truncated: false,
     },
     modelNotice: [],
-    // Long labels and a full set of picks, so the layout checks see every control (R83).
+    letterTemplate: {
+      source: 'own',
+      text: 'Dear [Hiring Manager],\n\nI am applying for the [Target Role] role at [Target Company].\n\nBest regards,\n\n[Full Name]',
+    },
+    // Long labels and a full set of picks, so the layout checks see every control (R83, R98).
     letterPrefs: {
       count: 2,
       emphasis: [],
@@ -234,6 +238,8 @@ export function baseData(rows = 60): FakeData {
       ],
       skills: ['SQL', 'Power BI', 'Forecasting', 'Survey design'],
       style: 'growth',
+      mode: 'strict',
+      note: 'Shorter. Plainer words',
     },
     letterFocus: {
       kind: 'Research',

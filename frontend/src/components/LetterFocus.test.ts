@@ -12,6 +12,8 @@ const fresh = (extra: Partial<LetterPrefsView> = {}): LetterPrefsView => ({
   emphasis: [],
   keySkills: [],
   style: 'depth',
+  mode: 'loose',
+  note: '',
   emphasisGone: false,
   roles: [
     role('now', 'Account Manager, Contoso Retail'),

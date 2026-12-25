@@ -7,12 +7,15 @@
    * characters). Lines that break the letter rules (R72) are listed as the
    * user types, and Save waits until they're fixed. The original letter is
    * never saved, and it's dropped from this screen as soon as the template
-   * is made. Below it, R83's letter focus, saved apart from the template.
+   * is made. For the user's own template, a guide sits by the editor and
+   * the template mode and note follow it (R98). Below, R83's letter focus,
+   * saved apart from the template.
    * Used by Profile and by the wizard's Letter style step.
    */
   import { onDestroy, onMount } from 'svelte';
 
   import LetterFocus from './LetterFocus.svelte';
+  import TemplateMode from './TemplateMode.svelte';
 
   import { api, type LetterTemplate, type TemplateFlag, type TemplateSource } from '../lib/api';
   import { errorMessage } from '../lib/errors';
@@ -110,6 +113,8 @@
   // The built-in template, once changed, is the user's own: saved as
   // built-in, the edits would be lost.
   const changedBuiltIn = $derived(editing?.source === 'builtin' && editing.text !== editing.start);
+  // The guide and the mode are for the user's own template (D99).
+  const ownEditing = $derived(editing?.source === 'own' || changedBuiltIn);
 
   const save = (): Promise<void> =>
     run(async () => {
@@ -181,6 +186,20 @@
       {length.toLocaleString()} of {MAX.toLocaleString()} characters
     </p>
     {#if changedBuiltIn}<p class="muted">With your changes, it’s saved as your own template.</p>{/if}
+    {#if ownEditing}
+      <aside class="guide" role="note" aria-label="Template guide">
+        <p>A template that works well:</p>
+        <ul>
+          <li>Keep four paragraphs between the greeting and the sign-off.</li>
+          <li>Use [Target Company] and [Target Role] wherever the company and the role go.</li>
+          <li>Keep it to one page.</li>
+          <li>
+            Loose, the default, follows its tone, style and structure in new words; Strict keeps its sentences and
+            changes only the placeholders and the lines about the job and your achievements.
+          </li>
+        </ul>
+      </aside>
+    {/if}
     {#if flags.length > 0}
       <div class="flags" id="template-flags">
         <p>Fix these lines before saving:</p>
@@ -202,6 +221,7 @@
   {#if note}<p class="muted" role="status">{note}</p>{/if}
   {#if failure}<p class="error" role="alert">{failure}</p>{/if}
 
+  {#if current?.source === 'own' && !editing}<TemplateMode />{/if}
   <LetterFocus />
 </div>
 
@@ -211,6 +231,19 @@
     flex-wrap: wrap;
     gap: 0.5rem;
     margin: 0.5rem 0;
+  }
+  .guide {
+    margin: 0.5rem 0;
+    padding: 0.5rem 0.75rem;
+    border-left: 4px solid var(--accent);
+    background: var(--accent-soft);
+  }
+  .guide p {
+    margin: 0;
+  }
+  .guide ul {
+    margin: 0.25rem 0 0;
+    padding-left: 1.1rem;
   }
   .flags ul {
     margin: 0.25rem 0 0;

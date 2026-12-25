@@ -145,34 +145,7 @@ func builtArm(omitDataLine bool) func(t *testing.T, e *evalEnv, provider ai.Prov
 
 // evalArms sets up each arm in its own scratch copy (R96).
 var evalArms = map[string]func(t *testing.T, e *evalEnv, provider ai.Provider) drafter{
-	"baseline": func(t *testing.T, e *evalEnv, provider ai.Provider) drafter {
-		return func(ctx context.Context, job evalJob) (string, string, error) {
-			p, err := e.profile.Get(ctx)
-			if err != nil {
-				return "", "", err
-			}
-			tpl, err := e.letters.Template(ctx)
-			if err != nil {
-				return "", "", err
-			}
-			// The profile as the built arm sends it (F1.11d replayed V1's
-			// prompt with V3's minimized profile), and the cleaned role
-			// (R72), so the arms differ only in the prompt.
-			blocks, err := letters.DataBlocks(job.app, p)
-			if err != nil {
-				return "", "", err
-			}
-			_, profileJSON, _ := strings.Cut(blocks, letters.BeginProfile+"\n")
-			profileJSON, _, _ = strings.Cut(profileJSON, "\n"+letters.EndProfile)
-			role := letters.CleanRole(job.app.Role)
-			prompt := fmt.Sprintf(v1Prompt, p.FullName, role, job.app.Company, tpl.Text, role, job.app.Company, job.app.Description, profileJSON)
-			resp, err := provider.Generate(ctx, ai.Request{Model: liveModel(), Parts: []ai.Part{ai.Text(prompt)}})
-			if err != nil {
-				return "", "", err
-			}
-			return resp.Text, splitOf(resp.Text), nil
-		}
-	},
+	"baseline":     baselineArm,
 	"built":        builtArm(false),
 	"no-mandate-4": builtArm(true),
 	"focus-1":      focusArm(1),
@@ -180,6 +153,76 @@ var evalArms = map[string]func(t *testing.T, e *evalEnv, provider ai.Provider) d
 	"depth":        styleArm(letters.StyleDepth),
 	"growth":       styleArm(letters.StyleGrowth),
 	"bridge":       styleArm(letters.StyleBridge),
+	"baseline-own": ownArm(baselineArm, letters.ModeLoose, ""),
+	"loose-own":    ownArm(builtArm(false), letters.ModeLoose, ""),
+	"strict":       ownArm(builtArm(false), letters.ModeStrict, ""),
+	"note":         ownArm(builtArm(false), letters.ModeLoose, sampleNote),
+}
+
+// baselineArm sends V1's prompt as V1 did (F1.11d's replay).
+func baselineArm(t *testing.T, e *evalEnv, provider ai.Provider) drafter {
+	return func(ctx context.Context, job evalJob) (string, string, error) {
+		p, err := e.profile.Get(ctx)
+		if err != nil {
+			return "", "", err
+		}
+		tpl, err := e.letters.Template(ctx)
+		if err != nil {
+			return "", "", err
+		}
+		// The profile as the built arm sends it (F1.11d replayed V1's
+		// prompt with V3's minimized profile), and the cleaned role
+		// (R72), so the arms differ only in the prompt.
+		blocks, err := letters.DataBlocks(job.app, p)
+		if err != nil {
+			return "", "", err
+		}
+		_, profileJSON, _ := strings.Cut(blocks, letters.BeginProfile+"\n")
+		profileJSON, _, _ = strings.Cut(profileJSON, "\n"+letters.EndProfile)
+		role := letters.CleanRole(job.app.Role)
+		prompt := fmt.Sprintf(v1Prompt, p.FullName, role, job.app.Company, tpl.Text, role, job.app.Company, job.app.Description, profileJSON)
+		resp, err := provider.Generate(ctx, ai.Request{Model: liveModel(), Parts: []ai.Part{ai.Text(prompt)}})
+		if err != nil {
+			return "", "", err
+		}
+		return resp.Text, splitOf(resp.Text), nil
+	}
+}
+
+// sampleOwnTemplate is the own template R98's arms draft from: a plain
+// letter in another voice than the built-in one, four paragraphs, with
+// [Target Company] and [Target Role] where they go (the guide's advice).
+const sampleOwnTemplate = `Dear Hiring Team,
+
+I'm applying for the [Target Role] position at [Target Company]. I have spent [Years] years in [Field], most recently as [Current Role] at [Current Company], and the work your team does on [Target Company Focus] is the kind of work I want to keep doing.
+
+At [Current Company], I [Key Achievement]. The part I enjoyed most was [What I Enjoyed], and it taught me to [Lesson Learned]. That is close to what this role asks for: [Job Requirement].
+
+Before that, at [Previous Company], I [Previous Achievement]. I got used to working with [Kind of People or Teams] and to keeping things simple when the problem wasn't.
+
+I would be glad to talk about how I could help [Target Company] with [Target Goal]. Thank you for reading.
+
+Best regards,
+
+[Full Name]`
+
+// sampleNote is the note arm's note: one of R98's chips.
+const sampleNote = "Plainer words"
+
+// ownArm saves the sample own template, then the template mode and the
+// note, in the arm's own copy before the inner arm drafts (R98's live
+// check, run B), so the own arms and baseline-own share one template.
+func ownArm(inner func(t *testing.T, e *evalEnv, provider ai.Provider) drafter, mode, note string) func(t *testing.T, e *evalEnv, provider ai.Provider) drafter {
+	return func(t *testing.T, e *evalEnv, provider ai.Provider) drafter {
+		ctx := context.Background()
+		if _, err := e.letters.SaveTemplate(ctx, letters.Template{Source: letters.TemplateOwn, Text: sampleOwnTemplate}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.letters.SaveMode(ctx, mode, note); err != nil {
+			t.Fatal(err)
+		}
+		return inner(t, e, provider)
+	}
 }
 
 // focusArm is the built arm with R83's answers saved in its own copy:

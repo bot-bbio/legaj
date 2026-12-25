@@ -20,6 +20,7 @@ import type {
   FileListing,
   LetterFocusView,
   LetterPrefsView,
+  LetterTemplate,
   OnboardingState,
   Profile,
   ResumeFileView,
@@ -57,7 +58,9 @@ export interface FakeData {
   files: FileListing;
   /** The Gmail account drafts open in, which the open button names (R107); "" for none. */
   gmailAccount: string;
-  /** Letter style's focus answers (R83). */
+  /** Letter style's template: the user's own, so the checks see R98's mode and note. */
+  letterTemplate: LetterTemplate;
+  /** Letter style's focus answers (R83), mode and note (R98). */
   letterPrefs: LetterPrefsView;
   /** Every job's letter focus (R94). */
   letterFocus: LetterFocusView;
@@ -107,10 +110,9 @@ export async function installFakeBackend(page: Page, data: FakeData): Promise<vo
       },
       LettersAPI: {
         ReviewQueue: () => d.reviewQueue,
-        LetterTemplate: () => ({
-          source: 'builtin',
-          text: 'Dear [Hiring Manager],\n\nI am applying for the [Target Role] role at [Target Company].',
-        }),
+        LetterTemplate: () => d.letterTemplate,
+        // Editing the template checks its lines as the user types (R72): none flagged.
+        CheckLetterTemplate: () => [],
         LetterPrefs: () => d.letterPrefs,
         LetterFocus: () => d.letterFocus,
         LetterFile: (appId) => {

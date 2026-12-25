@@ -2,9 +2,23 @@ import { render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { LetterTemplate, TemplateDraft, TemplateFlag, TemplateUpload } from '../lib/api';
+import type { LetterPrefsView, LetterTemplate, TemplateDraft, TemplateFlag, TemplateUpload } from '../lib/api';
 
 const builtIn: LetterTemplate = { source: 'builtin', text: 'Dear [Hiring Manager],\n\nI am applying for [Target Role].' };
+const own: LetterTemplate = { source: 'own', text: 'Dear [Hiring Manager],\n\nI want the [Target Role] role.\n\nBest,\n[Full Name]' };
+/** The letter preferences with nothing saved: R83's answers, the mode and the note (R98). */
+const prefs = (extra: Partial<LetterPrefsView> = {}): LetterPrefsView => ({
+  count: 2,
+  emphasis: [],
+  keySkills: [],
+  style: 'depth',
+  mode: 'loose',
+  note: '',
+  emphasisGone: false,
+  roles: [],
+  skills: [],
+  ...extra,
+});
 const fromLetter: TemplateDraft = {
   text: 'Dear [Hiring Manager],\n\nI want to build [Target Company]’s tools.\n\nBest,\n[Full Name]',
   flags: [],
@@ -14,9 +28,11 @@ const ORIGINAL = 'I saw your posting on LinkedIn and I am Grace Hopper, grace@ex
 
 const api = {
   // Letter style's focus answers (R83), nothing saved yet.
-  letterPrefs: vi.fn(() =>
-    Promise.resolve({ count: 2, emphasis: [], keySkills: [], emphasisGone: false, roles: [], skills: [] }),
+  letterPrefs: vi.fn<() => Promise<LetterPrefsView>>(() => Promise.resolve(prefs())),
+  saveLetterMode: vi.fn<(mode: string, note: string) => Promise<LetterPrefsView>>((mode, note) =>
+    Promise.resolve(prefs({ mode, note })),
   ),
+  saveLetterPrefs: vi.fn(),
   letterTemplate: vi.fn<() => Promise<LetterTemplate>>(),
   builtInLetterTemplate: vi.fn<() => Promise<LetterTemplate>>(() => Promise.resolve(builtIn)),
   checkLetterTemplate: vi.fn<(text: string) => Promise<TemplateFlag[]>>(() => Promise.resolve([])),
@@ -188,5 +204,101 @@ describe('R71 Letter style', () => {
     await user.click(await screen.findByRole('button', { name: 'Cancel' }));
     expect(api.saveLetterTemplate).not.toHaveBeenCalled();
     expect(screen.getByText('LeGaJ’s built-in template')).toBeInTheDocument();
+  });
+});
+
+describe('R98 template modes and the note', () => {
+  it('R98: the built-in template shows no mode or note', async () => {
+    const user = userEvent.setup();
+    render(LetterStyle);
+    expect(await screen.findByText('LeGaJ’s built-in template')).toBeInTheDocument();
+    await screen.findByRole('heading', { name: 'Letter focus' });
+    expect(screen.queryByRole('group', { name: 'Template mode' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: /^Note/ })).not.toBeInTheDocument();
+    // Editing the built-in template shows no guide either.
+    await user.click(screen.getByRole('button', { name: 'Edit the current template' }));
+    expect(screen.queryByRole('note', { name: 'Template guide' })).not.toBeInTheDocument();
+  });
+
+  it('R98: a chip fills the note', async () => {
+    const user = userEvent.setup();
+    api.letterTemplate.mockResolvedValue(own);
+    render(LetterStyle);
+    const note = await screen.findByRole('textbox', { name: /^Note/ });
+    expect(note).toHaveAttribute('maxlength', '200');
+    const save = screen.getByRole('button', { name: 'Save mode and note' });
+    expect(save).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Shorter' }));
+    expect(note).toHaveValue('Shorter');
+    await user.click(screen.getByRole('button', { name: 'More formal' }));
+    await user.click(screen.getByRole('button', { name: 'Shorter' })); // already there
+    expect(note).toHaveValue('Shorter. More formal');
+    for (const chip of ['Less salesy', 'Plainer words']) {
+      expect(screen.getByRole('button', { name: chip })).toBeInTheDocument();
+    }
+    await user.click(save);
+    expect(api.saveLetterMode).toHaveBeenCalledWith('loose', 'Shorter. More formal');
+    expect(api.saveLetterPrefs).not.toHaveBeenCalled(); // saved apart from the focus
+    expect(await screen.findByText('Saved. New letters use this mode and note.')).toBeInTheDocument();
+  });
+
+  it('R98: a chip never takes the note past 200 characters', async () => {
+    const user = userEvent.setup();
+    api.letterTemplate.mockResolvedValue(own);
+    const long = 'x'.repeat(195);
+    api.letterPrefs.mockResolvedValue(prefs({ note: long }));
+    render(LetterStyle);
+    const note = await screen.findByRole('textbox', { name: /^Note/ });
+    await user.click(screen.getByRole('button', { name: 'Plainer words' }));
+    expect(note).toHaveValue(long);
+    await user.click(screen.getByRole('button', { name: 'Shorter' })); // 195 + 2 + 7 = 204
+    expect(note).toHaveValue(long);
+  });
+
+  it('R98: Loose is the default; Strict is saved with the note as it stands', async () => {
+    const user = userEvent.setup();
+    api.letterTemplate.mockResolvedValue(own);
+    api.letterPrefs.mockResolvedValue(prefs({ note: 'Plainer words' }));
+    render(LetterStyle);
+    const group = await screen.findByRole('group', { name: 'Template mode' });
+    expect(screen.getByRole('radio', { name: /^Loose/ })).toBeChecked();
+    expect(group.querySelectorAll('.example')).toHaveLength(2);
+    await user.click(screen.getByRole('radio', { name: /^Strict/ }));
+    await user.click(screen.getByRole('button', { name: 'Save mode and note' }));
+    expect(api.saveLetterMode).toHaveBeenCalledWith('strict', 'Plainer words');
+  });
+
+  it('R98: a saved Strict comes back checked; an unknown mode shows Loose', async () => {
+    api.letterTemplate.mockResolvedValue(own);
+    api.letterPrefs.mockResolvedValue(prefs({ mode: 'strict' }));
+    const { unmount } = render(LetterStyle);
+    expect(await screen.findByRole('radio', { name: /^Strict/ })).toBeChecked();
+    unmount();
+    api.letterPrefs.mockResolvedValue(prefs({ mode: 'exact' }));
+    render(LetterStyle);
+    expect(await screen.findByRole('radio', { name: /^Loose/ })).toBeChecked();
+  });
+
+  it('R98: the guide sits by the editor for the user’s own template only', async () => {
+    const user = userEvent.setup();
+    api.letterTemplate.mockResolvedValue(own);
+    render(LetterStyle);
+    await user.click(await screen.findByRole('button', { name: 'Edit the current template' }));
+    const guide = screen.getByRole('note', { name: 'Template guide' });
+    for (const text of ['four paragraphs', '[Target Company]', '[Target Role]', 'one page', 'Loose', 'Strict']) {
+      expect(guide).toHaveTextContent(text);
+    }
+    // The mode form waits until the template is saved.
+    expect(screen.queryByRole('group', { name: 'Template mode' })).not.toBeInTheDocument();
+  });
+
+  it('R98: a changed built-in template, saved as your own, offers the mode', async () => {
+    const user = userEvent.setup();
+    render(LetterStyle);
+    await user.click(await screen.findByRole('button', { name: 'Edit the current template' }));
+    await user.type(screen.getByRole('textbox', { name: /^Template/ }), ' Thanks.');
+    expect(screen.getByRole('note', { name: 'Template guide' })).toBeInTheDocument(); // it will be yours
+    await user.click(screen.getByRole('button', { name: 'Save template' }));
+    expect(await screen.findByRole('group', { name: 'Template mode' })).toBeInTheDocument();
   });
 });

@@ -256,6 +256,15 @@ func TestR95_StyleArmsKnown(t *testing.T) {
 	}
 }
 
+// TestR98_ModeArmsKnown: run B measures Strict, Loose and the note on a
+// sample own template against V1's prompt on the same template.
+func TestR98_ModeArmsKnown(t *testing.T) {
+	got, err := live.ParseArms("baseline-own, Loose-Own,strict,NOTE")
+	if err != nil || !reflect.DeepEqual(got, []string{"baseline-own", "loose-own", "strict", "note"}) {
+		t.Fatalf("ParseArms = %q, %v", got, err)
+	}
+}
+
 func TestR83_FocusArmsKnown(t *testing.T) {
 	got, err := live.ParseArms("focus-1, FOCUS-2,baseline")
 	if err != nil || !reflect.DeepEqual(got, []string{"focus-1", "focus-2", "baseline"}) {

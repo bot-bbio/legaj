@@ -88,6 +88,8 @@ export type TemplateDraft = Plain<letters.TemplateDraft>;
 export type TemplateUpload = Plain<main.TemplateUpload>;
 /** R83's letter-focus answers, as saved. */
 export type LetterPrefs = Plain<letters.Prefs>;
+/** R83's answers and R95's style: what Letter focus saves; the mode and the note are saved apart (R98). */
+export type LetterFocusAnswers = Omit<LetterPrefs, 'mode' | 'note'>;
 /** The answers with what Letter style offers: the roles newest first and the skills to pick from. */
 export type LetterPrefsView = Plain<letters.PrefsView>;
 /** A job's letter focus (R94): its kind, the words that matched, what it features and the tags to pick from. */
@@ -248,7 +250,10 @@ export const api = {
   /** R83's answers, apart from the template. */
   letterPrefs: (): Promise<LetterPrefsView> => LettersAPI.LetterPrefs(),
   /** Saves the answers; they apply to the next draft. */
-  saveLetterPrefs: (p: LetterPrefs): Promise<LetterPrefsView> => LettersAPI.SaveLetterPrefs(letters.Prefs.createFrom(p)),
+  saveLetterPrefs: (p: LetterFocusAnswers): Promise<LetterPrefsView> =>
+    LettersAPI.SaveLetterPrefs(letters.Prefs.createFrom(p)),
+  /** The template mode and note (R98), saved apart from the focus answers. */
+  saveLetterMode: (mode: string, note: string): Promise<LetterPrefsView> => LettersAPI.SaveLetterMode(mode, note),
   /** A job's letter focus (R94). */
   letterFocus: (appId: number): Promise<LetterFocusView> => LettersAPI.LetterFocus(appId),
   /** Saves the job page's pick; it wins over matching. */

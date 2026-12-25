@@ -21,6 +21,8 @@ for (const viewport of VIEWPORTS) {
         for (const step of STEPS) {
           await progress.getByRole('button', { name: step }).click();
           await expect(progress.getByRole('button', { name: step })).toHaveAttribute('aria-current', 'step');
+          // The fixture's template is the user's own: its mode and note load with the step (R98).
+          if (step === 'Letter style') await expect(page.getByRole('group', { name: 'Template mode' })).toBeVisible();
           expect(await horizontalOverflow(page), step).toEqual([]);
           expect(await sideColumns(page), step).toEqual([]);
           expect(await unstyledFields(page), step).toEqual([]);

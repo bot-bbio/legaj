@@ -209,6 +209,36 @@ for (const viewport of VIEWPORTS) {
   }
 }
 
+// The job page's questions to ask on a job with rounds (R85): the picker,
+// the list and its buttons fit beside the job's rounds at every size and scheme.
+for (const viewport of VIEWPORTS) {
+  for (const scheme of SCHEMES) {
+    test.describe(`R85 the job page's questions at ${viewport.width}×${viewport.height} ${scheme}`, () => {
+      test.use({ viewport, colorScheme: scheme });
+
+      test('R85: the Interviews section shows its questions to ask and the round picker', async ({ page }) => {
+        await openPipeline(page);
+        // The fourth body row (fixture i = 3) is at Interviewing, with a round coming up and one past.
+        await page.getByRole('table', { name: 'Applications' }).getByRole('row').nth(4).locator('[data-field="role"]').click();
+        await page.getByRole('tab', { name: 'Interviews' }).click();
+        const section = page.getByRole('tabpanel', { name: 'Interviews' }).getByRole('region', { name: 'Questions to ask' });
+        await expect(section.getByRole('listitem')).toHaveCount(10);
+        const picker = section.getByRole('combobox', { name: 'Interview' });
+        await expect(picker).toHaveValue('0');
+        await expect(picker.locator('option')).toHaveText(['Any interview', /^Video · /, /^Phone · /]);
+        await expect(section.getByRole('button', { name: 'Suggest questions again' })).toBeEnabled();
+        await expect(section.getByRole('button', { name: 'Copy all' })).toBeVisible();
+        expect(await horizontalOverflow(page)).toEqual([]);
+        expect(await sideColumns(page)).toEqual([]);
+        expect(await unstyledFields(page)).toEqual([]);
+        await section.scrollIntoViewIfNeeded();
+        await snapshot(page, 'job-interviews-questions', scheme);
+        await expectAllHandled(page);
+      });
+    });
+  }
+}
+
 test.describe('R76 the stage control', () => {
   test.use({ viewport: VIEWPORTS[2] });
 

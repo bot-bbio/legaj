@@ -137,7 +137,7 @@
           <button type="button" class="secondary" onclick={() => (confirmDelete = r.id)}>Delete…</button>
         {/if}
       </div>
-      <QuestionsPanel round={r} />
+      <QuestionsPanel appId={r.appId} round={r} />
     {/if}
   </article>
 {/snippet}

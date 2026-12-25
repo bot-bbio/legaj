@@ -3,7 +3,7 @@
  * realistic rows, with long names that stress the layout the way real job
  * titles do. All of it is made up.
  */
-import type { ApplicationRow, StatsView } from '../src/lib/api';
+import type { ApplicationRow, RoundLists, StatsView } from '../src/lib/api';
 import type { FakeData } from './fake-backend';
 
 const companies = [
@@ -54,6 +54,66 @@ export function applications(n: number): ApplicationRow[] {
       appliedAt: stage === 'lead' || stage === 'ready' ? '' : created,
     };
   });
+}
+
+/** The questions to ask of the job at Interviewing (R85), long enough to wrap. */
+const questions = [
+  'What would make the first ninety days in this role a success, and how would you measure it?',
+  'How does the analytics team decide which requests from Growth and Monetization to take on first?',
+  'Which reports does the team own end to end today, and which are still built by hand each month?',
+  'How do analysts and engineers share the work of keeping the data pipelines healthy?',
+  'What is the hardest forecasting problem the team has faced this year?',
+  'How is feedback on an analysis shared before it reaches leadership?',
+  'Which tools does the team use every day, and which would you like to replace?',
+  'How has the team grown over the last year, and where is it heading next?',
+  'What do the people who do well on this team have in common?',
+  'What are the next steps after this interview, and when should I expect to hear back?',
+];
+
+/** The job at Interviewing (fixture i = 3): a round coming up and one past, each carrying its application's list (R85). */
+function roundsFor(app: ApplicationRow | undefined): RoundLists {
+  if (!app) return { upcoming: [], past: [] };
+  const common = {
+    appId: app.id,
+    company: app.company,
+    role: app.role,
+    stage: app.stage,
+    zone: 'America/Chicago',
+    location: '',
+    link: '',
+    prepNotes: '',
+    postNotes: '',
+    outcome: '',
+    questions,
+  };
+  return {
+    upcoming: [
+      {
+        ...common,
+        id: 41,
+        local: '2026-11-12T14:00',
+        startsAt: '2026-11-12T20:00:00Z',
+        endsAt: '2026-11-12T21:00:00Z',
+        durationMin: 60,
+        kind: 'video',
+        link: 'https://meet.example.com/abc-defg-hij',
+        interviewers: [{ name: 'Priya Natarajan', title: 'Analytics Manager', email: '' }],
+      },
+    ],
+    past: [
+      {
+        ...common,
+        id: 40,
+        local: '2026-10-28T10:30',
+        startsAt: '2026-10-28T15:30:00Z',
+        endsAt: '2026-10-28T16:00:00Z',
+        durationMin: 30,
+        kind: 'phone',
+        interviewers: [{ name: 'Sam Okafor', title: 'Recruiter', email: '' }],
+        outcome: 'Passed',
+      },
+    ],
+  };
 }
 
 function statsFor(rows: ApplicationRow[]): StatsView {
@@ -122,7 +182,8 @@ export function baseData(rows = 60): FakeData {
       .map((a) => ({ appId: a.id, company: a.company, role: a.role, status: 'draft', reason: '', model: 'gemini-3.1-flash-lite' })),
     bank: [],
     due: [],
-    rounds: { upcoming: [], past: [] },
+    rounds: roundsFor(apps[3]),
+    questions: apps[3] ? { [apps[3].id]: questions } : {},
     files: {
       folder: 'C:\\Users\\alex\\Documents\\LeGaJ',
       chosen: true,

@@ -72,7 +72,9 @@ On the job page's **Answers**, draft three answers to any application question (
 
 ### Interviews and follow-ups
 
-**Interviews** lists your rounds under **Upcoming** and **Past**. Add each round with its date, time zone, type, link, interviewers and notes; the first round moves the job to Interviewing. **Add to calendar** opens the round in your calendar app, and **Suggest questions** drafts 8 to 12 questions to ask that the job description doesn't already answer.
+**Interviews** lists your rounds under **Upcoming** and **Past**. Add each round with its date, time zone, type, link, interviewers and notes; the first round moves the job to Interviewing. **Add to calendar** opens the round in your calendar app.
+
+**Suggest questions** drafts 8 to 12 questions to ask that the job description doesn't already answer. It's on each job page's **Interviews**, at any stage and with or without rounds (pick one of the job's rounds to fit the questions to its type), and on each round in **Interviews**; a job keeps one list, so its rounds all show the same questions.
 
 Its **Follow-ups** list shows what's due: a nudge a week after you apply (the delay is in Settings) and a thank-you note after each interview. Drafts are filled in from the application. LeGaJ opens them in Gmail, Outlook or your mail app; you press Send there, then tell LeGaJ whether you sent it. Each job page shows that job's rounds and follow-ups too.
 

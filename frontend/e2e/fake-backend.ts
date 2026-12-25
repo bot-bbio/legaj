@@ -46,6 +46,8 @@ export interface FakeData {
   bank: Answer[];
   due: DueView[];
   rounds: RoundLists;
+  /** Each application's questions to ask, by application ID (R85); none if absent. */
+  questions: Record<number, string[]>;
   /** The save folder's listing (R58). */
   files: FileListing;
 }
@@ -124,7 +126,7 @@ export async function installFakeBackend(page: Page, data: FakeData): Promise<vo
       },
       InterviewsAPI: {
         Lists: () => d.rounds,
-        Questions: (appId) => ({ appId, questions: [], hasDescription: true }),
+        Questions: (appId) => ({ appId, questions: d.questions[Number(appId)] ?? [], hasDescription: true }),
       },
       FilesAPI: { ListFiles: () => d.files, PreviewFile: () => 'about:blank' },
     };

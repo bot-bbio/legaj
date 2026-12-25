@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
+  AppQuestions,
   ApplicationRow,
   DueView,
   FollowupDraft,
@@ -50,12 +51,16 @@ const api = {
   saveFollowupDraft: vi.fn<(d: FollowupInput) => Promise<FollowupDraft>>(),
   openCompose: vi.fn<(d: FollowupInput, c: MailClient) => Promise<void>>(() => Promise.resolve()),
   logFollowup: vi.fn<(d: FollowupInput, s: 'sent' | 'skipped') => Promise<void>>(() => Promise.resolve()),
+  questions: vi.fn<(appId: number) => Promise<AppQuestions>>((appId) =>
+    Promise.resolve({ appId, questions: [], hasDescription: true }),
+  ),
+  suggestQuestions: vi.fn<(appId: number, roundId?: number) => Promise<AppQuestions>>(),
 };
 vi.mock('../../lib/api', () => ({ api }));
 
 const { default: JobInterviews } = await import('./Interviews.svelte');
 const { mailClient } = await import('../../lib/stores/mailClient');
-const { userZone } = await import('../../lib/interviews');
+const { userZone, wallClock } = await import('../../lib/interviews');
 
 const round = (id: number, zone: string): RoundView => ({
   id,
@@ -145,5 +150,56 @@ describe("R73 the job page's follow-ups", () => {
     render(JobInterviews, { row: acme });
     const item = await screen.findByRole('article', { name: 'Follow-up: Acme' });
     expect(await within(item).findByRole('alert')).toHaveTextContent('The follow-up template could not be read.');
+  });
+});
+
+describe('R85 questions to ask on the job page', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.followupsDue.mockResolvedValue([]);
+    api.interviewLists.mockResolvedValue({ upcoming: [], past: [] });
+    api.questions.mockResolvedValue({ appId: 1, questions: ['Saved question?'], hasDescription: true });
+  });
+
+  it('R85: the job page offers questions with no round', async () => {
+    const user = userEvent.setup();
+    const fresh = Array.from({ length: 8 }, (_, i) => `New question ${i + 1}?`);
+    api.suggestQuestions.mockResolvedValue({ appId: 1, questions: fresh, hasDescription: true });
+    render(JobInterviews, { row: acme }); // Applied, and no rounds
+    const panel = await screen.findByRole('region', { name: 'Questions to ask' });
+    expect(await within(panel).findByText('Saved question?')).toBeInTheDocument();
+    expect(api.questions).toHaveBeenCalledWith(1);
+    expect(within(panel).queryByRole('combobox')).not.toBeInTheDocument();
+
+    await user.click(within(panel).getByRole('button', { name: 'Suggest questions again' }));
+    expect(api.suggestQuestions).toHaveBeenCalledWith(1, 0);
+    // The new set shows at once, before any refresh.
+    expect(await within(panel).findByText('New question 8?')).toBeInTheDocument();
+    expect(within(panel).queryByText('Saved question?')).not.toBeInTheDocument();
+  });
+
+  it("R85: the job page's picker offers any interview or one of the job's rounds", async () => {
+    const user = userEvent.setup();
+    const video = round(5, 'UTC');
+    const phone: RoundView = { ...round(6, 'UTC'), kind: 'phone', local: '2026-10-20T09:00' };
+    const elsewhere: RoundView = { ...round(9, 'UTC'), appId: 2, company: 'Globex', kind: 'panel' };
+    api.interviewLists.mockResolvedValue({ upcoming: [video, elsewhere], past: [phone] });
+    api.suggestQuestions.mockResolvedValue({ appId: 1, questions: ['Asked?'], hasDescription: true });
+    render(JobInterviews, { row: acme });
+    const panel = await screen.findByRole('region', { name: 'Questions to ask' });
+    const picker = await within(panel).findByRole('combobox', { name: 'Interview' });
+    expect(within(picker).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Any interview',
+      `Video · ${wallClock(video.local)}`,
+      `Phone · ${wallClock(phone.local)}`,
+    ]);
+    expect(picker).toHaveValue('0');
+
+    const suggest = within(panel).getByRole('button', { name: /^Suggest questions/ });
+    await user.click(suggest);
+    expect(api.suggestQuestions).toHaveBeenLastCalledWith(1, 0);
+    await user.selectOptions(picker, '6');
+    await user.click(suggest);
+    expect(api.suggestQuestions).toHaveBeenLastCalledWith(1, 6);
   });
 });

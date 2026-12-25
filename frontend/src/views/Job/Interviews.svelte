@@ -1,11 +1,14 @@
 <script lang="ts">
   /**
-   * The job's interviews (R30) and its follow-ups (R28, R73). A follow-up
-   * that's due opens here with its draft showing, in the same composer as
-   * the Interviews tab's Follow-ups, so Pipeline's Follow up lands ready to
-   * send. Rounds are added and edited in the Interviews tab.
+   * The job's interviews (R30), its follow-ups (R28, R73) and its questions
+   * to ask (R85). A follow-up that's due opens here with its draft showing,
+   * in the same composer as the Interviews tab's Follow-ups, so Pipeline's
+   * Follow up lands ready to send. Questions to ask show at every stage,
+   * with or without rounds. Rounds are added and edited in the Interviews
+   * tab.
    */
   import FollowUpComposer from '../../components/FollowUpComposer.svelte';
+  import QuestionsPanel from '../../components/QuestionsPanel.svelte';
   import SendWith from '../../components/SendWith.svelte';
   import type { ApplicationRow } from '../../lib/api';
   import { FollowupSession, followupKey } from '../../lib/followups.svelte';
@@ -19,6 +22,7 @@
   const lists = $derived($roundsStore.status === 'ready' ? $roundsStore.data : null);
   const upcoming = $derived(lists ? lists.upcoming.filter((r) => r.appId === row.id) : []);
   const past = $derived(lists ? lists.past.filter((r) => r.appId === row.id) : []);
+  const rounds = $derived([...upcoming, ...past]);
   const due = $derived($dueStore.status === 'ready' ? $dueStore.data.filter((d) => d.appId === row.id) : []);
 
   const session = new FollowupSession();
@@ -68,12 +72,16 @@
       </section>
     {/if}
   {/if}
-  <button type="button" class="secondary" onclick={() => navigate('interviews')}>Open Interviews</button>
+  <QuestionsPanel appId={row.id} {rounds} />
+  <button type="button" class="secondary open" onclick={() => navigate('interviews')}>Open Interviews</button>
 </div>
 
 <style>
   h2 {
     font-size: 1rem;
+  }
+  .open {
+    margin-top: 1rem;
   }
   .followups-head {
     display: flex;

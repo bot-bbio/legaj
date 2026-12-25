@@ -24,7 +24,7 @@
     failure = '';
     copied = false;
     try {
-      const r = await api.suggestQuestions(round.id);
+      const r = await api.suggestQuestions(round.appId, round.id);
       questions = r.questions;
     } catch (err) {
       failure = errorMessage(err);

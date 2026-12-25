@@ -27,6 +27,7 @@ type fixture struct {
 	m   *pipeline.Machine
 	svc *interviews.Service
 	now time.Time
+	rec *events.Recorder // the changes withAI's service emits
 }
 
 func newFixture(t *testing.T) *fixture {

@@ -106,6 +106,8 @@ export type MailClient = 'gmail' | 'outlook' | 'outlook365' | 'mailto';
 export type RoundView = Plain<main.RoundView>;
 export type RoundLists = Plain<main.RoundLists>;
 export type RoundInput = Plain<interviews.RoundInput>;
+/** An application's questions to ask, and whether it has a description to write them from (R85). */
+export type AppQuestions = Plain<interviews.AppQuestions>;
 export type Interviewer = Plain<store.Interviewer>;
 export type UpdateResult = Plain<update.Result>;
 export type PasteInput = Plain<pipeline.PasteInput>;
@@ -260,7 +262,11 @@ export const api = {
   deleteRound: (id: number): Promise<void> => InterviewsAPI.Delete(id),
   /** Writes the round's .ics file and opens it in the default calendar app (R31). */
   addToCalendar: (id: number): Promise<void> => InterviewsAPI.AddToCalendar(id),
-  suggestQuestions: (roundId: number): Promise<RoundView> => InterviewsAPI.SuggestQuestions(roundId),
+  /** The application's questions to ask (R85); the list is [] when there are none. */
+  questions: (appId: number): Promise<AppQuestions> => InterviewsAPI.Questions(appId),
+  /** Suggests 8–12 questions for the application, replacing its list; a round (0 = none) adds its type (R85). */
+  suggestQuestions: (appId: number, roundId = 0): Promise<AppQuestions> =>
+    InterviewsAPI.SuggestQuestions(appId, roundId),
 
   /** The window's title bar follows Settings › Appearance (R76). */
   setWindowTheme: (appearance: 'system' | 'light' | 'dark'): void => {

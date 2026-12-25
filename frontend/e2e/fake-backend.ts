@@ -122,7 +122,10 @@ export async function installFakeBackend(page: Page, data: FakeData): Promise<vo
           warnings: [],
         }),
       },
-      InterviewsAPI: { Lists: () => d.rounds },
+      InterviewsAPI: {
+        Lists: () => d.rounds,
+        Questions: (appId) => ({ appId, questions: [], hasDescription: true }),
+      },
       FilesAPI: { ListFiles: () => d.files, PreviewFile: () => 'about:blank' },
     };
     const unhandled: string[] = [];

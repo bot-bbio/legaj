@@ -5,7 +5,8 @@ import (
 	"github.com/bot-bbio/legaj/internal/store"
 )
 
-// InterviewsAPI is the Interviews screen's binding (R30-R32).
+// InterviewsAPI is the Interviews screen's binding (R30-R32), and the job
+// page's questions to ask (R85).
 type InterviewsAPI struct {
 	app *App
 }
@@ -29,7 +30,7 @@ type RoundView struct {
 	PrepNotes    string              `json:"prepNotes"`
 	PostNotes    string              `json:"postNotes"`
 	Outcome      string              `json:"outcome"`
-	Questions    []string            `json:"questions"`
+	Questions    []string            `json:"questions"` // the application's (R85)
 }
 
 // RoundLists are the Upcoming and Past lists.
@@ -117,16 +118,31 @@ func (i *InterviewsAPI) AddToCalendar(id int64) error {
 	return i.app.public("InterviewsAPI.AddToCalendar", c.Opener.OpenFile(path))
 }
 
-// SuggestQuestions drafts 8-12 questions to ask for a round and saves them
-// on it (R32). Only applications in Interviewing qualify.
-func (i *InterviewsAPI) SuggestQuestions(id int64) (RoundView, error) {
+// Questions returns an application's questions to ask, and whether it has
+// a description to write them from (R85). The list is [] when empty.
+func (i *InterviewsAPI) Questions(appID int64) (interviews.AppQuestions, error) {
 	_, svc, err := i.app.services()
 	if err != nil {
-		return RoundView{}, err
+		return interviews.AppQuestions{}, err
 	}
-	r, err := svc.Interviews.SuggestQuestions(i.app.ctx, id)
+	q, err := svc.Interviews.Questions(i.app.ctx, appID)
 	if err != nil {
-		return RoundView{}, i.app.public("InterviewsAPI.SuggestQuestions", err)
+		return interviews.AppQuestions{}, i.app.public("InterviewsAPI.Questions", err)
 	}
-	return toRoundView(r), nil
+	return q, nil
+}
+
+// SuggestQuestions drafts 8-12 questions to ask for an application, at any
+// stage, and saves them on it in place of its list (R85). roundID picks one
+// of its rounds, whose type the request names; 0 picks none.
+func (i *InterviewsAPI) SuggestQuestions(appID, roundID int64) (interviews.AppQuestions, error) {
+	_, svc, err := i.app.services()
+	if err != nil {
+		return interviews.AppQuestions{}, err
+	}
+	q, err := svc.Interviews.SuggestQuestions(i.app.ctx, appID, roundID)
+	if err != nil {
+		return interviews.AppQuestions{}, i.app.public("InterviewsAPI.SuggestQuestions", err)
+	}
+	return q, nil
 }

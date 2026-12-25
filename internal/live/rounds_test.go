@@ -4,7 +4,6 @@ package live_test
 
 import (
 	"context"
-	"database/sql"
 	"strings"
 	"testing"
 	"time"
@@ -13,31 +12,21 @@ import (
 	"github.com/bot-bbio/legaj/internal/clip/extract"
 	"github.com/bot-bbio/legaj/internal/interviews"
 	"github.com/bot-bbio/legaj/internal/pipeline"
-	"github.com/bot-bbio/legaj/internal/store"
 )
 
-// TestLive_InterviewQuestions (R69, R32): questions to ask in a round of
-// the synthetic job, 8 to 12 of them, that pass LeGaJ's checks.
+// TestLive_InterviewQuestions (R69, R32, R85): questions to ask for the
+// synthetic job as a Lead, with no round and no stage change, 8 to 12 of
+// them, that pass LeGaJ's checks.
 func TestLive_InterviewQuestions(t *testing.T) {
 	provider := liveClient(t)
 	w := newWriting(t, provider)
 	ctx := liveCtx(t)
 	id := w.job(t)
-	if err := w.db.Tx(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE applications SET stage = ? WHERE id = ?`, string(store.StageInterviewing), id)
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
 	svc := interviews.NewService(interviews.Config{
 		DB: w.db, Bus: w.bus, Machine: w.machine, Now: time.Now, AI: provider, Profile: w.profile,
 		Model: func(context.Context) string { return liveModel() },
 	})
-	r, err := svc.Add(ctx, interviews.RoundInput{AppID: id, Local: "2026-11-03T18:00", Zone: "America/Chicago", DurationMin: 45, Kind: "video"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := svc.SuggestQuestions(ctx, r.ID)
+	got, err := svc.SuggestQuestions(ctx, id, 0)
 	if err != nil {
 		explain(t, "suggesting questions to ask", err)
 	}

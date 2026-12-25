@@ -49,7 +49,7 @@ describe('R32 questions to ask', () => {
     render(QuestionsPanel, { round: base });
     expect(api.suggestQuestions).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: /suggest questions/i }));
-    expect(api.suggestQuestions).toHaveBeenCalledWith(31);
+    expect(api.suggestQuestions).toHaveBeenCalledWith(7, 31); // its application, with this round (R85)
     expect(await screen.findByText('Question 8?')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /copy all/i }));
     expect(api.copyText).toHaveBeenCalledWith(qs.map((q) => `- ${q}`).join('\n'));

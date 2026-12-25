@@ -291,8 +291,10 @@ export class FollowupSession {
    * after the save in flight, as a switch waits. The rewrite replaces the
    * draft, and what it replaced becomes the one step Undo restores. The
    * text the backend last returned stays the template's, so the rewrite
-   * counts as edited and a kind switch asks first. On a failure the draft
-   * and the Undo step stay as they were, and the error shows.
+   * counts as edited and a kind switch asks first. The loaded draft's
+   * edited flag is kept, so a stored edited draft still asks after Undo.
+   * On a failure the draft and the Undo step stay as they were, and the
+   * error shows.
    */
   async guide(d: DueView, direction: string): Promise<void> {
     const key = followupKey(d);
@@ -305,7 +307,7 @@ export class FollowupSession {
       const before: GuideUndo = { subject: draft.subject, body: draft.body, model: draft.model };
       const next = await api.guideFollowup(input(draft), direction);
       this.undo[key] = before;
-      this.drafts[key] = next;
+      this.drafts[key] = { ...next, edited: draft.edited };
     } catch (err) {
       this.errors[key] = errorMessage(err);
     } finally {
@@ -315,8 +317,9 @@ export class FollowupSession {
 
   /**
    * Undo (D90 (c)): stores the draft with the subject, body and model the
-   * last guided rewrite replaced, then shows it. One step: Undo then goes.
-   * If the save fails, the error shows and Undo stays.
+   * last guided rewrite replaced, then shows it, with the loaded draft's
+   * edited flag (R84). One step: Undo then goes. If the save fails, the
+   * error shows and Undo stays.
    */
   async undoGuide(d: DueView): Promise<void> {
     const key = followupKey(d);
@@ -327,7 +330,8 @@ export class FollowupSession {
     this.busy = true;
     this.errors[key] = '';
     try {
-      this.drafts[key] = await api.saveFollowupDraft(input({ ...draft, ...before }));
+      const saved = await api.saveFollowupDraft(input({ ...draft, ...before }));
+      this.drafts[key] = { ...saved, edited: draft.edited };
       Reflect.deleteProperty(this.undo, key);
     } catch (err) {
       this.errors[key] = errorMessage(err);
@@ -410,7 +414,9 @@ export class FollowupSession {
   /**
    * Records the answer to "Sent?" (or a skip), so it's no longer due. A
    * started follow-up leaves the list, and so does one a due item's
-   * composer was showing; written again, either is a new draft.
+   * composer was showing; written again, either is a new draft. The logged
+   * composer's own state goes too, so the same item falling due again (a
+   * new quiet spell) opens a fresh draft, never the sent text.
    */
   async log(d: DueView, status: 'sent' | 'skipped'): Promise<void> {
     const key = followupKey(d);
@@ -438,6 +444,8 @@ export class FollowupSession {
         for (const s of gone) this.forget(followupKey(s.item));
       }
       await dueStore.refresh();
+      // Once the list no longer shows it, so the open draft doesn't fold first.
+      this.forget(key);
     } catch (err) {
       this.errors[key] = errorMessage(err);
     } finally {

@@ -8,7 +8,9 @@
    * switches the draft to another kind's template; an edited draft asks
    * "Replace your draft?" first, inline. Guide it has Gemini rewrite the
    * draft from a premade direction or one the user types (R87), and Undo
-   * puts back what the last rewrite replaced, once.
+   * puts back what the last rewrite replaced, once. While it rewrites,
+   * Subject and Message are read-only (not disabled, so focus and selection
+   * stay), so nothing typed meanwhile is lost to the result.
    */
   import { onMount, untrack } from 'svelte';
 
@@ -150,6 +152,7 @@
           autocomplete="off"
           type="text"
           bind:value={draft.subject}
+          readonly={rewriting}
           oninput={() => session.dropUndo(key)}
           onchange={() => session.save(key)}
         />
@@ -160,6 +163,7 @@
           autocomplete="off"
           rows="9"
           bind:value={draft.body}
+          readonly={rewriting}
           oninput={() => session.dropUndo(key)}
           onchange={() => session.save(key)}
         ></textarea>

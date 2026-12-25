@@ -158,6 +158,42 @@ describe('R84 the kind picker', () => {
   });
 });
 
+describe('R84 logging', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.saveFollowupDraft.mockImplementation((d) => Promise.resolve({ ...d, edited: false, problems: [], warnings: [] }));
+  });
+
+  it('R84: a logged follow-up that falls due again opens fresh', async () => {
+    const user = userEvent.setup();
+    const checkIn: DueView = { ...nudge, kind: 'check_in', roundId: 3 };
+    let loads = 0;
+    api.followupDraft.mockImplementation(() =>
+      Promise.resolve(drafted('check_in', 3, ++loads === 1 ? 'Template words.' : 'A fresh check-in.')),
+    );
+    const session = new FollowupSession();
+    render(FollowUpComposer, { session, due: checkIn, open: true });
+    let item = await screen.findByRole('article', { name: 'Check-in: Acme' });
+    const body = await within(item).findByRole('textbox', { name: 'Message' });
+    await user.clear(body);
+    await user.type(body, 'Any news?');
+    await user.click(within(item).getByRole('button', { name: 'Skip' }));
+    await vi.waitFor(() =>
+      expect(api.logFollowup).toHaveBeenCalledWith(expect.objectContaining({ body: 'Any news?' }), 'skipped'),
+    );
+    await vi.waitFor(() => expect(api.followupsDue).toHaveBeenCalled());
+    cleanup();
+
+    // A new quiet spell: the same check-in is due again, on the same screen.
+    render(FollowUpComposer, { session, due: checkIn });
+    item = await screen.findByRole('article', { name: 'Check-in: Acme' });
+    expect(within(item).queryByRole('textbox', { name: 'Message' })).not.toBeInTheDocument();
+    await user.click(within(item).getByRole('button', { name: 'Write' }));
+    expect(await within(item).findByRole('textbox', { name: 'Message' })).toHaveValue('A fresh check-in.');
+    expect(api.followupDraft).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('R87 Guide it', () => {
   const HINT = 'Say what the email is about.';
   const NO_KEY = 'Add your Gemini API key in Settings first.';
@@ -356,30 +392,65 @@ describe('R87 Guide it', () => {
     expect(api.guideFollowup).toHaveBeenCalledWith(expect.objectContaining({ to: 'grace@example.com' }), 'Keep it short');
   });
 
-  it('R87: while rewriting, the chips, Rewrite and Kind are disabled', async () => {
+  it('R87: while rewriting, the chips, Rewrite and Kind are disabled and the text is read-only', async () => {
     const user = userEvent.setup();
     let done = (): void => {};
+    let fail = (): void => {};
     api.guideFollowup.mockImplementation(
       (d, direction) =>
-        new Promise((resolve) => {
+        new Promise((resolve, reject) => {
           done = () => resolve(rewritten(d, 'Rewritten subject', `Rewritten for ${direction}.`, 'model-a'));
+          fail = () => reject(NO_KEY);
         }),
     );
     const { item, guide } = await openGuide();
     await user.type(field(guide), 'Mention my portfolio');
     expect(within(guide).queryByRole('status')).not.toBeInTheDocument();
+    expect(message(item)).not.toHaveAttribute('readonly');
+    expect(subject(item)).not.toHaveAttribute('readonly');
     await user.click(within(guide).getByRole('button', { name: 'Restate my interest' }));
     expect(within(guide).getByRole('status')).toHaveTextContent('Rewriting…');
     for (const b of within(guide).getAllByRole('button')) expect(b, b.textContent ?? '').toBeDisabled();
     expect(within(item).getByRole('combobox', { name: 'Kind' })).toBeDisabled();
-    expect(message(item)).toBeEnabled();
-    expect(subject(item)).toBeEnabled();
+    // Subject and Message are read-only, not disabled: focus and selection
+    // stay, and nothing typed now is lost to the rewrite (G-I4).
+    for (const f of [message(item), subject(item)]) {
+      expect(f).toHaveAttribute('readonly');
+      expect(f).toBeEnabled();
+    }
+    await user.type(message(item), ' typed meanwhile');
+    expect(message(item)).toHaveValue('Template words.');
 
     done();
     expect(await within(item).findByDisplayValue('Rewritten for Restate my interest.')).toBe(message(item));
     expect(within(guide).queryByRole('status')).not.toBeInTheDocument();
     for (const b of within(guide).getAllByRole('button')) expect(b, b.textContent ?? '').toBeEnabled();
     expect(within(item).getByRole('combobox', { name: 'Kind' })).toBeEnabled();
+    expect(message(item)).not.toHaveAttribute('readonly');
+    expect(subject(item)).not.toHaveAttribute('readonly');
+
+    // A failed rewrite gives the text back too.
+    await user.click(within(guide).getByRole('button', { name: 'Keep it short' }));
+    expect(message(item)).toHaveAttribute('readonly');
+    fail();
+    expect(await within(item).findByRole('alert')).toHaveTextContent(NO_KEY);
+    expect(message(item)).not.toHaveAttribute('readonly');
+    expect(subject(item)).not.toHaveAttribute('readonly');
+  });
+
+  it('R84: a stored edited draft still asks after a rewrite and Undo', async () => {
+    const user = userEvent.setup();
+    api.followupDraft.mockResolvedValue(drafted('applied_nudge', 0, 'Words from another day.', true));
+    const { item, guide } = await openGuide();
+    await user.click(within(guide).getByRole('button', { name: 'Keep it short' }));
+    await within(item).findByDisplayValue('Words from another day. (Keep it short)');
+    await user.click(within(guide).getByRole('button', { name: 'Undo' }));
+    expect(await within(item).findByDisplayValue('Words from another day.')).toBe(message(item));
+    expect(undo(guide)).not.toBeInTheDocument();
+
+    await user.selectOptions(within(item).getByRole('combobox', { name: 'Kind' }), 'check_in');
+    expect(within(item).getByRole('group', { name: 'Replace your draft?' })).toBeInTheDocument();
+    expect(api.switchFollowup).not.toHaveBeenCalled();
   });
 
   it('R87: switching after a rewrite asks first', async () => {

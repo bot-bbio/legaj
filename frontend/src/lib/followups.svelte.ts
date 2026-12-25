@@ -90,6 +90,7 @@ const input = (d: FollowupDraft): FollowupInput => ({
   subject: d.subject,
   body: d.body,
   due: d.due,
+  model: d.model, // the last guided rewrite's (R87): a save or a log never wipes it
 });
 
 /**
@@ -348,6 +349,7 @@ export class FollowupSession {
         subject: '',
         body: '',
         due: { kind: '', roundId: 0 },
+        model: '',
       };
       await api.logFollowup(draft ? input(draft) : fallback, status);
       this.opened[key] = false;

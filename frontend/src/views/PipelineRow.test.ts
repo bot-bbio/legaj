@@ -85,6 +85,7 @@ const api = {
         subject: 'Following up',
         body: '',
         due: { kind, roundId },
+        model: '',
         edited: false,
         problems: [],
         warnings: [],

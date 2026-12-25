@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/bot-bbio/legaj/internal/ai"
 	"github.com/bot-bbio/legaj/internal/apperr"
 	"github.com/bot-bbio/legaj/internal/events"
 	"github.com/bot-bbio/legaj/internal/profile"
@@ -25,6 +26,10 @@ type Config struct {
 	Days func(ctx context.Context) int
 	// Profile signs drafts with the user's name; nil leaves {name} flagged.
 	Profile *profile.Service
+	// AI and Model rewrite a draft on request ("Guide it", R87); Model is
+	// the Automatic chain's choice (D76). Nil AI: Guide refuses.
+	AI    ai.Provider
+	Model func(ctx context.Context) string
 }
 
 // Service decides what's due and records what the user sent or skipped.

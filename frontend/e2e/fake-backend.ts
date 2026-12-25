@@ -127,16 +127,19 @@ export async function installFakeBackend(page: Page, data: FakeData): Promise<vo
               : kind === 'thank_you' && roundId !== 0
                 ? { kind, roundId }
                 : { kind: 'none', roundId: 0 },
+          model: '',
           edited: false,
           problems: [],
           warnings: [],
         }),
+        // Echoes the draft, its model included (R87).
         SaveDraft: (input) => ({ ...(input as Record<string, unknown>), edited: false, problems: [], warnings: [] }),
         // The same draft as the new kind; a nudge has no round.
         Switch: (input, kind) => ({
           ...(input as Record<string, unknown>),
           kind,
           roundId: kind === 'applied_nudge' ? 0 : (input as { roundId: number }).roundId,
+          model: '', // a template has no model (R87)
           edited: false,
           problems: [],
           warnings: [],

@@ -75,7 +75,7 @@ func (f *dueFixture) count(t *testing.T, q string, args ...any) int {
 // input is what the composer sends back for a draft it shows
 // (lib/followups.svelte.ts input()).
 func input(v followups.DraftView) followups.DraftInput {
-	return followups.DraftInput{Kind: v.Kind, AppID: v.AppID, RoundID: v.RoundID, To: v.To, Subject: v.Subject, Body: v.Body, Due: v.Due}
+	return followups.DraftInput{Kind: v.Kind, AppID: v.AppID, RoundID: v.RoundID, To: v.To, Subject: v.Subject, Body: v.Body, Due: v.Due, Model: v.Model}
 }
 
 func isDue(items []followups.DueItem, k followups.Kind, app, round int64) bool {

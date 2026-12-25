@@ -25,6 +25,7 @@ const drafted = (kind: string, roundId: number, body: string, edited = false): F
   subject: `${kind} subject`,
   body,
   due: { kind: 'applied_nudge', roundId: 0 },
+  model: '',
   edited,
   problems: [],
   warnings: [],

@@ -22,6 +22,7 @@ const (
 const (
 	maxSubject = 300
 	maxBody    = 20_000
+	maxModel   = 100 // a model's name, shown and stored, never sent (R87)
 )
 
 // DueRef names the due item a draft answers (R84): an application's
@@ -48,6 +49,10 @@ type DraftInput struct {
 	Subject string `json:"subject"`
 	Body    string `json:"body"`
 	Due     DueRef `json:"due"`
+	// Model is the model of the last guided rewrite (R87, R68), "" for
+	// none. It's sent back as shown, so a save never wipes it and Undo can
+	// restore the one before.
+	Model string `json:"model"`
 }
 
 // DraftView is a draft with what must be fixed before sending (R27) and
@@ -62,6 +67,7 @@ type DraftView struct {
 	Subject  string   `json:"subject"`
 	Body     string   `json:"body"`
 	Due      DueRef   `json:"due"`
+	Model    string   `json:"model"`
 	Edited   bool     `json:"edited"`
 	Problems []string `json:"problems"`
 	Warnings []string `json:"warnings"`
@@ -192,17 +198,17 @@ func findDraft(ctx context.Context, q querier, appID int64, k Kind, roundID int6
 	in := DraftInput{Kind: k, AppID: appID, RoundID: roundID, Due: due}
 	var row *sql.Row
 	if due.Kind == DueNone {
-		row = q.QueryRowContext(ctx, `SELECT id, kind, coalesce(round_id, 0), recipient, subject, body FROM followups
+		row = q.QueryRowContext(ctx, `SELECT id, kind, coalesce(round_id, 0), recipient, subject, body, model FROM followups
 			WHERE application_id = ? AND kind = ? AND coalesce(round_id, 0) = ? AND due_kind IS NULL AND status = 'draft'
 			ORDER BY id DESC LIMIT 1`, appID, string(k), roundID)
 	} else {
-		row = q.QueryRowContext(ctx, `SELECT id, kind, coalesce(round_id, 0), recipient, subject, body FROM followups
+		row = q.QueryRowContext(ctx, `SELECT id, kind, coalesce(round_id, 0), recipient, subject, body, model FROM followups
 			WHERE application_id = ? AND due_kind = ? AND coalesce(due_round_id, 0) = ? AND status = 'draft'
 			ORDER BY id DESC LIMIT 1`, appID, string(due.Kind), due.RoundID)
 	}
 	var id int64
 	var kind string
-	err := row.Scan(&id, &kind, &in.RoundID, &in.To, &in.Subject, &in.Body)
+	err := row.Scan(&id, &kind, &in.RoundID, &in.To, &in.Subject, &in.Body, &in.Model)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, DraftInput{Kind: k, AppID: appID, RoundID: roundID, Due: due}, nil
 	}
@@ -218,7 +224,7 @@ func view(in DraftInput) DraftView {
 	}
 	return DraftView{
 		Kind: in.Kind, AppID: in.AppID, RoundID: in.RoundID, To: in.To, Subject: in.Subject, Body: in.Body, Due: in.Due,
-		Problems: problems, Warnings: m.Warnings(),
+		Model: in.Model, Problems: problems, Warnings: m.Warnings(),
 	}
 }
 
@@ -285,6 +291,8 @@ func validate(in DraftInput) error {
 		return apperr.New(apperr.CodeInvalid, "The subject is too long.")
 	case utf8.RuneCountInString(in.Body) > maxBody:
 		return apperr.New(apperr.CodeInvalid, "The message is too long.")
+	case utf8.RuneCountInString(in.Model) > maxModel:
+		return apperr.New(apperr.CodeInvalid, "The model name is too long.")
 	}
 	if to := strings.TrimSpace(in.To); to != "" && (len(to) > 254 || !recipientRE.MatchString(to)) {
 		return apperr.New(apperr.CodeInvalid, "Enter one email address, like name@example.com, or leave it empty.")
@@ -326,7 +334,8 @@ func (s *Service) prepare(ctx context.Context, in DraftInput) (DraftInput, error
 }
 
 // SaveDraft stores the user's edits; one draft per follow-up. The draft
-// is stored as the composer shows it: its kind, round and text.
+// is stored as the composer shows it: its kind, round, text and the model
+// of its last guided rewrite (R87), so Undo restores that model too.
 func (s *Service) SaveDraft(ctx context.Context, in DraftInput) (DraftView, error) {
 	in, err := s.prepare(ctx, in)
 	if err != nil {
@@ -339,14 +348,14 @@ func (s *Service) SaveDraft(ctx context.Context, in DraftInput) (DraftView, erro
 			return writeErr(err)
 		}
 		if id != 0 {
-			_, err = tx.ExecContext(ctx, `UPDATE followups SET kind = ?, round_id = ?, recipient = ?, subject = ?, body = ?
-				WHERE id = ?`, string(in.Kind), nullRound(in.RoundID), in.To, in.Subject, in.Body, id)
+			_, err = tx.ExecContext(ctx, `UPDATE followups SET kind = ?, round_id = ?, recipient = ?, subject = ?, body = ?, model = ?
+				WHERE id = ?`, string(in.Kind), nullRound(in.RoundID), in.To, in.Subject, in.Body, in.Model, id)
 		} else {
 			_, err = tx.ExecContext(ctx, `INSERT INTO followups
-				(application_id, round_id, kind, status, recipient, subject, body, created_at, due_kind, due_round_id)
-				VALUES (?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)`,
+				(application_id, round_id, kind, status, recipient, subject, body, created_at, due_kind, due_round_id, model)
+				VALUES (?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?)`,
 				in.AppID, nullRound(in.RoundID), string(in.Kind), in.To, in.Subject, in.Body, now,
-				nullDue(in.Due), nullRound(in.Due.RoundID))
+				nullDue(in.Due), nullRound(in.Due.RoundID), in.Model)
 		}
 		if err != nil {
 			return writeErr(err)
@@ -363,7 +372,8 @@ func (s *Service) SaveDraft(ctx context.Context, in DraftInput) (DraftView, erro
 // template for the same application, keeping the recipient exactly as the
 // user left it, the round (an applied nudge never has one) and the due
 // item the draft answers, and saves it over the stored draft. The subject
-// and body are always replaced; asking first is the composer's job. A
+// and body are always replaced, and the model with them: no model wrote a
+// template (R87). Asking first is the composer's job. A
 // switch onto another stored draft (only drafts that answer no due item
 // can meet) is refused, so no text is lost.
 func (s *Service) Switch(ctx context.Context, in DraftInput, k Kind) (DraftView, error) {
@@ -401,14 +411,14 @@ func (s *Service) Switch(ctx context.Context, in DraftInput, k Kind) (DraftView,
 			return errTaken
 		}
 		if id != 0 {
-			_, err = tx.ExecContext(ctx, `UPDATE followups SET kind = ?, round_id = ?, recipient = ?, subject = ?, body = ?
-				WHERE id = ?`, string(out.Kind), nullRound(out.RoundID), out.To, out.Subject, out.Body, id)
+			_, err = tx.ExecContext(ctx, `UPDATE followups SET kind = ?, round_id = ?, recipient = ?, subject = ?, body = ?, model = ?
+				WHERE id = ?`, string(out.Kind), nullRound(out.RoundID), out.To, out.Subject, out.Body, out.Model, id)
 		} else {
 			_, err = tx.ExecContext(ctx, `INSERT INTO followups
-				(application_id, round_id, kind, status, recipient, subject, body, created_at, due_kind, due_round_id)
-				VALUES (?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)`,
+				(application_id, round_id, kind, status, recipient, subject, body, created_at, due_kind, due_round_id, model)
+				VALUES (?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?)`,
 				out.AppID, nullRound(out.RoundID), string(out.Kind), out.To, out.Subject, out.Body, now,
-				nullDue(due), nullRound(due.RoundID))
+				nullDue(due), nullRound(due.RoundID), out.Model)
 		}
 		if err != nil {
 			return writeErr(err)
@@ -453,19 +463,21 @@ func (s *Service) Log(ctx context.Context, in DraftInput, status string) error {
 			return writeErr(err)
 		}
 		// Keep what was sent; a skip without text keeps the saved draft as
-		// it is, kind and round included.
+		// it is, kind, round and model included.
 		if in.Subject == "" && in.Body == "" {
 			in.Kind, in.RoundID, in.To, in.Subject, in.Body = saved.Kind, saved.RoundID, saved.To, saved.Subject, saved.Body
+			in.Model = saved.Model
 		}
 		if id != 0 {
 			_, err = tx.ExecContext(ctx, `UPDATE followups SET status = ?, kind = ?, round_id = ?, recipient = ?, subject = ?, body = ?,
-				resolved_at = ? WHERE id = ?`, status, string(in.Kind), nullRound(in.RoundID), in.To, in.Subject, in.Body, now, id)
+				model = ?, resolved_at = ? WHERE id = ?`, status, string(in.Kind), nullRound(in.RoundID), in.To, in.Subject, in.Body,
+				in.Model, now, id)
 		} else {
 			_, err = tx.ExecContext(ctx, `INSERT INTO followups
-				(application_id, round_id, kind, status, recipient, subject, body, created_at, resolved_at, due_kind, due_round_id)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				(application_id, round_id, kind, status, recipient, subject, body, created_at, resolved_at, due_kind, due_round_id, model)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				in.AppID, nullRound(in.RoundID), string(in.Kind), status, in.To, in.Subject, in.Body, now, now,
-				nullDue(in.Due), nullRound(in.Due.RoundID))
+				nullDue(in.Due), nullRound(in.Due.RoundID), in.Model)
 		}
 		if err != nil {
 			return writeErr(err)

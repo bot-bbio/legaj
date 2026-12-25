@@ -1,8 +1,18 @@
 <script lang="ts">
+  /**
+   * Experience (R9): each job, its dates and what was done, and its tags
+   * (R92), the kinds of job it shows. tags is the profile's tags, offered
+   * as quick picks.
+   */
   import type { Experience } from '../lib/api';
   import DateField from './DateField.svelte';
+  import TagChips from './TagChips.svelte';
 
-  let { items = $bindable(), onchange }: { items: Experience[]; onchange: () => void } = $props();
+  let {
+    items = $bindable(),
+    tags,
+    onchange,
+  }: { items: Experience[]; tags: string[]; onchange: () => void } = $props();
 
   const blank = (): Experience => ({
     id: '',
@@ -13,6 +23,7 @@
     end: { year: 0, month: 0 },
     current: false,
     bullets: [],
+    tags: [],
   });
 
   function add(): void {
@@ -55,6 +66,15 @@
       <textarea autocomplete="off" rows="4" value={exp.bullets.join('\n')} oninput={(e) => (exp.bullets = e.currentTarget.value.split('\n'))}
       ></textarea>
     </label>
+    <TagChips
+      tags={exp.tags}
+      all={tags}
+      name={[exp.title, exp.company].filter((s) => s.trim() !== '').join(', ') || `Experience ${i + 1}`}
+      onchange={(next) => {
+        exp.tags = next;
+        onchange();
+      }}
+    />
     <p><button type="button" class="secondary" onclick={() => remove(i)}>Remove</button></p>
   </fieldset>
 {/each}

@@ -17,7 +17,7 @@ const saved = (): Profile => ({
   targetRole: 'Junior Data Engineer',
   links: [{ label: 'Site', url: 'https://ada.example' }],
   skills: [{ category: 'Math', items: ['Calculus'] }],
-  experiences: [{ id: 'e1', company: 'Old Co', title: 'Clerk', location: '', start: { year: 1840, month: 0 }, end: { year: 0, month: 0 }, current: false, bullets: [] }],
+  experiences: [{ id: 'e1', company: 'Old Co', title: 'Clerk', location: '', start: { year: 1840, month: 0 }, end: { year: 0, month: 0 }, current: false, bullets: [], tags: [] }],
 });
 
 const draft = (): Profile => ({
@@ -25,7 +25,7 @@ const draft = (): Profile => ({
   fullName: 'Ada King',
   email: 'ada@new.example',
   links: [{ label: 'GitHub', url: 'https://github.com/ada' }, { label: 'Site', url: 'https://ada.example' }],
-  experiences: [{ id: '', company: 'Babbage & Co', title: 'Analyst', location: '', start: { year: 1842, month: 1 }, end: { year: 1843, month: 9 }, current: false, bullets: ['Notes A-G'] }],
+  experiences: [{ id: '', company: 'Babbage & Co', title: 'Analyst', location: '', start: { year: 1842, month: 1 }, end: { year: 1843, month: 9 }, current: false, bullets: ['Notes A-G'], tags: [] }],
 });
 
 describe('R9/R7 merging a resume draft into a saved profile (gate CR1)', () => {
@@ -48,7 +48,7 @@ describe('R9/R7 merging a resume draft into a saved profile (gate CR1)', () => {
 });
 
 describe('R59/R60 the new profile fields survive a merge', () => {
-  const project = { id: 'p1', name: 'Engine notes', description: '', technologies: ['Cards'], link: '', details: [] };
+  const project = { id: 'p1', name: 'Engine notes', description: '', technologies: ['Cards'], link: '', details: [], tags: [] };
   const section = { id: 's1', title: 'Awards', items: ['Royal Society guest'] };
   const withNew = (): Profile => ({
     ...saved(),

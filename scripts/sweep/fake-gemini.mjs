@@ -61,6 +61,7 @@ function reply(schema, prompt) {
         company: 'Sentinel Works', title: 'Operations Analyst', location: 'Gdansk, Poland',
         start: '2021-03', end: '', current: true,
         bullets: [p.line, 'Cut the weekly reporting time from two days to two hours.'],
+        tags: ['Operations', 'Analytics'],
       }],
       education: [{ school: 'Sentinel University', degree: 'BSc', field: 'Economics', location: 'Gdansk', start: '2015', end: '2019', gpa: '', details: '' }],
       // Every field the schema requires must be here: the reader refuses a

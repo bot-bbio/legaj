@@ -36,6 +36,7 @@ async function openProfile(page: Page): Promise<void> {
           technologies: ['Python', 'SQL', 'Power BI', 'Prophet'],
           link: 'https://github.com/alexrivera/forecasting-dashboard',
           details: ['Cut stock-outs by 12 %.', 'Replaced a spreadsheet kept by hand.'],
+          tags: ['Analytics'],
         },
       ],
       sections: [

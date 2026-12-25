@@ -29,7 +29,6 @@ import {
   type main,
   type onboarding,
   type pipeline,
-  type resume,
   type savefolder,
   settings,
   type store,
@@ -59,7 +58,9 @@ export type YearMonth = Plain<profile.YearMonth>;
 export type OnboardingState = Plain<onboarding.State>;
 export type KeyResult = Plain<onboarding.KeyResult>;
 export type ResumeImport = Plain<main.ResumeImport>;
-export type ResumeIssue = Plain<resume.Issue>;
+export type ResumeIssue = Plain<profile.Issue>;
+/** A re-read merged by the user's choices, with the read's tags it left out (R92). */
+export type Applied = Plain<main.Applied>;
 export type ReRead = Plain<main.ReRead>;
 export type SectionCompare = Plain<profile.SectionCompare>;
 export type WritingReadiness = Plain<main.WritingReadiness>;
@@ -176,8 +177,8 @@ export const api = {
   openCurrentResume: (): Promise<void> => ProfileAPI.OpenCurrentResume(),
   /** Reads the current resume again and compares it with the saved profile (R64). Saves nothing. */
   reReadResume: (): Promise<ReRead> => ProfileAPI.ReReadResume(),
-  /** Merges a re-read by section choice; returns the profile for review. Saves nothing. */
-  applyReRead: (draft: Profile, choices: Record<string, SectionChoice>): Promise<Profile> =>
+  /** Merges a re-read by section choice; returns the profile for review and the tags it left out (R92). Saves nothing. */
+  applyReRead: (draft: Profile, choices: Record<string, SectionChoice>): Promise<Applied> =>
     ProfileAPI.ApplyReRead(profile.Profile.createFrom(draft), choices),
   /** Saves the reviewed profile and records read as the last read's baseline (R64). */
   saveReadProfile: (p: Profile, read: Profile): Promise<Profile> =>

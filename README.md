@@ -84,7 +84,7 @@ Its **Follow-ups** list shows what's due: a nudge a week after you apply (the de
 
 ### Profile
 
-Your **profile** is what every letter and answer is written from: about you (with your links), experience, education, projects, skills and any extra sections. **Re-read my resume** reads your resume again and compares it with your profile section by section, so you choose what changes. Your **Letter style** (a template made from a letter you wrote, or LeGaJ's built-in one) and the **Answer bank** are here too.
+Your **profile** is what every letter and answer is written from: about you (with your links), experience, education, projects, skills and any extra sections. Jobs and projects carry up to four **tags** across the profile, kinds of job such as "Sales" or "Research": the resume read suggests them for your jobs, and you add or remove them on any entry. **Re-read my resume** reads your resume again and compares it with your profile section by section, so you choose what changes. Your **Letter style** (a template made from a letter you wrote, or LeGaJ's built-in one) and the **Answer bank** are here too.
 
 ### Settings and Help
 

@@ -25,6 +25,8 @@ func TestR60_ProfileLimitsMatchTheUI(t *testing.T) {
 		"gpa":         MaxGPA,
 		"sections":    MaxSections,
 		"sectionRows": MaxSectionRows,
+		"tags":        MaxTags,
+		"tagLength":   MaxTagLength,
 	}
 	got := map[string]int{}
 	for _, m := range regexp.MustCompile(`(?m)^\s+(\w+): (\d+),$`).FindAllStringSubmatch(string(src), -1) {

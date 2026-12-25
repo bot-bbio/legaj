@@ -14,6 +14,7 @@ import (
 	"github.com/bot-bbio/legaj/internal/ai"
 	"github.com/bot-bbio/legaj/internal/events"
 	"github.com/bot-bbio/legaj/internal/pdf"
+	"github.com/bot-bbio/legaj/internal/profile"
 	"github.com/bot-bbio/legaj/internal/resume"
 	"github.com/bot-bbio/legaj/internal/store"
 	"github.com/bot-bbio/legaj/internal/testenv"
@@ -210,6 +211,24 @@ func liveResumeRead(t *testing.T, name string, data []byte) {
 	}
 	if len(draft.Projects) < 1 || !strings.Contains(draft.Projects[0].Name, "Transit Delay Explorer") {
 		t.Errorf("projects = %+v", draft.Projects)
+	}
+	// Tags (R92): the reader tags at least one job, never a project, and
+	// keeps to the profile's limit.
+	tagged := false
+	for _, e := range draft.Experiences {
+		tagged = tagged || len(e.Tags) > 0
+		t.Logf("tags of %s, %s: %q", e.Title, e.Company, e.Tags)
+	}
+	if !tagged {
+		t.Errorf("no experience is tagged: %+v", draft.Experiences)
+	}
+	for _, pr := range draft.Projects {
+		if len(pr.Tags) > 0 {
+			t.Errorf("the reader tagged the project %q: %q", pr.Name, pr.Tags)
+		}
+	}
+	if tags := profile.Tags(draft); len(tags) > profile.MaxTags {
+		t.Errorf("%d tags, at most %d: %q", len(tags), profile.MaxTags, tags)
 	}
 	certified := false
 	for _, s := range draft.Sections {

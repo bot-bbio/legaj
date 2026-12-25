@@ -56,11 +56,24 @@ type promptProfile struct {
 	Headline    string               `json:"headline,omitempty"`
 	TargetRole  string               `json:"targetRole,omitempty"`
 	Summary     string               `json:"summary,omitempty"`
-	Experiences []profile.Experience `json:"experiences"`
+	Experiences []promptExperience   `json:"experiences"`
 	Education   []profile.Education  `json:"education"`
-	Projects    []profile.Project    `json:"projects"`
+	Projects    []promptProject      `json:"projects"`
 	Skills      []profile.SkillGroup `json:"skills"`
 	Sections    []profile.Section    `json:"sections"`
+}
+
+// promptExperience and promptProject leave an entry's tags out of the
+// PROFILE block: tags choose what a letter features, in Go (R94), and are
+// never sent (R92). The outer field hides the embedded one and stays nil.
+type promptExperience struct {
+	profile.Experience
+	Tags []string `json:"tags,omitempty"`
+}
+
+type promptProject struct {
+	profile.Project
+	Tags []string `json:"tags,omitempty"`
 }
 
 // stripMarkers removes every marker-shaped run from untrusted text, to a
@@ -100,8 +113,14 @@ func DataBlocks(app store.Application, p profile.Profile) (string, error) {
 func profileBlock(p profile.Profile) (string, error) {
 	pp := promptProfile{
 		Name: p.FullName, Headline: p.Headline, TargetRole: p.TargetRole, Summary: p.Summary,
-		Experiences: p.Experiences, Education: p.Education, Projects: p.Projects, Skills: p.Skills,
-		Sections: p.Sections,
+		Experiences: make([]promptExperience, len(p.Experiences)), Education: p.Education,
+		Projects: make([]promptProject, len(p.Projects)), Skills: p.Skills, Sections: p.Sections,
+	}
+	for i, e := range p.Experiences {
+		pp.Experiences[i] = promptExperience{Experience: e}
+	}
+	for i, pr := range p.Projects {
+		pp.Projects[i] = promptProject{Project: pr}
 	}
 	// No HTML escaping: "Babbage & Co" must reach the model as written, not
 	// as "Babbage \u0026 Co" (the A10 bug class).

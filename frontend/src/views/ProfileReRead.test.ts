@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
   Answer,
+  Applied,
   LetterTemplate,
   Profile,
   ReRead,
@@ -40,7 +41,7 @@ const saved = (): Profile => ({
   headline: 'Analyst (my words)',
   targetRole: 'Programmer',
   experiences: [
-    { id: 'e1', company: 'Babbage & Co', title: 'Analyst', location: '', start: { year: 1842, month: 1 }, end: { year: 1843, month: 9 }, current: false, bullets: [] },
+    { id: 'e1', company: 'Babbage & Co', title: 'Analyst', location: '', start: { year: 1842, month: 1 }, end: { year: 1843, month: 9 }, current: false, bullets: [], tags: [] },
   ],
   skills: [{ category: 'Math', items: ['Calculus'] }],
 });
@@ -50,7 +51,7 @@ const read = (): Profile => ({
   fullName: 'Ada Lovelace',
   headline: 'Analyst',
   experiences: [
-    { id: '', company: 'Royal Society', title: 'Correspondent', location: '', start: { year: 1844, month: 0 }, end: { year: 0, month: 0 }, current: true, bullets: [] },
+    { id: '', company: 'Royal Society', title: 'Correspondent', location: '', start: { year: 1844, month: 0 }, end: { year: 0, month: 0 }, current: true, bullets: [], tags: [] },
   ],
   skills: [{ category: 'Math', items: ['Calculus', 'Algebra'] }],
 });
@@ -92,7 +93,7 @@ const api = {
   removeFromBank: vi.fn<(id: number) => Promise<void>>(() => Promise.resolve()),
   copyText: vi.fn<(text: string) => Promise<void>>(() => Promise.resolve()),
   reReadResume: vi.fn<() => Promise<ReRead>>(),
-  applyReRead: vi.fn<(draft: Profile, choices: Record<string, SectionChoice>) => Promise<Profile>>(),
+  applyReRead: vi.fn<(draft: Profile, choices: Record<string, SectionChoice>) => Promise<Applied>>(),
   saveReadProfile: vi.fn<(p: Profile, read: Profile) => Promise<Profile>>(),
   letterTemplate: vi.fn<() => Promise<LetterTemplate>>(() =>
     Promise.resolve({ source: 'builtin', text: 'Dear [Hiring Manager],' }),
@@ -122,7 +123,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   api.getProfile.mockResolvedValue(saved());
   api.reReadResume.mockResolvedValue(comparison());
-  api.applyReRead.mockImplementation((draft) => Promise.resolve({ ...saved(), experiences: [...saved().experiences, ...draft.experiences] }));
+  api.applyReRead.mockImplementation((draft) =>
+    Promise.resolve({ profile: { ...saved(), experiences: [...saved().experiences, ...draft.experiences] }, issues: [] }),
+  );
   api.saveReadProfile.mockImplementation((p) => Promise.resolve(p));
 });
 
@@ -189,6 +192,23 @@ describe('R64 Re-read my resume', () => {
     );
     expect(api.saveProfile).not.toHaveBeenCalled();
     expect(await screen.findByRole('button', { name: /save profile/i })).toBeInTheDocument();
+  });
+
+  it('R92: the result lists the new read’s tags it left out, and shows each entry’s tags', async () => {
+    const user = userEvent.setup();
+    const job = read().experiences[0];
+    if (!job) throw new Error('the read has no job');
+    api.applyReRead.mockResolvedValue({
+      profile: { ...saved(), experiences: [{ ...job, tags: ['Research'] }] },
+      issues: [{ section: 'Experience', item: 'Correspondent, Royal Society', what: 'The tag “Teaching” was left out: a profile keeps at most 4 tags (Sales, Ops, Design, Research).' }],
+    });
+    const panel = await startReRead(user);
+    await within(panel).findByRole('radiogroup', { name: 'Experience: keep' });
+    expect(within(panel).queryByRole('note', { name: 'Tags left out' })).not.toBeInTheDocument();
+    await user.click(within(panel).getByRole('button', { name: 'Check the result' }));
+    const note = await within(panel).findByRole('note', { name: 'Tags left out' });
+    expect(note).toHaveTextContent('Experience (Correspondent, Royal Society): The tag “Teaching” was left out');
+    expect(within(panel).getByRole('region', { name: 'Result: Experience' })).toHaveTextContent('Correspondent, Royal Society, 1844 to now [Research]');
   });
 
   it('Back returns to the comparison with the choices kept', async () => {

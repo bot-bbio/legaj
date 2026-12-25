@@ -21,7 +21,7 @@ const stored = (): Profile => ({
   projects: [],
   sections: [],
   experiences: [
-    { id: 'e1', company: 'Babbage & Co', title: 'Analyst', location: 'London', start: { year: 1842, month: 1 }, end: { year: 1843, month: 9 }, current: false, bullets: ['Notes A-G'] },
+    { id: 'e1', company: 'Babbage & Co', title: 'Analyst', location: 'London', start: { year: 1842, month: 1 }, end: { year: 1843, month: 9 }, current: false, bullets: ['Notes A-G'], tags: [] },
   ],
   education: [
     { id: 'd1', school: 'Home', degree: 'Mathematics', field: '', location: 'London', start: { year: 0, month: 0 }, end: { year: 0, month: 0 }, gpa: '', details: 'Tutored by De Morgan.' },
@@ -172,6 +172,7 @@ const full = (): Profile => ({
       technologies: ['Punch cards', 'Mathematics'],
       link: 'https://notes.ada.example',
       details: ['Note G', 'Bernoulli numbers'],
+      tags: [],
     },
   ],
   education: stored().education.map((e) => ({ ...e, gpa: 'First' })),
@@ -250,6 +251,20 @@ describe('R59/R60 links, projects, GPA and extra sections', () => {
     expect(lastSaved()).toEqual(full());
   });
 
+  it('R92: a job’s and a project’s tags edit and save', async () => {
+    const user = userEvent.setup();
+    api.getProfile.mockResolvedValue(full());
+    render(ProfileView);
+    const job = within(await screen.findByRole('group', { name: 'Tags: Analyst, Babbage & Co' }));
+    await user.type(job.getByRole('textbox', { name: 'New tag: Analyst, Babbage & Co' }), 'Research{Enter}');
+    // The job's new tag is a quick pick on the project.
+    const project = within(screen.getByRole('group', { name: 'Tags: Analytical Engine notes' }));
+    await user.click(project.getByRole('button', { name: 'Add tag Research' }));
+    await user.click(screen.getByRole('button', { name: /save profile/i }));
+    expect(lastSaved().experiences[0]?.tags).toEqual(['Research']);
+    expect(lastSaved().projects[0]?.tags).toEqual(['Research']);
+  });
+
   it('a link that is not a web address is marked and keeps Save off', async () => {
     const user = userEvent.setup();
     render(ProfileView);
@@ -281,7 +296,7 @@ describe('R59/R60 links, projects, GPA and extra sections', () => {
     api.getProfile.mockResolvedValue({
       ...full(),
       links: filled(10).map((i) => ({ label: `Link ${i}`, url: `https://${i}.example` })),
-      projects: filled(20).map((i) => ({ id: `p${i}`, name: `Project ${i}`, description: '', technologies: [], link: '', details: [] })),
+      projects: filled(20).map((i) => ({ id: `p${i}`, name: `Project ${i}`, description: '', technologies: [], link: '', details: [], tags: [] })),
       sections: filled(10).map((i) => ({ id: `s${i}`, title: `Section ${i}`, items: [] })),
     });
     render(ProfileView);

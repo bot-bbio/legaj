@@ -102,6 +102,7 @@ func goodModelJSON() map[string]any {
 			"company": "AT&T", "title": "Intern", "location": "Remote",
 			"start": "2024-06", "end": "2024-09", "current": false,
 			"bullets": []any{"Cut build time 40%", ""},
+			"tags":    []any{},
 		}},
 		"education": []any{map[string]any{
 			"school": "AGH", "degree": "BSc", "field": "Computer Science", "location": "Kraków",

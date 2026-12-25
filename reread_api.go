@@ -59,25 +59,35 @@ func (p *ProfileAPI) ReReadResume() (ReRead, error) {
 	return out, nil
 }
 
+// Applied is a re-read merged by the user's choices, for the review step:
+// the profile as it would be saved and the read's tags it left out (R92).
+type Applied struct {
+	Profile profile.Profile `json:"profile"`
+	Issues  []resume.Issue  `json:"issues"`
+}
+
 // ApplyReRead merges a re-read into the saved profile by the user's
 // choice per section ("now", "new" or "both"; a section left out keeps
 // what is saved) and returns the result for the review step. Nothing is
 // saved: Cancel changes nothing.
-func (p *ProfileAPI) ApplyReRead(draft profile.Profile, choices map[string]string) (profile.Profile, error) {
+func (p *ProfileAPI) ApplyReRead(draft profile.Profile, choices map[string]string) (Applied, error) {
 	_, svc, err := p.app.services()
 	if err != nil {
-		return profile.Profile{}, err
+		return Applied{}, err
 	}
 	now, err := svc.Profile.Get(p.app.ctx)
 	if err != nil {
-		return profile.Profile{}, p.app.public("ProfileAPI.ApplyReRead", err)
+		return Applied{}, p.app.public("ProfileAPI.ApplyReRead", err)
 	}
 	picked := make(map[profile.SectionID]profile.Choice, len(choices))
 	for id, c := range choices {
 		picked[profile.SectionID(id)] = profile.Choice(c)
 	}
-	out, err := profile.Merge(now, draft, picked)
-	return out, p.app.public("ProfileAPI.ApplyReRead", err)
+	out, issues, err := profile.Merge(now, draft, picked)
+	if err != nil {
+		return Applied{}, p.app.public("ProfileAPI.ApplyReRead", err)
+	}
+	return Applied{Profile: out, Issues: issues}, nil
 }
 
 // SaveReadProfile saves the profile the review step shows after a resume

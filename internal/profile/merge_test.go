@@ -171,7 +171,7 @@ func bothOnLists() map[profile.SectionID]profile.Choice {
 
 func merge(t *testing.T, now, read profile.Profile, choices map[profile.SectionID]profile.Choice) profile.Profile {
 	t.Helper()
-	out, err := profile.Merge(now, read, choices)
+	out, _, err := profile.Merge(now, read, choices)
 	if err != nil {
 		t.Fatalf("Merge: %v", err)
 	}
@@ -285,7 +285,7 @@ func TestR64_BadChoicesRefused(t *testing.T) {
 		"unknown choice":  {profile.SectionSkills: "maybe"},
 		"unknown section": {"hobbies": profile.ChoiceNew},
 	} {
-		if _, err := profile.Merge(saved(), reread(), choices); apperr.CodeOf(err) != apperr.CodeInvalid {
+		if _, _, err := profile.Merge(saved(), reread(), choices); apperr.CodeOf(err) != apperr.CodeInvalid {
 			t.Errorf("%s: err = %v, want invalid", name, err)
 		}
 	}
@@ -300,7 +300,7 @@ func TestR64_BothOverALimitRefused(t *testing.T) {
 		now.Projects = append(now.Projects, profile.Project{Name: "Old " + strings.Repeat("o", i+1)})
 		read.Projects = append(read.Projects, profile.Project{Name: "New " + strings.Repeat("n", i+1)})
 	}
-	_, err := profile.Merge(now, read, map[profile.SectionID]profile.Choice{profile.SectionProjects: profile.ChoiceBoth})
+	_, _, err := profile.Merge(now, read, map[profile.SectionID]profile.Choice{profile.SectionProjects: profile.ChoiceBoth})
 	if apperr.CodeOf(err) != apperr.CodeInvalid || !strings.Contains(apperr.UserMessage(err), "Projects") {
 		t.Fatalf("err = %v, want invalid naming Projects", err)
 	}

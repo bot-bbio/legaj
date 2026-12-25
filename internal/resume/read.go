@@ -15,13 +15,13 @@ import (
 // by hand allows more.
 const maxImportExperiences = 20
 
+// maxReadTags caps the tags the reader proposes for one job (R92).
+const maxReadTags = 2
+
 // Issue is one field a resume read left blank or one list entry it left
-// out (R62), for the review step to list.
-type Issue struct {
-	Section string `json:"section"` // a Profile heading: About you, Links, Experience and so on
-	Item    string `json:"item"`    // the entry ("Intern, AT&T"), or "" for the section itself
-	What    string `json:"what"`    // what was blanked or left out, and why
-}
+// out (R62), for the review step to list. A re-read's merge lists the
+// tags it leaves out the same way (R92), so the type lives in profile.
+type Issue = profile.Issue
 
 // Draft is a resume read: a profile ready to review and save, and what the
 // reader had to leave out of it.
@@ -73,6 +73,31 @@ func (r *reader) list(section, item, noun, nouns string, in []string, most, limi
 	if len(out) > most {
 		r.note(section, item, "%d %s were left out: LeGaJ reads at most %d.", len(out)-most, nouns, most)
 		out = out[:most]
+	}
+	return out
+}
+
+// tags cleans a job's proposed tags (R92): each trimmed with its spacing
+// collapsed, repeats dropped, any over profile.MaxTagLength left out, then
+// at most maxReadTags. A bad tag costs only itself, never the read.
+func (r *reader) tags(section, item string, in []string) []string {
+	out := []string{}
+	seen := map[string]bool{}
+	for _, raw := range in {
+		t := profile.CleanTag(raw)
+		k := profile.TagKey(t)
+		switch {
+		case t == "" || seen[k]:
+		case profile.TooLong(t, profile.MaxTagLength):
+			r.note(section, item, "The tag %s was over %d characters, so it was left out.", quote(t), profile.MaxTagLength)
+		default:
+			seen[k] = true
+			out = append(out, t)
+		}
+	}
+	if len(out) > maxReadTags {
+		r.note(section, item, "%d tags were left out: LeGaJ takes at most %d per job.", len(out)-maxReadTags, maxReadTags)
+		out = out[:maxReadTags]
 	}
 	return out
 }
@@ -180,6 +205,10 @@ func read(text string) (Draft, error) {
 	r.projects(&p, m.Projects)
 	r.skills(&p, m.Skills)
 	r.sections(&p, m.Sections)
+	// The read's tags across jobs: one spelling each, at most four, the
+	// newest jobs' first (R92). Projects come untagged: only the user tags
+	// them.
+	r.issues = append(r.issues, profile.CapTags(&p, nil)...)
 
 	clean, err := profile.Clean(p)
 	if err != nil {
@@ -225,6 +254,7 @@ func (r *reader) experiences(p *profile.Profile, in []modelExperience) {
 			Title:    r.text(section, item, "The title", e.Title, profile.MaxShort),
 			Location: r.text(section, item, "The location", e.Location, profile.MaxShort),
 			Bullets:  r.list(section, item, "bullet", "bullets", e.Bullets, profile.MaxBullets, profile.MaxBullet),
+			Tags:     r.tags(section, item, e.Tags),
 		}
 		x.Start, x.End = r.span(section, item, e.Start, e.End)
 		x.Current = e.Current && x.End.IsZero()

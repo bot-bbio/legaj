@@ -3,18 +3,24 @@
    * Projects (R60): name, description, technologies, link and details, up
    * to 20. Technologies are typed comma-separated and details one per line;
    * the text stays as typed, so a comma or a new line is never undone by
-   * re-rendering. The resume reader fills them.
+   * re-rendering. The resume reader fills them, but never their tags (R92):
+   * a project is tagged by hand, from the profile's tags (tags) or a new one.
    */
   import type { Project } from '../lib/api';
   import { PROFILE_LIMITS, linesOf } from '../lib/profileLimits';
+  import TagChips from './TagChips.svelte';
   import UrlField from './UrlField.svelte';
 
-  let { items = $bindable(), onchange }: { items: Project[]; onchange: () => void } = $props();
+  let {
+    items = $bindable(),
+    tags,
+    onchange,
+  }: { items: Project[]; tags: string[]; onchange: () => void } = $props();
 
   const full = $derived(items.length >= PROFILE_LIMITS.projects);
   const typedTechs = new WeakMap<Project, string>();
 
-  const blank = (): Project => ({ id: '', name: '', description: '', technologies: [], link: '', details: [] });
+  const blank = (): Project => ({ id: '', name: '', description: '', technologies: [], link: '', details: [], tags: [] });
 
   function techsText(p: Project): string {
     return typedTechs.get(p) ?? p.technologies.join(', ');
@@ -73,6 +79,15 @@
         oninput={(e) => (project.details = linesOf(e.currentTarget.value))}
       ></textarea>
     </label>
+    <TagChips
+      tags={project.tags}
+      all={tags}
+      name={project.name.trim() || `Project ${i + 1}`}
+      onchange={(next) => {
+        project.tags = next;
+        onchange();
+      }}
+    />
     <p><button type="button" class="secondary" onclick={() => remove(i)}>Remove</button></p>
   </fieldset>
 {/each}

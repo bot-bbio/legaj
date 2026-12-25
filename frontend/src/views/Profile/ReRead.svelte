@@ -8,10 +8,12 @@
    * new for it. Apply shows the result to check before anything is saved;
    * Cancel changes nothing. With an empty profile the check opens at once.
    * Saving records this read as the baseline the next ✎ is measured from.
+   * A merge that would pass the profile's tag limit keeps the saved tags and
+   * lists the read's it left out (R92).
    */
   import { onMount } from 'svelte';
 
-  import { api, type Profile, type ReRead, type SectionChoice } from '../../lib/api';
+  import { api, type Profile, type ReRead, type ResumeIssue, type SectionChoice } from '../../lib/api';
   import { errorMessage } from '../../lib/errors';
   import { sectionLabel, sectionLines } from '../../lib/profileSummary';
   import { profileStore } from '../../lib/stores/profile';
@@ -24,6 +26,7 @@
   let reread = $state<ReRead | null>(null);
   let choices = $state<Record<string, SectionChoice>>({});
   let merged = $state<Profile | null>(null);
+  let leftOut = $state<ResumeIssue[]>([]);
   let busy = $state(false);
   let failure = $state('');
 
@@ -40,6 +43,7 @@
   async function start(): Promise<void> {
     phase = 'reading';
     failure = '';
+    leftOut = [];
     try {
       const r = await api.reReadResume();
       reread = r;
@@ -70,7 +74,9 @@
     busy = true;
     failure = '';
     try {
-      merged = await api.applyReRead($state.snapshot(draft), $state.snapshot(choices));
+      const applied = await api.applyReRead($state.snapshot(draft), $state.snapshot(choices));
+      merged = applied.profile;
+      leftOut = applied.issues;
       phase = 'review';
     } catch (err) {
       failure = errorMessage(err);
@@ -167,6 +173,16 @@
     {:else if phase === 'review' && merged}
       <h3>Check the result</h3>
       <p>This is your profile as it will be saved.</p>
+      {#if leftOut.length > 0}
+        <div class="notice" role="note" aria-label="Tags left out">
+          <p>Keeping these sections this way left out some of the new read’s tags:</p>
+          <ul>
+            {#each leftOut as issue, i (i)}
+              <li>{issue.section}{issue.item ? ` (${issue.item})` : ''}: {issue.what}</li>
+            {/each}
+          </ul>
+        </div>
+      {/if}
       {#each reread?.sections ?? [] as s (s.id)}
         <section class="result" aria-label="Result: {sectionLabel(s.id)}">
           <h4>{sectionLabel(s.id)}</h4>

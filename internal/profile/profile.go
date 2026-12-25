@@ -62,6 +62,7 @@ type Experience struct {
 	End      YearMonth `json:"end"`
 	Current  bool      `json:"current"` // End must be empty
 	Bullets  []string  `json:"bullets"`
+	Tags     []string  `json:"tags"` // kinds of job it shows (R92)
 }
 
 // Education is one school, degree or course.
@@ -85,6 +86,7 @@ type Project struct {
 	Technologies []string `json:"technologies"`
 	Link         string   `json:"link"` // "" or http(s)
 	Details      []string `json:"details"`
+	Tags         []string `json:"tags"` // set by hand only (R92)
 }
 
 // Section is an extra titled list: certifications, awards, languages.

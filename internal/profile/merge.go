@@ -61,10 +61,10 @@ func sectionOf(p Profile, id SectionID) any {
 			Links []Link
 		}{[]string{p.LinkedIn, p.GitHub, p.Website}, p.Links}
 	case SectionExperience:
-		out := make([]Experience, len(p.Experiences))
+		out := make([]hashedExperience, len(p.Experiences))
 		for i, e := range p.Experiences {
 			e.ID = ""
-			out[i] = e
+			out[i] = hashedExperience{e, e.Tags}
 		}
 		return out
 	case SectionEducation:
@@ -75,10 +75,10 @@ func sectionOf(p Profile, id SectionID) any {
 		}
 		return out
 	case SectionProjects:
-		out := make([]Project, len(p.Projects))
+		out := make([]hashedProject, len(p.Projects))
 		for i, e := range p.Projects {
 			e.ID = ""
-			out[i] = e
+			out[i] = hashedProject{e, e.Tags}
 		}
 		return out
 	case SectionSkills:
@@ -91,6 +91,20 @@ func sectionOf(p Profile, id SectionID) any {
 		}
 		return out
 	}
+}
+
+// hashedExperience and hashedProject leave empty tags out of a section's
+// hash (the outer field hides the embedded one), so a section saved before
+// tags existed still matches its baseline and the upgrade marks nothing
+// as edited by hand (R64, R92).
+type hashedExperience struct {
+	Experience
+	Tags []string `json:"tags,omitempty"`
+}
+
+type hashedProject struct {
+	Project
+	Tags []string `json:"tags,omitempty"`
 }
 
 func hashOf(p Profile, id SectionID) string {
@@ -139,22 +153,23 @@ func Compare(now, read Profile, last Baseline) []SectionCompare {
 }
 
 // Merge applies a re-read's choices and returns the profile for the
-// review step; nothing is saved. A section without a choice keeps what is
-// saved. The target role is the user's own words and always stays (U1).
-func Merge(now, read Profile, choices map[SectionID]Choice) (Profile, error) {
+// review step, with the read's tags it left out; nothing is saved. A
+// section without a choice keeps what is saved. The target role is the
+// user's own words and always stays (U1).
+func Merge(now, read Profile, choices map[SectionID]Choice) (Profile, []Issue, error) {
 	now, read = normalize(now), normalize(read)
 	for id, c := range choices {
 		if !knownSection(id) {
-			return Profile{}, invalid("LeGaJ doesn't know the section %q.", string(id))
+			return Profile{}, nil, invalid("LeGaJ doesn't know the section %q.", string(id))
 		}
 		switch c {
 		case ChoiceNow, ChoiceNew:
 		case ChoiceBoth:
 			if id == SectionAbout {
-				return Profile{}, invalid("About you can't keep both: choose now or new.")
+				return Profile{}, nil, invalid("About you can't keep both: choose now or new.")
 			}
 		default:
-			return Profile{}, invalid("Choose now, new or both for %s.", sectionName(id))
+			return Profile{}, nil, invalid("Choose now, new or both for %s.", sectionName(id))
 		}
 	}
 	out := now
@@ -165,11 +180,14 @@ func Merge(now, read Profile, choices map[SectionID]Choice) (Profile, error) {
 		case ChoiceBoth:
 			both(&out, read, id)
 		}
-		if err := Validate(out); err != nil {
-			return Profile{}, invalid("Keeping %s that way doesn't fit: %s Choose now or new for %s.", sectionName(id), apperr.UserMessage(err), sectionName(id))
+		if err := validateFields(out); err != nil {
+			return Profile{}, nil, invalid("Keeping %s that way doesn't fit: %s Choose now or new for %s.", sectionName(id), apperr.UserMessage(err), sectionName(id))
 		}
 	}
-	return out, nil
+	// Over the tag cap the saved tags count first; the read's extras are
+	// dropped and listed, never refused (R92).
+	issues := CapTags(&out, Tags(now))
+	return out, issues, nil
 }
 
 func knownSection(id SectionID) bool {

@@ -12,6 +12,7 @@
   import { errorMessage } from '../lib/errors';
   import { createValidity } from '../lib/formValidity';
   import { profileStore } from '../lib/stores/profile';
+  import { profileTags } from '../lib/tags';
   import ReRead from './Profile/ReRead.svelte';
 
   // The form edits a draft that follows the store until the user changes
@@ -99,7 +100,7 @@
 
     <section class="card">
       <h2>Experience</h2>
-      <ExperienceList bind:items={draft.experiences} onchange={markDirty} />
+      <ExperienceList bind:items={draft.experiences} tags={profileTags(draft)} onchange={markDirty} />
     </section>
 
     <section class="card">
@@ -109,7 +110,7 @@
 
     <section class="card">
       <h2>Projects</h2>
-      <ProjectList bind:items={draft.projects} onchange={markDirty} />
+      <ProjectList bind:items={draft.projects} tags={profileTags(draft)} onchange={markDirty} />
     </section>
 
     <section class="card">

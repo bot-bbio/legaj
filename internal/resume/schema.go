@@ -45,9 +45,10 @@ const readSchema = `{
           "start":    {"type": "string", "description": "YYYY-MM, YYYY, or empty"},
           "end":      {"type": "string", "description": "YYYY-MM, YYYY, or empty when current or unknown"},
           "current":  {"type": "boolean"},
-          "bullets":  {"type": "array", "items": {"type": "string"}}
+          "bullets":  {"type": "array", "items": {"type": "string"}},
+          "tags":     {"type": "array", "items": {"type": "string"}, "description": "up to 2 kinds of work, such as Sales or Research"}
         },
-        "required": ["company", "title", "location", "start", "end", "current", "bullets"],
+        "required": ["company", "title", "location", "start", "end", "current", "bullets", "tags"],
         "additionalProperties": false
       }
     },
@@ -143,6 +144,7 @@ type (
 		End      string   `json:"end"`
 		Current  bool     `json:"current"`
 		Bullets  []string `json:"bullets"`
+		Tags     []string `json:"tags"`
 	}
 	modelEducation struct {
 		School   string `json:"school"`

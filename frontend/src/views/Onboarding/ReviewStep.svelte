@@ -3,15 +3,20 @@
    * Check the saved profile, its named links included (R59), and say what
    * job you want (R65). A resume read was already checked and saved on the
    * Resume step (R64), so this step starts from what's saved. The target
-   * role is saved exactly as typed (R7, U1).
+   * role is saved exactly as typed (R7, U1). Each job's tags (R92) show as
+   * chips to keep, remove or add; projects are never tagged by the reader,
+   * so when there are some the step asks whether to tag them, with the
+   * profile's tags as quick picks.
    */
   import { onMount } from 'svelte';
 
+  import TagChips from '../../components/TagChips.svelte';
   import UrlField from '../../components/UrlField.svelte';
   import { api, type Profile } from '../../lib/api';
   import { formatYearMonth } from '../../lib/dates';
   import { errorMessage } from '../../lib/errors';
   import { createValidity } from '../../lib/formValidity';
+  import { profileTags } from '../../lib/tags';
 
   let { onnext }: { onnext: () => void } = $props();
 
@@ -48,6 +53,8 @@
   }
 
   const span = (s: string, e: string): string => [s, e].filter((x) => x !== '').join(' to ');
+  const named = (...parts: string[]): string => parts.filter((p) => p.trim() !== '').join(', ');
+  const tags = $derived(base ? profileTags(base) : []);
 </script>
 
 <h2>Check your profile</h2>
@@ -75,10 +82,26 @@
     {#if base.experiences.length > 0}
       <h3>Experience</h3>
       <ul>
-        {#each base.experiences as e (e)}
+        {#each base.experiences as e, i (e)}
           <li>
             <b>{e.title}</b>{e.company ? `, ${e.company}` : ''}
             <span class="muted">{span(formatYearMonth(e.start), e.current ? 'now' : formatYearMonth(e.end))}</span>
+            <TagChips tags={e.tags} all={tags} name={named(e.title, e.company) || `Experience ${i + 1}`} onchange={(next) => (e.tags = next)} />
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if base.projects.length > 0}
+      <h3>Projects</h3>
+      <p>
+        Tag your projects? A tag says what kind of job an entry fits, so letters for that kind of job can feature it. Pick one
+        of your tags or type a new one, or leave them untagged.
+      </p>
+      <ul>
+        {#each base.projects as pr, i (pr)}
+          <li>
+            <b>{pr.name}</b>
+            <TagChips tags={pr.tags} all={tags} name={pr.name || `Project ${i + 1}`} onchange={(next) => (pr.tags = next)} />
           </li>
         {/each}
       </ul>

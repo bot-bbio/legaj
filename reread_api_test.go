@@ -27,7 +27,7 @@ func rereadReply(ai.Request) (string, error) {
 		"headline": "Countess", "summary": "First programmer.",
 		"links": []any{map[string]any{"label": "Code", "url": "https://github.com/ada"}},
 		"experiences": []any{map[string]any{"company": "Royal Society", "title": "Guest", "location": "",
-			"start": "1843", "end": "", "current": false, "bullets": []any{}}},
+			"start": "1843", "end": "", "current": false, "bullets": []any{}, "tags": []any{}}},
 		"education": []any{}, "projects": []any{}, "skills": []any{}, "sections": []any{},
 	})
 	return string(b), err
@@ -103,9 +103,13 @@ func TestR64_ReReadThroughTheBindings(t *testing.T) {
 	}
 
 	// Applying returns the merge and saves nothing (Cancel changes nothing).
-	merged, err := api.ApplyReRead(*rr.Draft, map[string]string{"about": "now", "links": "new", "experience": "both"})
+	applied, err := api.ApplyReRead(*rr.Draft, map[string]string{"about": "now", "links": "new", "experience": "both"})
 	if err != nil {
 		t.Fatal(err)
+	}
+	merged := applied.Profile
+	if applied.Issues == nil || len(applied.Issues) != 0 {
+		t.Fatalf("issues = %#v, want an empty list", applied.Issues)
 	}
 	if merged.FullName != "Ada Lovelace" || merged.GitHub != "https://github.com/ada" || len(merged.Experiences) != 2 {
 		t.Fatalf("merged = %+v", merged)
@@ -141,6 +145,51 @@ func TestR64_ReReadThroughTheBindings(t *testing.T) {
 				t.Errorf("%s: %+v", id, c)
 			}
 		}
+	}
+}
+
+// TestR92_ApplyReReadListsDroppedTags: a re-read that would pass the
+// profile's 4 tags keeps the saved ones and lists the read's extras for
+// the review step; it never refuses.
+func TestR92_ApplyReReadListsDroppedTags(t *testing.T) {
+	app, _ := newRereadAppWith(t, func(ai.Request) (string, error) {
+		b, err := json.Marshal(map[string]any{
+			"fullName": "Ada King", "email": "", "phone": "", "location": "", "headline": "", "summary": "",
+			"links": []any{},
+			"experiences": []any{map[string]any{"company": "Royal Society", "title": "Guest", "location": "",
+				"start": "1843", "end": "", "current": true, "bullets": []any{}, "tags": []any{"Research", "Teaching"}}},
+			"education": []any{}, "projects": []any{}, "skills": []any{}, "sections": []any{},
+		})
+		return string(b), err
+	})
+	api := &ProfileAPI{app: app}
+	_, svc, err := app.services()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Resume.Store(app.ctx, "cv.txt", []byte("Ada King\nRoyal Society guest, 1843\n")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.SaveProfile(profile.Profile{
+		FullName:    "Ada King",
+		Experiences: []profile.Experience{{Company: "Babbage & Co", Title: "Analyst", Tags: []string{"Sales", "Ops"}}},
+		Projects:    []profile.Project{{Name: "Notes", Tags: []string{"Design"}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rr, err := api.ReReadResume()
+	if err != nil || rr.Draft == nil {
+		t.Fatalf("re-read = %+v, %v", rr, err)
+	}
+	applied, err := api.ApplyReRead(*rr.Draft, map[string]string{"experience": "both"})
+	if err != nil {
+		t.Fatalf("the re-read refused over tags: %v", err)
+	}
+	if len(applied.Issues) != 1 || applied.Issues[0].Section != "Experience" || !strings.Contains(applied.Issues[0].What, "“Teaching”") {
+		t.Fatalf("issues = %+v, want Teaching left out", applied.Issues)
+	}
+	if got := applied.Profile.Experiences[1].Tags; !reflect.DeepEqual(got, []string{"Research"}) {
+		t.Fatalf("the read job's tags = %q", got)
 	}
 }
 

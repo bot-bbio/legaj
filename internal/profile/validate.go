@@ -34,7 +34,8 @@ const (
 )
 
 // normalize trims every string, drops empty bullets, skill items, skill
-// groups and sections (R9, R60), and replaces nil lists with empty ones.
+// groups and sections (R9, R60), cleans tags and gives each one spelling
+// (R92), and replaces nil lists with empty ones.
 func normalize(p Profile) Profile {
 	t := strings.TrimSpace
 	p.FullName, p.Email, p.Phone, p.Location = t(p.FullName), t(p.Email), t(p.Phone), t(p.Location)
@@ -73,6 +74,7 @@ func normalize(p Profile) Profile {
 		projects = append(projects, pr)
 	}
 	p.Projects = projects
+	unifyTags(&p, nil) // cleans every entry's tags, nil lists included
 
 	skills := []SkillGroup{}
 	for _, g := range p.Skills {
@@ -127,6 +129,18 @@ func IsWebURL(s string) bool {
 
 // Validate checks a normalized profile. Messages name the item to fix.
 func Validate(p Profile) error {
+	if err := validateFields(p); err != nil {
+		return err
+	}
+	return validateTagCount(p)
+}
+
+// validateFields is Validate without the profile's tag count, which a
+// re-read's merge caps instead of refusing (R92).
+func validateFields(p Profile) error {
+	if err := validateTagLengths(p); err != nil {
+		return err
+	}
 	for name, v := range map[string]string{"Name": p.FullName, "Phone": p.Phone, "Location": p.Location, "Headline": p.Headline, "Target role": p.TargetRole, "Email": p.Email} {
 		if TooLong(v, MaxShort) {
 			return invalid("%s is too long (at most %d characters).", name, MaxShort)

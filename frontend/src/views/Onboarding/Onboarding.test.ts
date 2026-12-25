@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
+  Applied,
   LetterTemplate,
   OnboardingState,
   Profile,
@@ -29,7 +30,7 @@ const parsed = (): Profile => ({
   fullName: 'Ada Lovelace',
   email: 'ada@example.com',
   experiences: [
-    { id: '', company: 'Babbage & Co', title: 'Analyst', location: '', start: { year: 1842, month: 1 }, end: { year: 1843, month: 9 }, current: false, bullets: [] },
+    { id: '', company: 'Babbage & Co', title: 'Analyst', location: '', start: { year: 1842, month: 1 }, end: { year: 1843, month: 9 }, current: false, bullets: [], tags: [] },
   ],
 });
 const STEPS: readonly StepID[] = ['key', 'folder', 'resume', 'profile', 'letter', 'clipper'];
@@ -73,7 +74,7 @@ const api = {
   currentResume: vi.fn<() => Promise<ResumeFileView>>(),
   uploadNewResume: vi.fn<() => Promise<ResumeImport>>(),
   reReadResume: vi.fn<() => Promise<ReRead>>(),
-  applyReRead: vi.fn<(d: Profile, c: Record<string, SectionChoice>) => Promise<Profile>>(),
+  applyReRead: vi.fn<(d: Profile, c: Record<string, SectionChoice>) => Promise<Applied>>(),
   saveReadProfile: vi.fn((p: Profile) => {
     savedProfile = p;
     return Promise.resolve(p);
@@ -285,7 +286,7 @@ describe('R65 setup wizard', () => {
     const merged: Profile = { ...savedProfile, experiences: parsed().experiences };
     api.currentResume.mockResolvedValue(cv);
     api.reReadResume.mockResolvedValue(reading(false));
-    api.applyReRead.mockResolvedValue(merged);
+    api.applyReRead.mockResolvedValue({ profile: merged, issues: [] });
     render(App);
     await screen.findByRole('heading', { name: /set up legaj/i });
     await goTo('Resume');

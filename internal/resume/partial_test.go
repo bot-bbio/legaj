@@ -140,7 +140,7 @@ func TestR62_ListsCutToTheirLimits(t *testing.T) {
 	var jobs []any
 	for i := 1; i <= 22; i++ {
 		e := map[string]any{"company": fmt.Sprintf("Co %d", i), "title": "Engineer", "location": "",
-			"start": "2020", "end": "2021", "current": false, "bullets": []any{}}
+			"start": "2020", "end": "2021", "current": false, "bullets": []any{}, "tags": []any{}}
 		if i == 3 {
 			var bs []any
 			for b := 1; b <= 35; b++ {
@@ -207,6 +207,9 @@ func TestR62_EveryListHasALimit(t *testing.T) {
 		"project details": {func(m map[string]any) {
 			m["projects"] = []any{map[string]any{"name": "P", "description": "", "technologies": []any{}, "link": "", "details": words(31)}}
 		}, func(p profile.Profile) int { return len(p.Projects[0].Details) }, 30},
+		"tags": {func(m map[string]any) {
+			firstExperience(m)["tags"] = words(3)
+		}, func(p profile.Profile) int { return len(p.Experiences[0].Tags) }, 2},
 		"sections": {func(m map[string]any) {
 			m["sections"] = many(11, func(i int) any { return map[string]any{"title": fmt.Sprintf("T%d", i), "items": []any{"x"}} })
 		}, func(p profile.Profile) int { return len(p.Sections) }, 10},
@@ -372,7 +375,7 @@ func TestR62_LongValuesLeftOut(t *testing.T) {
 func TestR62_EmptyRowsDropped(t *testing.T) {
 	m := goodModelJSON()
 	job := func(company, title, end string, current bool) map[string]any {
-		return map[string]any{"company": company, "title": title, "location": "", "start": "2020", "end": end, "current": current, "bullets": []any{}}
+		return map[string]any{"company": company, "title": title, "location": "", "start": "2020", "end": end, "current": current, "bullets": []any{}, "tags": []any{}}
 	}
 	school := func(name, degree string) map[string]any {
 		return map[string]any{"school": name, "degree": degree, "field": "", "location": "", "start": "", "end": "", "gpa": "", "details": ""}

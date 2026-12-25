@@ -20,6 +20,10 @@ export const PROFILE_LIMITS = {
   sections: 10,
   /** Items per extra section. */
   sectionRows: 30,
+  /** Distinct tags across the profile (R92). */
+  tags: 4,
+  /** Characters in one tag. */
+  tagLength: 24,
 } as const;
 
 /** An absolute http(s) address the backend accepts (profile.IsWebURL). */

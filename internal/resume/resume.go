@@ -339,6 +339,7 @@ func delimited(text string) []ai.Part {
 
 const systemPrompt = `You convert a resume into JSON for a job-application assistant.
 Use only facts written in the resume. Never invent, infer or embellish anything.
+Tags are the one exception to that rule: give each job up to 2 tags of one or two words for the kind of work it is, such as "Sales" or "Research", using the same words across jobs where they fit.
 When a value is missing, use an empty string, false or an empty list.
 Dates: "YYYY-MM" when the month is known, "YYYY" when only the year is, "" when unknown.
 For a current job set "current" to true and "end" to "".

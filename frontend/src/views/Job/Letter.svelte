@@ -3,8 +3,10 @@
    * The job's cover letter (R52): the drafting in progress, the draft to
    * edit and approve with the model that wrote it, a failure to retry or
    * dismiss, or the approved version to open. Under the "Waiting for review"
-   * filter, Approve & next opens the next draft in table order.
+   * filter, Approve & next opens the next draft in table order. Above it,
+   * the letter's focus (R94), unless the job has no letter.
    */
+  import FocusLine from './FocusLine.svelte';
   import LetterEditor from '../../components/LetterEditor.svelte';
   import ProfileGap from '../../components/ProfileGap.svelte';
   import { api, type ApplicationRow, type DocumentVersion } from '../../lib/api';
@@ -54,6 +56,9 @@
 </script>
 
 <div class="letter">
+  {#if row.materials !== 'answers'}
+    {#key row.id}<FocusLine appId={row.id} />{/key}
+  {/if}
   {#if carried && carried.forId === row.id}
     <p class="notice" role="status">{carried.text}</p>
   {/if}

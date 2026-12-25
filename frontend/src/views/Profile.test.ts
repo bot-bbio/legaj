@@ -32,6 +32,10 @@ const stored = (): Profile => ({
 
 const cv = { id: 1, fileName: 'cv-2025.pdf', sizeBytes: 2048, uploadedAt: '2026-10-01T09:00:00Z' };
 const api = {
+  // Letter style's focus answers (R83), nothing saved yet.
+  letterPrefs: vi.fn(() =>
+    Promise.resolve({ count: 2, emphasis: [], keySkills: [], emphasisGone: false, roles: [], skills: [] }),
+  ),
   getProfile: vi.fn<() => Promise<Profile>>(),
   saveProfile: vi.fn<(p: Profile) => Promise<Profile>>(),
   currentResume: vi.fn<() => Promise<ResumeFileView>>(() => Promise.resolve(cv)),

@@ -13,6 +13,10 @@ const fromLetter: TemplateDraft = {
 const ORIGINAL = 'I saw your posting on LinkedIn and I am Grace Hopper, grace@example.com.';
 
 const api = {
+  // Letter style's focus answers (R83), nothing saved yet.
+  letterPrefs: vi.fn(() =>
+    Promise.resolve({ count: 2, emphasis: [], keySkills: [], emphasisGone: false, roles: [], skills: [] }),
+  ),
   letterTemplate: vi.fn<() => Promise<LetterTemplate>>(),
   builtInLetterTemplate: vi.fn<() => Promise<LetterTemplate>>(() => Promise.resolve(builtIn)),
   checkLetterTemplate: vi.fn<(text: string) => Promise<TemplateFlag[]>>(() => Promise.resolve([])),
@@ -30,6 +34,12 @@ beforeEach(() => {
 });
 
 describe('R71 Letter style', () => {
+  it('R83: Letter style asks the focus questions after the template', async () => {
+    render(LetterStyle);
+    expect(await screen.findByRole('heading', { name: 'Letter focus' })).toBeInTheDocument();
+    expect(api.letterPrefs).toHaveBeenCalled();
+  });
+
   it('says which template letters follow now', async () => {
     render(LetterStyle);
     expect(await screen.findByText('LeGaJ’s built-in template')).toBeInTheDocument();

@@ -65,6 +65,10 @@ const folder = (chosen: boolean, path = DOCS): SaveFolder => ({ path, chosen, sy
 
 let savedProfile: Profile = emptyProfile();
 const api = {
+  // Letter style's focus answers (R83), nothing saved yet.
+  letterPrefs: vi.fn(() =>
+    Promise.resolve({ count: 2, emphasis: [], keySkills: [], emphasisGone: false, roles: [], skills: [] }),
+  ),
   startup: vi.fn(() => Promise.resolve({ kind: 'ready', movedAside: '', backups: [], message: '' })),
   onboardingState: vi.fn<() => Promise<OnboardingState>>(),
   saveKeyAndTest: vi.fn(() => Promise.resolve({ verified: true, message: 'Key works.' })),

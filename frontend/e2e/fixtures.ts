@@ -207,5 +207,32 @@ export function baseData(rows = 60): FakeData {
       truncated: false,
     },
     modelNotice: [],
+    // Long labels and a full set of picks, so the layout checks see every control (R83).
+    letterPrefs: {
+      count: 2,
+      emphasis: [],
+      keySkills: ['Supply chain analytics'],
+      emphasisGone: false,
+      roles: [
+        { section: 'experience', id: 'e1', label: 'Senior Supply Chain Data Analyst, Northwind Traders International Logistics' },
+        { section: 'experience', id: 'e2', label: 'Research Analyst, Lumen Labs' },
+        { section: 'experience', id: 'e3', label: 'Sales Associate, Contoso Retail' },
+      ],
+      skills: ['SQL', 'Power BI', 'Forecasting', 'Survey design'],
+    },
+    letterFocus: {
+      kind: 'Research',
+      matched: ['research', 'analysis'],
+      picked: false,
+      pickGone: false,
+      emphasisGone: false,
+      featured: [
+        { section: 'experience', id: 'e2', label: 'Research Analyst, Lumen Labs' },
+        { section: 'research', id: 'r1', label: 'Weather and bus ridership in Springfield' },
+      ],
+      count: 2,
+      keySkills: ['Supply chain analytics'],
+      tags: ['Research', 'Sales'],
+    },
   };
 }

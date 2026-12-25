@@ -60,6 +60,20 @@ const item = (appId: number, company: string, status: ReviewItem['status'], reas
 });
 
 const api = {
+  // The job page's letter focus (R94): Default, no tags to pick.
+  letterFocus: vi.fn(() =>
+    Promise.resolve({
+      kind: '',
+      matched: [],
+      picked: false,
+      pickGone: false,
+      emphasisGone: false,
+      featured: [],
+      count: 2,
+      keySkills: [],
+      tags: [],
+    }),
+  ),
   listApplications: vi.fn<() => Promise<ApplicationRow[]>>(),
   followupsDue: vi.fn(() => Promise.resolve([])),
   generateLetters: vi.fn<(ids: number[]) => Promise<GenerateResult>>(),

@@ -73,6 +73,20 @@ const due = (kind: string, appId: number, company: string): DueView => ({
 });
 
 const api = {
+  // The job page's letter focus (R94): Default, no tags to pick.
+  letterFocus: vi.fn(() =>
+    Promise.resolve({
+      kind: '',
+      matched: [],
+      picked: false,
+      pickGone: false,
+      emphasisGone: false,
+      featured: [],
+      count: 2,
+      keySkills: [],
+      tags: [],
+    }),
+  ),
   listApplications: vi.fn<() => Promise<ApplicationRow[]>>(),
   followupsDue: vi.fn<() => Promise<DueView[]>>(),
   followupDraft: vi.fn<(k: FollowupKind, appId: number, roundId: number) => Promise<FollowupDraft>>(

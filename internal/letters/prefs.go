@@ -32,10 +32,17 @@ type Prefs struct {
 }
 
 // PrefsView is Prefs as Letter style shows them: with whether an
-// emphasized role has since been deleted from the profile (R83).
+// emphasized role has since been deleted from the profile, and what the
+// questions offer (R83).
 type PrefsView struct {
 	Prefs
 	EmphasisGone bool `json:"emphasisGone"`
+	// Roles are the profile's experiences, newest first: the roles to
+	// emphasize. The first is pre-selected when none is saved.
+	Roles []Featured `json:"roles"`
+	// Skills are the profile's skills, each once whatever its case, as
+	// key-skill picks.
+	Skills []string `json:"skills"`
 }
 
 // R83's limits.
@@ -89,7 +96,21 @@ func (s *Service) PrefsView(ctx context.Context) (PrefsView, error) {
 	if err != nil {
 		return PrefsView{}, err
 	}
-	return PrefsView{Prefs: p, EmphasisGone: emphasisGone(prof, p.Emphasis)}, nil
+	v := PrefsView{Prefs: p, EmphasisGone: emphasisGone(prof, p.Emphasis), Roles: []Featured{}, Skills: []string{}}
+	for _, i := range profile.NewestFirst(prof.Experiences) {
+		v.Roles = append(v.Roles, experienceFeatured(prof.Experiences[i]))
+	}
+	seen := map[string]bool{}
+	for _, g := range prof.Skills {
+		for _, s := range g.Items {
+			s = profile.CleanTag(s)
+			if k := strings.ToLower(s); s != "" && !seen[k] && utf8.RuneCountInString(s) <= MaxKeySkill {
+				seen[k] = true
+				v.Skills = append(v.Skills, s)
+			}
+		}
+	}
+	return v, nil
 }
 
 // SavePrefs checks, cleans and stores the answers. They apply to the next

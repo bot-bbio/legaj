@@ -3,7 +3,16 @@ import userEvent from '@testing-library/user-event';
 import { get } from 'svelte/store';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ApplicationRow, DocumentVersion, Draft, GenerateResult, ReviewItem, WritingReadiness } from '../../lib/api';
+import type {
+  ApplicationRow,
+  DocumentVersion,
+  Draft,
+  GenerateResult,
+  LetterFocusPick,
+  LetterFocusView,
+  ReviewItem,
+  WritingReadiness,
+} from '../../lib/api';
 
 vi.mock('../../lib/events', () => ({ onEntityChanged: () => () => undefined }));
 
@@ -44,6 +53,19 @@ const draft: Draft = {
   tooLong: false,
 };
 
+const focus = (extra: Partial<LetterFocusView> = {}): LetterFocusView => ({
+  kind: '',
+  matched: [],
+  picked: false,
+  pickGone: false,
+  emphasisGone: false,
+  featured: [],
+  count: 2,
+  keySkills: [],
+  tags: [],
+  ...extra,
+});
+
 const api = {
   reviewQueue: vi.fn<() => Promise<ReviewItem[]>>(),
   getDraft: vi.fn<(id: number) => Promise<Draft>>(),
@@ -55,6 +77,9 @@ const api = {
   openLetter: vi.fn<(id: number) => Promise<void>>(() => Promise.resolve()),
   showLetterFolder: vi.fn<(id: number) => Promise<void>>(() => Promise.resolve()),
   writingReady: vi.fn<() => Promise<WritingReadiness>>(() => Promise.resolve({ ready: true, reason: '' })),
+  // The letter's focus (R94): Default, with no tags to pick, unless a test says otherwise.
+  letterFocus: vi.fn<(id: number) => Promise<LetterFocusView>>(() => Promise.resolve(focus())),
+  setLetterFocus: vi.fn<(id: number, pick: LetterFocusPick) => Promise<LetterFocusView>>(),
 };
 vi.mock('../../lib/api', () => ({ api }));
 
@@ -205,5 +230,74 @@ describe('R52 the Letter section', () => {
     await user.click(await screen.findByRole('button', { name: 'Generate letter' }));
     expect(api.generateLetters).toHaveBeenCalledWith([2]);
     expect(await screen.findByRole('alert')).toHaveTextContent('Upload your resume first.');
+  });
+});
+
+/** The focus line, whatever elements split its text. */
+const focusLine = (text: string): Promise<HTMLElement> =>
+  screen.findByText((_, el) => el?.tagName === 'P' && (el.textContent ?? '').replace(/\s+/g, ' ').trim() === text);
+
+describe('R94 the letter focus on the job page', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    closeJob();
+    api.reviewQueue.mockResolvedValue([]);
+  });
+
+  it('R94: the job page shows the matched words', async () => {
+    api.letterFocus.mockResolvedValue(
+      focus({
+        kind: 'Research',
+        matched: ['research', 'analysis'],
+        featured: [{ section: 'experience', id: 'e1', label: 'Research Analyst, Lumen Labs' }],
+        tags: ['Research', 'Sales'],
+      }),
+    );
+    render(Letter, { row: row(1, 'Acme') });
+    expect(await focusLine('Focus: Research (matched: research, analysis)')).toBeInTheDocument();
+    expect(screen.getByText('Features Research Analyst, Lumen Labs.')).toBeInTheDocument();
+    expect(api.letterFocus).toHaveBeenCalledWith(1);
+    const picker = screen.getByRole('combobox', { name: 'Letter focus' });
+    expect(picker).toHaveValue('auto');
+    expect([...picker.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['Match the job', 'Research', 'Sales', 'Default']);
+  });
+
+  it('R94: a pick sticks', async () => {
+    const user = userEvent.setup();
+    api.letterFocus.mockResolvedValue(focus({ tags: ['Research', 'Sales'] }));
+    api.setLetterFocus.mockImplementation((_id, pick) =>
+      Promise.resolve(focus({ kind: pick.tag, picked: !pick.auto, tags: ['Research', 'Sales'] })),
+    );
+    render(Letter, { row: row(1, 'Acme') });
+    expect(await focusLine('Focus: Default')).toBeInTheDocument();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Letter focus' }), 'Sales');
+    expect(api.setLetterFocus).toHaveBeenCalledWith(1, { auto: false, tag: 'Sales' });
+    expect(await focusLine('Focus: Sales (your pick)')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Letter focus' })).toHaveValue('tag:Sales');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Letter focus' }), 'Default');
+    expect(api.setLetterFocus).toHaveBeenLastCalledWith(1, { auto: false, tag: '' });
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Letter focus' }), 'Match the job');
+    expect(api.setLetterFocus).toHaveBeenLastCalledWith(1, { auto: true, tag: '' });
+  });
+
+  it('R94: a deleted tag says Default', async () => {
+    api.letterFocus.mockResolvedValue(focus({ picked: true, pickGone: true, tags: ['Research'] }));
+    render(Letter, { row: row(1, 'Acme') });
+    expect(
+      await focusLine('Focus: Default (the tag you picked is no longer in your profile)'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Letter focus' })).toHaveValue('default');
+  });
+
+  it('R94: with no tags there is nothing to pick, and an answers-only job has no focus', async () => {
+    api.letterFocus.mockResolvedValue(focus());
+    const { unmount } = render(Letter, { row: row(1, 'Acme') });
+    expect(await focusLine('Focus: Default')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Letter focus' })).not.toBeInTheDocument();
+    unmount();
+    vi.clearAllMocks();
+    render(Letter, { row: row(2, 'Globex', { materials: 'answers' }) });
+    await screen.findByText('This job is set to answers only, so it has no letter.');
+    expect(api.letterFocus).not.toHaveBeenCalled();
   });
 });

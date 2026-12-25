@@ -7,9 +7,12 @@
    * characters). Lines that break the letter rules (R72) are listed as the
    * user types, and Save waits until they're fixed. The original letter is
    * never saved, and it's dropped from this screen as soon as the template
-   * is made. Used by Profile and by the wizard's Letter style step.
+   * is made. Below it, R83's letter focus, saved apart from the template.
+   * Used by Profile and by the wizard's Letter style step.
    */
   import { onDestroy, onMount } from 'svelte';
+
+  import LetterFocus from './LetterFocus.svelte';
 
   import { api, type LetterTemplate, type TemplateFlag, type TemplateSource } from '../lib/api';
   import { errorMessage } from '../lib/errors';
@@ -198,6 +201,8 @@
 
   {#if note}<p class="muted" role="status">{note}</p>{/if}
   {#if failure}<p class="error" role="alert">{failure}</p>{/if}
+
+  <LetterFocus />
 </div>
 
 <style>

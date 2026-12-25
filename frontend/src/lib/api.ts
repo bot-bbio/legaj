@@ -86,6 +86,14 @@ export type TemplateSource = 'builtin' | 'own';
 export type TemplateFlag = Plain<letters.TemplateFlag>;
 export type TemplateDraft = Plain<letters.TemplateDraft>;
 export type TemplateUpload = Plain<main.TemplateUpload>;
+/** R83's letter-focus answers, as saved. */
+export type LetterPrefs = Plain<letters.Prefs>;
+/** The answers with what Letter style offers: the roles newest first and the skills to pick from. */
+export type LetterPrefsView = Plain<letters.PrefsView>;
+/** A job's letter focus (R94): its kind, the words that matched, what it features and the tags to pick from. */
+export type LetterFocusView = Plain<letters.FocusView>;
+/** The job page's pick: auto matches the job; otherwise tag names the kind, and '' is Default. */
+export type LetterFocusPick = Plain<letters.FocusPick>;
 export type SaveFolder = Plain<savefolder.Folder>;
 export type SaveFolderCheck = Plain<savefolder.Check>;
 export type SaveFolderPick = Plain<main.SaveFolderPick>;
@@ -237,6 +245,15 @@ export const api = {
   /** Saves the template; refused while it has flagged lines. */
   saveLetterTemplate: (t: LetterTemplate): Promise<LetterTemplate> =>
     LettersAPI.SaveLetterTemplate(letters.Template.createFrom(t)),
+  /** R83's answers, apart from the template. */
+  letterPrefs: (): Promise<LetterPrefsView> => LettersAPI.LetterPrefs(),
+  /** Saves the answers; they apply to the next draft. */
+  saveLetterPrefs: (p: LetterPrefs): Promise<LetterPrefsView> => LettersAPI.SaveLetterPrefs(letters.Prefs.createFrom(p)),
+  /** A job's letter focus (R94). */
+  letterFocus: (appId: number): Promise<LetterFocusView> => LettersAPI.LetterFocus(appId),
+  /** Saves the job page's pick; it wins over matching. */
+  setLetterFocus: (appId: number, pick: LetterFocusPick): Promise<LetterFocusView> =>
+    LettersAPI.SetLetterFocus(appId, letters.FocusPick.createFrom(pick)),
   setMaterials: (id: number, materials: Materials): Promise<ApplicationRow> => PipelineAPI.SetMaterials(id, materials),
 
   generateAnswers: (appId: number, question: string): Promise<Answer> => AnswersAPI.Generate(appId, question),

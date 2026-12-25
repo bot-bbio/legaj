@@ -18,6 +18,8 @@ import type {
   ClipStatus,
   DueView,
   FileListing,
+  LetterFocusView,
+  LetterPrefsView,
   OnboardingState,
   Profile,
   ResumeFileView,
@@ -53,6 +55,10 @@ export interface FakeData {
   files: FileListing;
   /** The Gmail account drafts open in, which the open button names (R107); "" for none. */
   gmailAccount: string;
+  /** Letter style's focus answers (R83). */
+  letterPrefs: LetterPrefsView;
+  /** Every job's letter focus (R94). */
+  letterFocus: LetterFocusView;
 }
 
 /** Installs the fake before any page script runs. */
@@ -103,18 +109,8 @@ export async function installFakeBackend(page: Page, data: FakeData): Promise<vo
           source: 'builtin',
           text: 'Dear [Hiring Manager],\n\nI am applying for the [Target Role] role at [Target Company].',
         }),
-        LetterPrefs: () => ({ count: 2, emphasis: [], keySkills: [], emphasisGone: false }),
-        LetterFocus: () => ({
-          kind: '',
-          matched: [],
-          picked: false,
-          pickGone: false,
-          emphasisGone: false,
-          featured: [],
-          count: 2,
-          keySkills: [],
-          tags: [],
-        }),
+        LetterPrefs: () => d.letterPrefs,
+        LetterFocus: () => d.letterFocus,
         LetterFile: (appId) => {
           const f = d.files.files.find((x) => x.appId === appId && x.kind === 'letter');
           return { documentId: Number(appId), path: f ? f.path : '', missing: !f };

@@ -79,6 +79,26 @@ func input(v followups.DraftView) followups.DraftInput {
 	return followups.DraftInput{Kind: v.Kind, AppID: v.AppID, RoundID: v.RoundID, To: v.To, Subject: v.Subject, Body: v.Body, Due: v.Due, Model: v.Model}
 }
 
+// startSwitched starts a custom follow-up (about round, if any), switches
+// it to kind k and saves it typed, as a started composer does on the job
+// page: it answers no due item (DI-21).
+func (f *dueFixture) startSwitched(t *testing.T, app, round int64, k followups.Kind) followups.DraftInput {
+	t.Helper()
+	sw, err := f.svc.Switch(ctx, input(f.draft(t, followups.KindCustom, app, round)), k)
+	if err != nil {
+		t.Fatalf("custom to %s: %v", k, err)
+	}
+	if sw.Kind != k || sw.Due != noDue {
+		t.Fatalf("setup: custom switched to %s = %+v", k, sw)
+	}
+	typed := input(sw)
+	typed.Body = "Hi,\n\nMy own " + string(k) + " words.\n\nAda Lovelace"
+	if _, err := f.svc.SaveDraft(ctx, typed); err != nil {
+		t.Fatal(err)
+	}
+	return typed
+}
+
 func isDue(items []followups.DueItem, k followups.Kind, app, round int64) bool {
 	for _, it := range items {
 		if it.Kind == k && it.AppID == app && it.RoundID == round {
@@ -553,35 +573,49 @@ func TestR84_DueOfAnotherApplicationRefused(t *testing.T) {
 
 // TestR84_NoDueItemSurvivesASwitch: a draft that answers no due item says
 // so (DueNone), so the composer's next save finds it again even when its
-// new kind is one that falls due; it never takes over that due item.
+// new kind is one that falls due. Within its own composer's session it
+// never takes over that due item: sent from there, it clears nothing. The
+// due item's composer reopens it naming the item (G2-1), and sent from
+// there it clears the nudge.
 func TestR84_NoDueItemSurvivesASwitch(t *testing.T) {
 	f, _ := newKinds(t)
+	// switched is a custom draft switched to a nudge and edited in its own
+	// composer, which keeps showing the view Switch returned.
+	switched := func(app int64) followups.DraftInput {
+		t.Helper()
+		c := f.draft(t, followups.KindCustom, app, 0)
+		if c.Due != noDue {
+			t.Fatalf("setup: custom answers %+v", c.Due)
+		}
+		sw, err := f.svc.Switch(ctx, input(c), followups.KindAppliedNudge)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sw.Kind != followups.KindAppliedNudge || sw.Due != noDue {
+			t.Fatalf("custom switched to a nudge: %+v", sw)
+		}
+		edited := input(sw)
+		edited.Body = "Hi,\n\nMy own nudge."
+		if _, err := f.svc.SaveDraft(ctx, edited); err != nil {
+			t.Fatal(err)
+		}
+		if n := f.count(t, `SELECT count(*) FROM followups WHERE application_id = ?`, app); n != 1 {
+			t.Fatalf("%d drafts after saving the switched one, want 1", n)
+		}
+		if n := f.count(t, `SELECT count(*) FROM followups WHERE application_id = ? AND due_kind IS NULL`, app); n != 1 {
+			t.Fatal("the switched draft, saved from its own composer, must answer nothing")
+		}
+		return edited
+	}
+
 	app := f.applied(t, "Acme", store.StageApplied, f.now.AddDate(0, 0, -8))
-	c := f.draft(t, followups.KindCustom, app, 0)
-	if c.Due != noDue {
-		t.Fatalf("setup: custom answers %+v", c.Due)
+	edited := switched(app)
+	// With no draft of its own, the nudge opens the switched draft, naming the
+	// nudge (G-CR1, G2-1); opening it changes nothing stored.
+	if own := f.draft(t, followups.KindAppliedNudge, app, 0); own.Due != nudgeDue || own.Body != edited.Body {
+		t.Fatalf("the nudge opens %+v, want the switched draft, answering the nudge", own)
 	}
-	sw, err := f.svc.Switch(ctx, input(c), followups.KindAppliedNudge)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if sw.Kind != followups.KindAppliedNudge || sw.Due != noDue {
-		t.Fatalf("custom switched to a nudge: %+v", sw)
-	}
-	edited := input(sw)
-	edited.Body = "Hi,\n\nMy own nudge."
-	if _, err := f.svc.SaveDraft(ctx, edited); err != nil {
-		t.Fatal(err)
-	}
-	if n := f.count(t, `SELECT count(*) FROM followups WHERE application_id = ?`, app); n != 1 {
-		t.Fatalf("%d drafts after saving the switched one, want 1", n)
-	}
-	// With no draft of its own, the nudge opens the switched draft as it is,
-	// still answering nothing, so a started draft can be reopened (G-CR1,
-	// TestR84_StartedDraftSwitchedToADueKindReopens).
-	if own := f.draft(t, followups.KindAppliedNudge, app, 0); own.Due != noDue || own.Body != edited.Body {
-		t.Fatalf("the nudge opens %+v, want the switched draft, answering nothing", own)
-	}
+	// Sent from its own composer, it still answers nothing.
 	if err := f.svc.Log(ctx, edited, followups.StatusSent); err != nil {
 		t.Fatal(err)
 	}
@@ -595,14 +629,32 @@ func TestR84_NoDueItemSurvivesASwitch(t *testing.T) {
 	if own := f.draft(t, followups.KindAppliedNudge, app, 0); own.Due != nudgeDue || own.Body == edited.Body {
 		t.Fatalf("the due nudge opens %+v, want its own fresh draft", own)
 	}
+
+	// Sent from the due nudge's composer, the reopened draft clears the nudge.
+	other := f.applied(t, "Globex", store.StageApplied, f.now.AddDate(0, 0, -8))
+	edited = switched(other)
+	own := f.draft(t, followups.KindAppliedNudge, other, 0)
+	if own.Due != nudgeDue || own.Body != edited.Body {
+		t.Fatalf("the nudge opens %+v, want the switched draft, answering the nudge", own)
+	}
+	if err := f.svc.Log(ctx, input(own), followups.StatusSent); err != nil {
+		t.Fatal(err)
+	}
+	if isDue(f.due(t), followups.KindAppliedNudge, other, 0) {
+		t.Fatal("the nudge is still due after its reopened draft was sent")
+	}
+	if n := f.count(t, `SELECT count(*) FROM followups WHERE application_id = ? AND status = 'sent' AND body = ?
+		AND due_kind = 'applied_nudge'`, other, edited.Body); n != 1 || f.count(t, `SELECT count(*) FROM followups WHERE application_id = ?`, other) != 1 {
+		t.Fatal("the sent nudge must be the switched draft, alone, now answering the nudge")
+	}
 }
 
-// TestR84_StartedDraftSwitchedToADueKindReopens (G-CR1): a started draft
-// answers no due item (DueNone). Switched to a kind that has one (a
+// TestR84_StartedDraftSwitchedToADueKindReopens (G-CR1, G2-1): a started
+// draft answers no due item (DueNone). Switched to a kind that has one (a
 // check-in, an applied nudge, a thank-you with a round) and edited, it is
 // stored with no due item; opened again by its new kind and round, as the
 // composer does after the screen is left, it comes back with the typed
-// text, not a fresh template.
+// text, not a fresh template, naming the due item it was opened for.
 func TestR84_StartedDraftSwitchedToADueKindReopens(t *testing.T) {
 	f, _ := newKinds(t)
 	app := f.applied(t, "Acme", store.StageInterviewing, f.now.AddDate(0, 0, -8))
@@ -610,10 +662,11 @@ func TestR84_StartedDraftSwitchedToADueKindReopens(t *testing.T) {
 	for _, c := range []struct {
 		to    followups.Kind
 		round int64
+		due   followups.DueRef
 	}{
-		{followups.KindCheckIn, 0},
-		{followups.KindAppliedNudge, 0},
-		{followups.KindThankYou, round},
+		{followups.KindCheckIn, 0, checkInDue},
+		{followups.KindAppliedNudge, 0, nudgeDue},
+		{followups.KindThankYou, round, thanksDue(round)},
 	} {
 		started := f.draft(t, followups.KindCustom, app, c.round)
 		if started.Due != noDue {
@@ -632,8 +685,8 @@ func TestR84_StartedDraftSwitchedToADueKindReopens(t *testing.T) {
 			t.Fatal(err)
 		}
 		again := f.draft(t, c.to, app, c.round)
-		if again.Kind != c.to || again.RoundID != c.round || again.Body != typed.Body || again.Due != noDue || !again.Edited {
-			t.Errorf("%s (round %d) reopened = %+v, want the typed draft, answering nothing", c.to, c.round, again)
+		if again.Kind != c.to || again.RoundID != c.round || again.Body != typed.Body || again.Due != c.due || !again.Edited {
+			t.Errorf("%s (round %d) reopened = %+v, want the typed draft, answering %+v", c.to, c.round, again, c.due)
 		}
 		// Sent as reopened: the same row, nothing left over.
 		if err := f.svc.Log(ctx, input(again), followups.StatusSent); err != nil {
@@ -642,6 +695,101 @@ func TestR84_StartedDraftSwitchedToADueKindReopens(t *testing.T) {
 		if n := f.count(t, `SELECT count(*) FROM followups WHERE application_id = ? AND status = 'draft'`, app); n != 0 {
 			t.Fatalf("%s: %d drafts left after sending the reopened one", c.to, n)
 		}
+	}
+}
+
+// TestR84_AReopenedSwitchedDraftAnswersTheDueItem (G2-1; R84: "given a
+// draft opened from a due item, when it's logged as sent or skipped, then
+// that due item is resolved"): a started custom switched to an applied
+// nudge, or to a thank-you about a round, typed and saved, answers no due
+// item. Once that item falls due, its composer reopens the typed draft
+// naming the item; sent from there, it resolves the item, on the same row,
+// which now answers it.
+func TestR84_AReopenedSwitchedDraftAnswersTheDueItem(t *testing.T) {
+	for _, k := range []followups.Kind{followups.KindAppliedNudge, followups.KindThankYou} {
+		t.Run(string(k), func(t *testing.T) {
+			f, _ := newKinds(t) // 10 November, 09:00
+			var app, round int64
+			if k == followups.KindAppliedNudge {
+				app = f.applied(t, "Acme", store.StageApplied, f.now.AddDate(0, 0, -3)) // due in 4 days
+			} else {
+				app = f.applied(t, "Acme", store.StageInterviewing, f.now.AddDate(0, 0, -8))
+				round = f.round(t, app, f.now.Add(2*time.Hour), `[{"name":"Grace Hopper"}]`) // due once it ends
+			}
+			typed := f.startSwitched(t, app, round, k)
+			if isDue(f.due(t), k, app, round) {
+				t.Fatalf("setup: the %s is due already", k)
+			}
+			f.now = f.now.AddDate(0, 0, 5)
+			if !isDue(f.due(t), k, app, round) {
+				t.Fatalf("setup: the %s should have fallen due", k)
+			}
+			item := followups.DueRef{Kind: k, RoundID: round}
+
+			got := f.draft(t, k, app, round)
+			if got.Kind != k || got.RoundID != round || got.Body != typed.Body || got.Due != item {
+				t.Fatalf("the due %s opens %+v, want the typed draft, answering %+v", k, got, item)
+			}
+			if err := f.svc.Log(ctx, input(got), followups.StatusSent); err != nil {
+				t.Fatal(err)
+			}
+			if isDue(f.due(t), k, app, round) {
+				t.Fatalf("the %s is still due after its reopened draft was sent", k)
+			}
+			if n := f.count(t, `SELECT count(*) FROM followups WHERE application_id = ?`, app); n != 1 {
+				t.Fatalf("%d follow-up rows, want the one sent", n)
+			}
+			if n := f.count(t, `SELECT count(*) FROM followups WHERE application_id = ? AND status = 'sent' AND kind = ?
+				AND coalesce(round_id, 0) = ? AND body = ? AND due_kind = ? AND coalesce(due_round_id, 0) = ?`,
+				app, string(k), round, typed.Body, string(k), round); n != 1 {
+				t.Fatalf("the sent row must be the typed draft, now answering the %s", k)
+			}
+		})
+	}
+}
+
+// TestR84_SavingOrSwitchingAReopenedDraftAdoptsIt (G2-1): saved or switched
+// from the due item's composer, a reopened started draft is the same row,
+// which from then on answers the item; no second row is made, and the due
+// item opens it again, by that item.
+func TestR84_SavingOrSwitchingAReopenedDraftAdoptsIt(t *testing.T) {
+	for _, op := range []string{"save", "switch"} {
+		t.Run(op, func(t *testing.T) {
+			f, _ := newKinds(t)
+			app := f.applied(t, "Acme", store.StageApplied, f.now.AddDate(0, 0, -8)) // the nudge is due
+			typed := f.startSwitched(t, app, 0, followups.KindAppliedNudge)
+			reopened := f.draft(t, followups.KindAppliedNudge, app, 0)
+			if reopened.Body != typed.Body || reopened.Due != nudgeDue {
+				t.Fatalf("setup: the due nudge opens %+v", reopened)
+			}
+			in := input(reopened)
+			switch op {
+			case "save":
+				in.Body += "\nP.S. Thanks again."
+				if _, err := f.svc.SaveDraft(ctx, in); err != nil {
+					t.Fatal(err)
+				}
+			case "switch":
+				sw, err := f.svc.Switch(ctx, in, followups.KindCustom)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if sw.Kind != followups.KindCustom || sw.Due != nudgeDue {
+					t.Fatalf("the reopened nudge switched to custom = %+v", sw)
+				}
+				in = input(sw)
+			}
+			if n := f.count(t, `SELECT count(*) FROM followups WHERE application_id = ?`, app); n != 1 {
+				t.Fatalf("%d follow-up rows after the %s, want the one draft", n, op)
+			}
+			if n := f.count(t, `SELECT count(*) FROM followups WHERE application_id = ? AND status = 'draft' AND kind = ?
+				AND body = ? AND due_kind = 'applied_nudge' AND due_round_id IS NULL`, app, string(in.Kind), in.Body); n != 1 {
+				t.Fatalf("after the %s the draft must be the started row, now answering the nudge", op)
+			}
+			if again := f.draft(t, followups.KindAppliedNudge, app, 0); again.Kind != in.Kind || again.Body != in.Body || again.Due != nudgeDue {
+				t.Fatalf("the due nudge opens %+v after the %s, want the adopted draft", again, op)
+			}
+		})
 	}
 }
 

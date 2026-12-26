@@ -701,6 +701,50 @@ func TestR86_ASwitchedCheckInCountsForTheSpell(t *testing.T) {
 	}
 }
 
+// TestR86_ASwitchedCheckInOpensFromTheDueCheckIn (G2-2, DI-28): a custom
+// started with no round and switched to a check-in keeps round 0, while
+// the due check-in names the round that ended last (DI-32). The due
+// check-in's composer opens it all the same, as the application's one
+// check-in draft, keeping its round and naming the check-in; logged from
+// there, it resolves the spell, on the same row.
+func TestR86_ASwitchedCheckInOpensFromTheDueCheckIn(t *testing.T) {
+	f, _ := newKinds(t)
+	loc := zone(t, "Europe/Warsaw")
+	app := f.applied(t, "Acme", store.StageInterviewing, time.Date(2026, 10, 26, 9, 0, 0, 0, loc))
+	round := f.round(t, app, time.Date(2026, 11, 2, 9, 0, 0, 0, loc), `[{"name":"Grace Hopper"}]`)
+	f.now = time.Date(2026, 11, 3, 9, 0, 0, 0, loc) // the round has ended; one quiet day
+	if _, ok := checkInFor(f.due(t), app); ok {
+		t.Fatal("setup: a check-in is due a day after the round")
+	}
+	typed := f.startSwitched(t, app, 0, followups.KindCheckIn)
+	if typed.RoundID != 0 {
+		t.Fatalf("setup: the switched check-in has round %d, want none", typed.RoundID)
+	}
+
+	f.now = time.Date(2026, 11, 9, 8, 0, 0, 0, loc) // 7 quiet days
+	it, ok := checkInFor(f.due(t), app)
+	if !ok || it.RoundID != round {
+		t.Fatalf("setup: the due check-in = %+v %v, want round %d's spell", it, ok, round)
+	}
+	got := f.draft(t, it.Kind, it.AppID, it.RoundID)
+	if got.Kind != followups.KindCheckIn || got.RoundID != 0 || got.Body != typed.Body || got.Due != checkInDue {
+		t.Fatalf("the due check-in opens %+v, want the switched check-in (no round), answering the check-in", got)
+	}
+	if err := f.svc.Log(ctx, input(got), followups.StatusSent); err != nil {
+		t.Fatal(err)
+	}
+	if it, ok := checkInFor(f.due(t), app); ok {
+		t.Fatalf("still due after the switched check-in was sent from the due one: %+v", it)
+	}
+	if n := f.count(t, `SELECT count(*) FROM followups WHERE application_id = ?`, app); n != 1 {
+		t.Fatalf("%d follow-up rows, want the one sent", n)
+	}
+	if n := f.count(t, `SELECT count(*) FROM followups WHERE application_id = ? AND status = 'sent' AND kind = 'check_in'
+		AND round_id IS NULL AND due_kind = 'check_in' AND due_round_id IS NULL AND body = ?`, app, typed.Body); n != 1 {
+		t.Fatal("the sent row must be the typed check-in, now answering the check-in")
+	}
+}
+
 // TestR86_SwitchedDraftsKeepTheirDueItem (R84, DI-21): a check-in's draft
 // switched to custom still answers the check-in; a thank-you's switched to
 // a check-in answers the thank-you; a custom switched to a check-in

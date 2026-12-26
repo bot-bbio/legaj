@@ -198,7 +198,6 @@ func (s *Service) answers(ctx context.Context, in DraftInput) (DueRef, error) {
 // draft that answers a due item is that item's draft, whatever its kind
 // and round are now; one that answers none is found by its kind and round.
 func findDraft(ctx context.Context, q querier, appID int64, k Kind, roundID int64, due DueRef) (int64, DraftInput, error) {
-	in := DraftInput{Kind: k, AppID: appID, RoundID: roundID, Due: due}
 	var row *sql.Row
 	if due.Kind == DueNone {
 		row = q.QueryRowContext(ctx, `SELECT id, kind, coalesce(round_id, 0), recipient, subject, body, model FROM followups
@@ -209,14 +208,66 @@ func findDraft(ctx context.Context, q querier, appID int64, k Kind, roundID int6
 			WHERE application_id = ? AND due_kind = ? AND coalesce(due_round_id, 0) = ? AND status = 'draft'
 			ORDER BY id DESC LIMIT 1`, appID, string(due.Kind), due.RoundID)
 	}
+	return scanDraft(row, DraftInput{Kind: k, AppID: appID, RoundID: roundID, Due: due})
+}
+
+// scanDraft reads one stored draft (id, kind, round, recipient, subject,
+// body, model) over the follow-up as named; with no row it returns id 0
+// and the follow-up as named, with no text.
+func scanDraft(row *sql.Row, named DraftInput) (int64, DraftInput, error) {
+	in := named
 	var id int64
 	var kind string
 	err := row.Scan(&id, &kind, &in.RoundID, &in.To, &in.Subject, &in.Body, &in.Model)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, DraftInput{Kind: k, AppID: appID, RoundID: roundID, Due: due}, nil
+		return 0, named, nil
 	}
 	in.Kind = Kind(kind)
 	return id, in, err
+}
+
+// orphan finds the stored draft answering no due item that the composer
+// for kind k and round roundID opens when no draft answers its due item
+// (G-CR1): one the user started and switched to that kind. A check-in's is
+// the application's latest check-in draft answering none, whatever its
+// round: an application has one check-in draft (DI-28), and its due
+// check-in names the round that ended last (DI-32). Any other kind's is
+// the one of that kind and round.
+func orphan(ctx context.Context, q querier, appID int64, k Kind, roundID int64) (int64, DraftInput, error) {
+	none := DueRef{Kind: DueNone}
+	if k != KindCheckIn {
+		return findDraft(ctx, q, appID, k, roundID, none)
+	}
+	row := q.QueryRowContext(ctx, `SELECT id, kind, coalesce(round_id, 0), recipient, subject, body, model FROM followups
+		WHERE application_id = ? AND kind = 'check_in' AND due_kind IS NULL AND status = 'draft'
+		ORDER BY id DESC LIMIT 1`, appID)
+	return scanDraft(row, DraftInput{Kind: k, AppID: appID, RoundID: roundID, Due: none})
+}
+
+// draftFor finds, in tx, the stored draft a save, switch or log of a
+// follow-up writes to (R84): the one answering due; else, when due names an
+// item no draft answers yet, the draft answering none that the item's
+// composer opens (orphan, as Draft finds it). That draft is adopted: it is
+// made to answer the item in the same transaction, so the follow-up never
+// gets a second row and, logged, resolves the item it was opened from
+// (G2-1). A follow-up answering none is found by its kind and round.
+func draftFor(ctx context.Context, tx *sql.Tx, appID int64, k Kind, roundID int64, due DueRef) (int64, DraftInput, error) {
+	id, saved, err := findDraft(ctx, tx, appID, k, roundID, due)
+	if err != nil || id != 0 || due.Kind == DueNone {
+		return id, saved, err
+	}
+	// The due item's own composer: its kind and round (none for a nudge or
+	// a check-in).
+	oid, adopted, err := orphan(ctx, tx, appID, due.Kind, due.RoundID)
+	if err != nil || oid == 0 {
+		return id, saved, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE followups SET due_kind = ?, due_round_id = ? WHERE id = ?`,
+		nullDue(due), nullRound(due.RoundID), oid); err != nil {
+		return 0, DraftInput{}, err
+	}
+	adopted.Due = due
+	return oid, adopted, nil
 }
 
 func view(in DraftInput) DraftView {
@@ -254,9 +305,12 @@ func (s *Service) fresh(ctx context.Context, k Kind, appID, roundID int64, sub s
 // Draft returns the user's saved draft for a follow-up, or a fresh one
 // rendered from the default template (R27). Opening a due item finds its
 // draft even after the draft was switched to another kind (R84). With no
-// draft answering the due item, a stored draft of this kind and round
-// that answers none is found instead: one the user started and switched
-// to this kind, which can then be reopened after the screen is left.
+// draft answering the due item, the stored draft answering none that this
+// composer opens is found instead (orphan): one the user started and
+// switched to this kind, which can then be reopened after the screen is
+// left. It keeps its kind, round and text, and the view names the due item
+// it was opened for, so a save, switch or log from here adopts it (G2-1).
+// Draft itself stores nothing.
 func (s *Service) Draft(ctx context.Context, k Kind, appID, roundID int64) (DraftView, error) {
 	sub, err := s.target(ctx, k, appID, roundID)
 	if err != nil {
@@ -265,7 +319,8 @@ func (s *Service) Draft(ctx context.Context, k Kind, appID, roundID int64) (Draf
 	due := dueFor(k, roundID)
 	id, saved, err := findDraft(ctx, s.cfg.DB.Reader(), appID, k, roundID, due)
 	if err == nil && id == 0 && due.Kind != DueNone {
-		id, saved, err = findDraft(ctx, s.cfg.DB.Reader(), appID, k, roundID, DueRef{Kind: DueNone})
+		id, saved, err = orphan(ctx, s.cfg.DB.Reader(), appID, k, roundID)
+		saved.Due = due
 	}
 	if err != nil {
 		return DraftView{}, readErr(err)
@@ -352,7 +407,7 @@ func (s *Service) SaveDraft(ctx context.Context, in DraftInput) (DraftView, erro
 	}
 	now := store.FormatTime(s.cfg.Now())
 	err = events.Mutate(ctx, s.cfg.DB, s.cfg.Bus, events.Change(events.EntityFollowup, in.AppID), func(tx *sql.Tx) error {
-		id, _, err := findDraft(ctx, tx, in.AppID, in.Kind, in.RoundID, in.Due)
+		id, _, err := draftFor(ctx, tx, in.AppID, in.Kind, in.RoundID, in.Due)
 		if err != nil {
 			return writeErr(err)
 		}
@@ -384,7 +439,9 @@ func (s *Service) SaveDraft(ctx context.Context, in DraftInput) (DraftView, erro
 // and body are always replaced, and the model with them: no model wrote a
 // template (R87). Asking first is the composer's job. A
 // switch onto another stored draft (only drafts that answer no due item
-// can meet) is refused, so no text is lost.
+// can meet) is refused, so no text is lost. The switched draft is found,
+// or adopted (draftFor), before that check, so it is never refused as
+// taken by itself.
 func (s *Service) Switch(ctx context.Context, in DraftInput, k Kind) (DraftView, error) {
 	if _, err := s.target(ctx, in.Kind, in.AppID, in.RoundID); err != nil {
 		return DraftView{}, err
@@ -408,7 +465,7 @@ func (s *Service) Switch(ctx context.Context, in DraftInput, k Kind) (DraftView,
 	}
 	now := store.FormatTime(s.cfg.Now())
 	err = events.Mutate(ctx, s.cfg.DB, s.cfg.Bus, events.Change(events.EntityFollowup, in.AppID), func(tx *sql.Tx) error {
-		id, _, err := findDraft(ctx, tx, in.AppID, in.Kind, in.RoundID, due)
+		id, _, err := draftFor(ctx, tx, in.AppID, in.Kind, in.RoundID, due)
 		if err != nil {
 			return writeErr(err)
 		}
@@ -467,7 +524,7 @@ func (s *Service) Log(ctx context.Context, in DraftInput, status string) error {
 	}
 	now := store.FormatTime(s.cfg.Now())
 	err = events.Mutate(ctx, s.cfg.DB, s.cfg.Bus, events.Change(events.EntityFollowup, in.AppID), func(tx *sql.Tx) error {
-		id, saved, err := findDraft(ctx, tx, in.AppID, in.Kind, in.RoundID, in.Due)
+		id, saved, err := draftFor(ctx, tx, in.AppID, in.Kind, in.RoundID, in.Due)
 		if err != nil {
 			return writeErr(err)
 		}

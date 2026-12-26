@@ -192,6 +192,35 @@ describe('R84 logging', () => {
     expect(await within(item).findByRole('textbox', { name: 'Message' })).toHaveValue('A fresh check-in.');
     expect(api.followupDraft).toHaveBeenCalledTimes(2);
   });
+
+  it('R84: Sent waits for the save in flight', async () => {
+    const user = userEvent.setup();
+    api.followupDraft.mockImplementation((kind, _app, roundId) => Promise.resolve(drafted(kind, roundId, 'Template words.')));
+    const { item, body } = await openDraft();
+    await user.click(within(item).getByRole('button', { name: /^Open in/ }));
+    const asked = await within(item).findByRole('group', { name: 'Sent?' });
+    let saved = (): void => {};
+    api.saveFollowupDraft.mockImplementation(
+      (d) =>
+        new Promise((resolve) => {
+          saved = () => resolve({ ...d, edited: false, problems: [], warnings: [] });
+        }),
+    );
+    // Pressing Sent leaves the Message field, which saves it. Bindings run
+    // concurrently, so a save landing after the log would store the sent
+    // draft again (G2-4).
+    await user.type(body, ' P.S.');
+    await user.click(within(asked).getByRole('button', { name: 'Sent' }));
+    expect(api.saveFollowupDraft).toHaveBeenCalledWith(expect.objectContaining({ body: 'Template words. P.S.' }));
+    expect(api.logFollowup).not.toHaveBeenCalled();
+    // The log is under way meanwhile: a second answer can't log it twice.
+    for (const name of ['Sent', 'Not yet', 'Skip it']) expect(within(asked).getByRole('button', { name })).toBeDisabled();
+    saved();
+    await vi.waitFor(() =>
+      expect(api.logFollowup).toHaveBeenCalledWith(expect.objectContaining({ body: 'Template words. P.S.' }), 'sent'),
+    );
+    expect(api.logFollowup).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('R87 Guide it', () => {
@@ -229,6 +258,7 @@ describe('R87 Guide it', () => {
   const buttons = (guide: HTMLElement): (string | null)[] => within(guide).getAllByRole('button').map((b) => b.textContent);
   const message = (item: HTMLElement): HTMLElement => within(item).getByRole('textbox', { name: 'Message' });
   const subject = (item: HTMLElement): HTMLElement => within(item).getByRole('textbox', { name: 'Subject' });
+  const to = (item: HTMLElement): HTMLElement => within(item).getByRole('textbox', { name: /^To/ });
   const field = (guide: HTMLElement): HTMLElement => within(guide).getByRole('textbox', { name: 'Your direction' });
   const undo = (guide: HTMLElement): HTMLElement | null => within(guide).queryByRole('button', { name: 'Undo' });
 
@@ -406,36 +436,68 @@ describe('R87 Guide it', () => {
     const { item, guide } = await openGuide();
     await user.type(field(guide), 'Mention my portfolio');
     expect(within(guide).queryByRole('status')).not.toBeInTheDocument();
-    expect(message(item)).not.toHaveAttribute('readonly');
-    expect(subject(item)).not.toHaveAttribute('readonly');
+    for (const f of [to(item), subject(item), message(item)]) expect(f).not.toHaveAttribute('readonly');
     await user.click(within(guide).getByRole('button', { name: 'Restate my interest' }));
     expect(within(guide).getByRole('status')).toHaveTextContent('Rewriting…');
     for (const b of within(guide).getAllByRole('button')) expect(b, b.textContent ?? '').toBeDisabled();
     expect(within(item).getByRole('combobox', { name: 'Kind' })).toBeDisabled();
-    // Subject and Message are read-only, not disabled: focus and selection
-    // stay, and nothing typed now is lost to the rewrite (G-I4).
-    for (const f of [message(item), subject(item)]) {
+    // To, Subject and Message are read-only, not disabled: focus and
+    // selection stay, and nothing typed now is lost to the rewrite, which
+    // replaces the whole draft (G-I4, G2-3).
+    for (const f of [to(item), subject(item), message(item)]) {
       expect(f).toHaveAttribute('readonly');
       expect(f).toBeEnabled();
     }
     await user.type(message(item), ' typed meanwhile');
     expect(message(item)).toHaveValue('Template words.');
+    await user.type(to(item), 'grace@example.com');
+    expect(to(item)).toHaveValue('');
 
     done();
     expect(await within(item).findByDisplayValue('Rewritten for Restate my interest.')).toBe(message(item));
     expect(within(guide).queryByRole('status')).not.toBeInTheDocument();
     for (const b of within(guide).getAllByRole('button')) expect(b, b.textContent ?? '').toBeEnabled();
     expect(within(item).getByRole('combobox', { name: 'Kind' })).toBeEnabled();
-    expect(message(item)).not.toHaveAttribute('readonly');
-    expect(subject(item)).not.toHaveAttribute('readonly');
+    for (const f of [to(item), subject(item), message(item)]) expect(f).not.toHaveAttribute('readonly');
 
     // A failed rewrite gives the text back too.
     await user.click(within(guide).getByRole('button', { name: 'Keep it short' }));
     expect(message(item)).toHaveAttribute('readonly');
+    expect(to(item)).toHaveAttribute('readonly');
     fail();
     expect(await within(item).findByRole('alert')).toHaveTextContent(NO_KEY);
-    expect(message(item)).not.toHaveAttribute('readonly');
-    expect(subject(item)).not.toHaveAttribute('readonly');
+    for (const f of [to(item), subject(item), message(item)]) expect(f).not.toHaveAttribute('readonly');
+  });
+
+  it('R87: while Undo saves, To, Subject and Message are read-only', async () => {
+    const user = userEvent.setup();
+    const { item, guide } = await openGuide();
+    await user.click(within(guide).getByRole('button', { name: 'Keep it short' }));
+    await within(item).findByDisplayValue('Template words. (Keep it short)');
+    let saved = (): void => {};
+    api.saveFollowupDraft.mockImplementationOnce(
+      (d) =>
+        new Promise((resolve) => {
+          saved = () => resolve({ ...d, edited: false, problems: [], warnings: [] });
+        }),
+    );
+    for (const f of [to(item), subject(item), message(item)]) expect(f).not.toHaveAttribute('readonly');
+    await user.click(within(guide).getByRole('button', { name: 'Undo' }));
+    expect(api.saveFollowupDraft).toHaveBeenCalledTimes(1);
+    // Undo's save stores the draft as it was before the rewrite, so anything
+    // typed meanwhile would be lost to it (G2-3).
+    for (const f of [to(item), subject(item), message(item)]) {
+      expect(f).toHaveAttribute('readonly');
+      expect(f).toBeEnabled();
+    }
+    await user.type(to(item), 'grace@example.com');
+    expect(to(item)).toHaveValue('');
+    await user.type(message(item), ' typed meanwhile');
+    expect(message(item)).toHaveValue('Template words. (Keep it short)');
+
+    saved();
+    expect(await within(item).findByDisplayValue('Template words.')).toBe(message(item));
+    for (const f of [to(item), subject(item), message(item)]) expect(f).not.toHaveAttribute('readonly');
   });
 
   it('R84: a stored edited draft still asks after a rewrite and Undo', async () => {

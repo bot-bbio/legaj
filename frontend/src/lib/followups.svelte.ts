@@ -416,13 +416,18 @@ export class FollowupSession {
    * started follow-up leaves the list, and so does one a due item's
    * composer was showing; written again, either is a new draft. The logged
    * composer's own state goes too, so the same item falling due again (a
-   * new quiet spell) opens a fresh draft, never the sent text.
+   * new quiet spell) opens a fresh draft, never the sent text. It first
+   * waits for the save in flight, as a switch does: bindings run
+   * concurrently, and a save landing after the log would store the logged
+   * draft again, as a new draft. It's busy meanwhile, so a second answer
+   * can't log it twice.
    */
   async log(d: DueView, status: 'sent' | 'skipped'): Promise<void> {
     const key = followupKey(d);
     this.busy = true;
     this.errors[key] = '';
     try {
+      await this.saving[key];
       const draft = this.drafts[key];
       // No draft loaded: the backend works out the due item from the kind.
       const fallback: FollowupInput = {

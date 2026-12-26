@@ -8,9 +8,10 @@
    * switches the draft to another kind's template; an edited draft asks
    * "Replace your draft?" first, inline. Guide it has Gemini rewrite the
    * draft from a premade direction or one the user types (R87), and Undo
-   * puts back what the last rewrite replaced, once. While it rewrites,
-   * Subject and Message are read-only (not disabled, so focus and selection
-   * stay), so nothing typed meanwhile is lost to the result.
+   * puts back what the last rewrite replaced, once. While it rewrites, and
+   * while Undo saves, To, Subject and Message are read-only (not disabled,
+   * so focus and selection stay): each result replaces the whole draft, so
+   * nothing typed meanwhile is lost to it.
    */
   import { onMount, untrack } from 'svelte';
 
@@ -45,12 +46,21 @@
   const custom = $derived(draft?.kind === 'custom');
   let direction = $state('');
   let rewriting = $state(false);
+  let undoing = $state(false);
+  // The fields a rewrite's or an Undo's result replaces.
+  const locked = $derived(rewriting || undoing);
 
   async function rewrite(text: string): Promise<void> {
     if (text === '') return;
     rewriting = true;
     await session.guide(due, text);
     rewriting = false;
+  }
+
+  async function undo(): Promise<void> {
+    undoing = true;
+    await session.undoGuide(due);
+    undoing = false;
   }
 
   function sendDirection(e: SubmitEvent): void {
@@ -144,7 +154,13 @@
       {/if}
       <label class="field">
         <span>To (optional for web mail)</span>
-        <input type="email" autocomplete="off" bind:value={draft.to} onchange={() => session.save(key)} />
+        <input
+          type="email"
+          autocomplete="off"
+          bind:value={draft.to}
+          readonly={locked}
+          onchange={() => session.save(key)}
+        />
       </label>
       <label class="field">
         <span>Subject</span>
@@ -152,7 +168,7 @@
           autocomplete="off"
           type="text"
           bind:value={draft.subject}
-          readonly={rewriting}
+          readonly={locked}
           oninput={() => session.dropUndo(key)}
           onchange={() => session.save(key)}
         />
@@ -163,7 +179,7 @@
           autocomplete="off"
           rows="9"
           bind:value={draft.body}
-          readonly={rewriting}
+          readonly={locked}
           oninput={() => session.dropUndo(key)}
           onchange={() => session.save(key)}
         ></textarea>
@@ -196,9 +212,7 @@
         {#if rewriting}<p class="muted" role="status">Rewriting…</p>{/if}
         {#if session.undo[key]}
           <div class="actions">
-            <button type="button" class="secondary" disabled={session.busy} onclick={() => session.undoGuide(due)}
-              >Undo</button
-            >
+            <button type="button" class="secondary" disabled={session.busy} onclick={undo}>Undo</button>
           </div>
         {/if}
         {#if draft.model}<p class="muted">Rewritten by {draft.model}.</p>{/if}

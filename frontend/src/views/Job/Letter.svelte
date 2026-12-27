@@ -46,6 +46,12 @@
       if (skip) failure = skip.reason;
     });
 
+  /**
+   * Generate again after a failure. On an approved letter it redrafts for review: Redraft is the only way such a
+   * job gets a letter job, and its retry must never approve one unseen (R99, D100).
+   */
+  const retry = (): Promise<void> => (row.letterVersion > 0 ? redraft() : generate());
+
   /** Redraft for review (R99): an editable draft, whatever Skip review says. */
   const redraft = (): Promise<void> =>
     act(async () => {
@@ -81,7 +87,7 @@
   {:else if item?.status === 'failed'}
     <p class="error">{item.reason}</p>
     <div class="actions">
-      <button type="button" disabled={busy} onclick={generate}>Generate again</button>
+      <button type="button" disabled={busy} onclick={retry}>Generate again</button>
       <button type="button" class="secondary" disabled={busy} onclick={() => act(() => api.dismissJob(row.id))}>
         Dismiss
       </button>

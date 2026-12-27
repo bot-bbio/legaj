@@ -142,6 +142,19 @@ describe('R83 letter focus', () => {
     expect(api.saveLetterPrefs).toHaveBeenCalledWith({ count: 2, emphasis: ['now'], keySkills: [], style: 'growth' });
   });
 
+  it('R95: Growth story with one role emphasized says jobs matching no tag use Depth (G-L3)', async () => {
+    const user = userEvent.setup();
+    render(LetterFocus);
+    const hint = /jobs that match none of your tags use Depth/;
+    await user.click(await screen.findByRole('radio', { name: /^Growth story/ }));
+    expect(screen.getByText(hint)).toBeInTheDocument();
+    await user.click(screen.getByRole('checkbox', { name: 'Research Analyst, Lumen Labs' }));
+    expect(screen.queryByText(hint)).toBeNull();
+    await user.click(screen.getByRole('radio', { name: /^Depth/ }));
+    await user.click(screen.getByRole('checkbox', { name: 'Research Analyst, Lumen Labs' }));
+    expect(screen.queryByText(hint)).toBeNull(); // Depth needs no note
+  });
+
   it('R95: Skills bridge needs key skills', async () => {
     const user = userEvent.setup();
     api.letterPrefs.mockResolvedValue(fresh({ style: 'bridge' }));

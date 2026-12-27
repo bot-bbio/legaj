@@ -33,12 +33,20 @@ export function fold(s: string): string {
     .replace(/[łđøßæœ]/g, (c) => FOLD[c] ?? c);
 }
 
-export function filterRows<T extends Filterable>(rows: readonly T[], f: RowFilter): T[] {
+/**
+ * Whether a row waits for review (R99): its draft waits, or its last letter failed and isn't being drafted again.
+ * drafting holds the rows whose letter job is queued or running.
+ */
+export function waitsForReview(r: Filterable, drafting?: ReadonlySet<number>): boolean {
+  return r.draftWaiting === true || ((r.letterFailure ?? '') !== '' && drafting?.has(r.id) !== true);
+}
+
+export function filterRows<T extends Filterable>(rows: readonly T[], f: RowFilter, drafting?: ReadonlySet<number>): T[] {
   const q = fold(f.query.trim());
   return rows.filter(
     (r) =>
       (f.stage === 'all' || r.stage === f.stage) &&
-      (f.waiting !== true || r.draftWaiting === true || (r.letterFailure ?? '') !== '') &&
+      (f.waiting !== true || waitsForReview(r, drafting)) &&
       (q === '' || fold(`${r.company} ${r.role}`).includes(q)),
   );
 }

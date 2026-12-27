@@ -20,7 +20,7 @@
     type RowAction,
   } from '../lib/actions';
   import type { ApplicationRow, DeleteResult } from '../lib/api';
-  import { filterRows, prune, toggle, type RowFilter } from '../lib/selection';
+  import { filterRows, prune, toggle, waitsForReview, type RowFilter } from '../lib/selection';
   import { api } from '../lib/api';
   import { errorMessage } from '../lib/errors';
   import { applicationsStore } from '../lib/stores/applications';
@@ -170,12 +170,27 @@
     if ($applicationsStore.status === 'ready') lastRows = $applicationsStore.data;
   });
   const jobRows = $derived($applicationsStore.status === 'error' ? lastRows : rows);
-  const visible = $derived(filterRows(rows, filter));
+  // Each application's letter job while it's queued, drafting or failed
+  // (R23): the row's primary action follows it (R48).
+  const letterJobs = $derived(
+    new Map(
+      ($reviewStore.status === 'ready' ? $reviewStore.data : []).map(
+        (i): [number, ReturnType<typeof letterJobOf>] => [i.appId, letterJobOf(i.status)],
+      ),
+    ),
+  );
+  /** The rows whose letter job is queued or running: a failure of theirs is being retried (G-LCR5). */
+  const drafting = $derived(
+    new Set([...letterJobs].filter(([, j]) => j === 'queued' || j === 'running').map(([id]) => id)),
+  );
+  // The letter jobs matter only under "Waiting for review" (G-LCR5); read
+  // elsewhere they'd keep the review queue loaded behind the job page.
+  const visible = $derived(filterRows(rows, filter, filter.waiting === true ? drafting : undefined));
   const counts = $derived(
     rows.reduce<Record<string, number>>((acc, r) => ((acc[r.stage] = (acc[r.stage] ?? 0) + 1), acc), {}),
   );
-  // Drafts waiting and letters that failed (R99: both wait for review).
-  const waitingCount = $derived(rows.filter((r) => r.draftWaiting || (r.letterFailure ?? '') !== '').length);
+  // Drafts waiting and letters that failed and aren't being drafted again (R99: both wait for review).
+  const waitingCount = $derived(rows.filter((r) => waitsForReview(r, drafting)).length);
   // The bulk bar's rows, in table order (R12).
   const selectedRows = $derived(rows.filter((r) => selected.has(r.id)));
 
@@ -185,16 +200,6 @@
       ($dueStore.status === 'ready' ? $dueStore.data : [])
         .filter((d) => d.kind === 'applied_nudge')
         .map((d) => d.appId),
-    ),
-  );
-
-  // Each application's letter job while it's queued, drafting or failed
-  // (R23): the row's primary action follows it (R48).
-  const letterJobs = $derived(
-    new Map(
-      ($reviewStore.status === 'ready' ? $reviewStore.data : []).map(
-        (i): [number, ReturnType<typeof letterJobOf>] => [i.appId, letterJobOf(i.status)],
-      ),
     ),
   );
 

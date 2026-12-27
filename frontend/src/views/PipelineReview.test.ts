@@ -439,6 +439,21 @@ describe('R99 bulk-first: Skip review on', () => {
     await waitFor(() => expect(box).not.toBeChecked());
   });
 
+  it('R99: a failed letter being drafted again no longer waits (G-LCR5)', async () => {
+    const user = userEvent.setup();
+    api.listApplications.mockResolvedValue([
+      row(7, 'Acme', 'lead', 'letter', { letterFailure: 'Gemini is busy.' }),
+      row(8, 'Globex', 'lead', 'letter', { letterFailure: 'Gemini is busy.' }),
+      row(9, 'Initech', 'lead', 'letter', { letterFailure: 'Gemini is busy.' }),
+    ]);
+    api.reviewQueue.mockResolvedValue([item(7, 'Acme', 'running'), item(8, 'Globex', 'queued'), item(9, 'Initech', 'failed', 'Gemini is busy.')]);
+    render(Pipeline);
+    await user.click(await screen.findByRole('button', { name: /^Waiting for review 1/ }));
+    expect(await screen.findByRole('checkbox', { name: /^select initech,/i })).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: /^select acme,/i })).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: /^select globex,/i })).toBeNull();
+  });
+
   it('R99: a failed letter waits for review with its reason', async () => {
     const user = userEvent.setup();
     api.listApplications.mockResolvedValue([row(7, 'Acme', 'lead', 'letter', { letterFailure: 'Gemini is busy.' }), row(9, 'Initech', 'lead')]);

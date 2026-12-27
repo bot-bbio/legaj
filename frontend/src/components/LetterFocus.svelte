@@ -217,6 +217,10 @@
         </label>
       {/each}
       {#if count < 2}<p class="muted">Growth story needs two or more roles to mention.</p>{/if}
+      <!-- A job that matches no tag features only the emphasized roles (R94's Default): with one, its letter uses Depth (R95). -->
+      {#if shown === 'growth' && emphasis.length < 2}
+        <p class="muted">With one role emphasized, jobs that match none of your tags use Depth. Emphasize two roles for Growth story there too.</p>
+      {/if}
       {#if skills.length === 0}<p class="muted">Skills bridge needs at least one key skill.</p>{/if}
     </fieldset>
 

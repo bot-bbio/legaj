@@ -664,8 +664,8 @@ async function mainPhase() {
       return existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).length : 0;
     };
     const before = calls();
+    // The built-in template saves on this click, with no editor (R99, item 73; G-L2).
     await press('Use the built-in template');
-    await press('Save template');
     const row = await until('the saved template', () => db("SELECT value FROM settings WHERE key = 'letter_template'")[0], 10000, 300);
     await press('Next');
     await waitText(/Clip jobs from your browser/);

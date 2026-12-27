@@ -112,7 +112,7 @@ const { default: ProfileView } = await import('./Profile.svelte');
 
 async function startReRead(user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> {
   render(ProfileView);
-  await screen.findByDisplayValue('Babbage & Co');
+  await screen.findByText('Analyst, Babbage & Co');
   await user.click(screen.getByRole('button', { name: 'Re-read my resume' }));
   return screen.findByRole('region', { name: 'Re-read my resume' });
 }
@@ -250,7 +250,7 @@ describe('R64 Re-read my resume', () => {
     await within(panel).findByRole('radiogroup', { name: 'About you: keep' });
     await user.click(within(panel).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('region', { name: 'Re-read my resume' })).not.toBeInTheDocument();
-    expect(await screen.findByDisplayValue('Babbage & Co')).toBeInTheDocument();
+    expect(await screen.findByText('Analyst, Babbage & Co')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Re-read my resume' }));
     panel = await screen.findByRole('region', { name: 'Re-read my resume' });
@@ -299,7 +299,7 @@ describe('R64 Re-read my resume', () => {
     api.uploadNewResume.mockResolvedValue({ cancelled: false, issues: [], file: { ...cv, id: 2, fileName: 'cv-2026.pdf' }, parseError: '' });
     const user = userEvent.setup();
     render(ProfileView);
-    await screen.findByDisplayValue('Babbage & Co');
+    await screen.findByText('Analyst, Babbage & Co');
     await user.click(screen.getByRole('button', { name: 'Upload a new version' }));
     await user.click(await screen.findByRole('button', { name: 'Re-read it into your profile' }));
     expect(api.reReadResume).toHaveBeenCalled();
@@ -333,7 +333,7 @@ describe('R64 Re-read my resume', () => {
   it('R113: an unsaved template edit survives a re-read that’s cancelled', async () => {
     const user = userEvent.setup();
     render(ProfileView);
-    await screen.findByDisplayValue('Babbage & Co');
+    await screen.findByText('Analyst, Babbage & Co');
     await user.click(screen.getByRole('tab', { name: 'Letter' }));
     await user.click(await screen.findByRole('button', { name: 'Edit the current template' }));
     await user.type(screen.getByRole('textbox', { name: /^Template/ }), ' hello');

@@ -64,6 +64,13 @@ async function openTab(name: string): Promise<void> {
   await userEvent.click(screen.getByRole('tab', { name }));
 }
 
+/** Opens one entry's form on Experiences (R113) and returns it. */
+async function editEntry(title: string, legend: string): Promise<HTMLElement> {
+  await userEvent.click(screen.getByRole('button', { name: `Edit ${title}` }));
+  return screen.getByRole('group', { name: legend });
+}
+const JOB = 'Analyst, Babbage & Co';
+
 describe('R9 profile view', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -74,14 +81,12 @@ describe('R9 profile view', () => {
   it('add and remove experiences, then save sends the full current list', async () => {
     render(ProfileView);
     await openTab('Experiences');
-    await userEvent.click(screen.getByRole('button', { name: /add experience/i }));
-    const second = screen.getAllByRole('group', { name: /^experience \d/i })[1];
-    if (!second) throw new Error('new experience not shown');
+    await userEvent.click(screen.getByRole('button', { name: 'Add a job' }));
+    const second = screen.getByRole('group', { name: 'Experience 2' });
     await userEvent.type(within(second).getByLabelText(/company/i), 'Royal Society');
     await userEvent.type(within(second).getByLabelText(/title/i), 'Correspondent');
 
-    const first = screen.getAllByRole('group', { name: /^experience \d/i })[0];
-    if (!first) throw new Error('first experience missing');
+    const first = await editEntry(JOB, 'Experience 1');
     await userEvent.click(within(first).getByRole('button', { name: /remove/i }));
     await userEvent.click(screen.getByRole('button', { name: /save profile/i }));
 
@@ -95,6 +100,7 @@ describe('R9 profile view', () => {
   it('skill categories and items are editable', async () => {
     render(ProfileView);
     await openTab('Experiences');
+    await editEntry('Math', 'Skill group 1');
     const category = screen.getByDisplayValue('Math');
     await userEvent.clear(category);
     await userEvent.type(category, 'Mathematics');
@@ -109,8 +115,7 @@ describe('R9 profile view', () => {
   it('dates are entered as YYYY-MM and saved structured (A5)', async () => {
     render(ProfileView);
     await openTab('Experiences');
-    const exp = screen.getAllByRole('group', { name: /^experience \d/i })[0];
-    if (!exp) throw new Error('no experience');
+    const exp = await editEntry(JOB, 'Experience 1');
     const start = within(exp).getByLabelText(/start/i);
     expect(start).toHaveValue('1842-01');
     await userEvent.clear(start);
@@ -124,8 +129,7 @@ describe('R9 profile view', () => {
   it('an invalid date blocks saving with a message', async () => {
     render(ProfileView);
     await openTab('Experiences');
-    const exp = screen.getAllByRole('group', { name: /^experience \d/i })[0];
-    if (!exp) throw new Error('no experience');
+    const exp = await editEntry(JOB, 'Experience 1');
     const end = within(exp).getByLabelText(/end/i);
     await userEvent.clear(end);
     await userEvent.type(end, '1843/09');
@@ -164,6 +168,7 @@ describe('R9 profile view', () => {
   it('bullets are edited one per line', async () => {
     render(ProfileView);
     await openTab('Experiences');
+    await editEntry(JOB, 'Experience 1');
     const bullets = screen.getByDisplayValue('Notes A-G');
     await userEvent.type(bullets, '{Enter}Built the first program');
     await userEvent.click(screen.getByRole('button', { name: /save profile/i }));
@@ -205,7 +210,7 @@ describe('R59/R60 links, projects, GPA and extra sections', () => {
   it('every field edits and saves', async () => {
     const user = userEvent.setup();
     render(ProfileView);
-    await screen.findByDisplayValue('Babbage & Co');
+    await screen.findByText('Analyst, Babbage & Co');
 
     await user.type(screen.getByRole('textbox', { name: 'LinkedIn' }), 'https://www.linkedin.com/in/ada');
     await user.type(screen.getByRole('textbox', { name: 'GitHub' }), 'https://github.com/ada');
@@ -215,10 +220,10 @@ describe('R59/R60 links, projects, GPA and extra sections', () => {
     await user.type(screen.getByRole('textbox', { name: 'Web address' }), 'https://blog.ada.example');
 
     await openTab('Experiences');
-    const edu = screen.getByRole('group', { name: 'Education 1' });
+    const edu = await editEntry('Mathematics, Home', 'Education 1');
     await user.type(within(edu).getByRole('textbox', { name: /^GPA/ }), 'First');
 
-    await user.click(screen.getByRole('button', { name: 'Add project' }));
+    await user.click(screen.getByRole('button', { name: 'Add a project' }));
     const project = screen.getByRole('group', { name: 'Project 1' });
     await user.type(within(project).getByRole('textbox', { name: 'Name' }), 'Analytical Engine notes');
     await user.type(within(project).getByRole('textbox', { name: 'Link' }), 'https://notes.ada.example');
@@ -226,7 +231,7 @@ describe('R59/R60 links, projects, GPA and extra sections', () => {
     await user.type(within(project).getByRole('textbox', { name: /^Technologies/ }), 'Punch cards, Mathematics');
     await user.type(within(project).getByRole('textbox', { name: /^Details/ }), 'Note G{Enter}Bernoulli numbers');
 
-    await user.click(screen.getByRole('button', { name: 'Add section' }));
+    await user.click(screen.getByRole('button', { name: 'Add a section' }));
     const section = screen.getByRole('group', { name: 'Section 1' });
     await user.type(within(section).getByRole('textbox', { name: /^Title/ }), 'Languages');
     await user.type(within(section).getByRole('textbox', { name: /^Items/ }), 'English{Enter}French');
@@ -259,7 +264,7 @@ describe('R59/R60 links, projects, GPA and extra sections', () => {
     const summary = await screen.findByRole('textbox', { name: 'Summary' });
     expect(screen.getByRole('textbox', { name: 'LinkedIn' })).toHaveValue('https://www.linkedin.com/in/ada');
     await openTab('Experiences');
-    expect(within(screen.getByRole('group', { name: 'Project 1' })).getByRole('textbox', { name: /^Technologies/ })).toHaveValue(
+    expect(within(await editEntry('Analytical Engine notes', 'Project 1')).getByRole('textbox', { name: /^Technologies/ })).toHaveValue(
       'Punch cards, Mathematics',
     );
     await openTab('Resume');
@@ -273,9 +278,11 @@ describe('R59/R60 links, projects, GPA and extra sections', () => {
     api.getProfile.mockResolvedValue(full());
     render(ProfileView);
     await openTab('Experiences');
+    await editEntry(JOB, 'Experience 1');
     const job = within(screen.getByRole('group', { name: 'Tags: Analyst, Babbage & Co' }));
     await user.type(job.getByRole('textbox', { name: 'New tag: Analyst, Babbage & Co' }), 'Research{Enter}');
     // The job's new tag is a quick pick on the project.
+    await editEntry('Analytical Engine notes', 'Project 1');
     const project = within(screen.getByRole('group', { name: 'Tags: Analytical Engine notes' }));
     await user.click(project.getByRole('button', { name: 'Add tag Research' }));
     await user.click(screen.getByRole('button', { name: /save profile/i }));
@@ -302,7 +309,7 @@ describe('R59/R60 links, projects, GPA and extra sections', () => {
   it('a removed bad link no longer keeps Save off', async () => {
     const user = userEvent.setup();
     render(ProfileView);
-    await screen.findByDisplayValue('Babbage & Co');
+    await screen.findByText('Analyst, Babbage & Co');
     await user.click(screen.getByRole('button', { name: 'Add link' }));
     await user.type(screen.getByRole('textbox', { name: 'Web address' }), 'ftp://files.example');
     expect(screen.getByRole('button', { name: /save profile/i })).toBeDisabled();
@@ -322,18 +329,18 @@ describe('R59/R60 links, projects, GPA and extra sections', () => {
     expect(screen.getByRole('button', { name: 'Add link' })).toBeDisabled();
     await openTab('Experiences');
     expect(screen.getByText('20 of 20 projects')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Add project' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Add a project' })).toBeDisabled();
     expect(screen.getByText('10 of 10 sections')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Add section' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Add a section' })).toBeDisabled();
 
-    const project = screen.getByRole('group', { name: 'Project 1' });
+    const project = await editEntry('Project 0', 'Project 1');
     expect(within(project).getByRole('textbox', { name: 'Name' })).toHaveAttribute('maxlength', '200');
     expect(within(project).getByRole('textbox', { name: 'Description' })).toHaveAttribute('maxlength', '1000');
     expect(within(project).getByText('Technologies (comma-separated, up to 30)')).toBeInTheDocument();
     expect(within(project).getByText('Details (one per line, up to 30)')).toBeInTheDocument();
-    const gpa = within(screen.getByRole('group', { name: 'Education 1' })).getByRole('textbox', { name: /^GPA/ });
+    const gpa = within(await editEntry('Mathematics, Home', 'Education 1')).getByRole('textbox', { name: /^GPA/ });
     expect(gpa).toHaveAttribute('maxlength', '20');
-    expect(within(screen.getByRole('group', { name: 'Section 1' })).getByText('Items (one per line, up to 30)')).toBeInTheDocument();
+    expect(within(await editEntry('Section 0', 'Section 1')).getByText('Items (one per line, up to 30)')).toBeInTheDocument();
   });
 
   it('below the limits, Add stays on and the counts say how many', async () => {
@@ -412,7 +419,7 @@ describe('R93 Research', () => {
     render(ProfileView);
     await openTab('Experiences');
     expect(screen.getByRole('heading', { level: 2, name: 'Research' })).toBeInTheDocument();
-    const first = within(screen.getByRole('group', { name: 'Research 1' }));
+    const first = within(await editEntry('Ridership study', 'Research 1'));
     expect(first.getByRole('textbox', { name: 'Name' })).toHaveValue('Ridership study');
     expect(first.getByRole('textbox', { name: 'Description' })).toHaveValue('Bus ridership against rainfall.');
     expect(screen.getByText('1 of 20 research entries')).toBeInTheDocument();
@@ -437,7 +444,7 @@ describe('R93 Research', () => {
     await openTab('Experiences');
     expect(screen.getByText('20 of 20 research entries')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add research' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Add project' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Add a project' })).toBeEnabled();
   });
 });
 
@@ -478,6 +485,7 @@ describe('R113 Profile in four tabs', () => {
     render(ProfileView);
     await user.type(await screen.findByRole('textbox', { name: 'Full name' }), ' King');
     await user.click(screen.getByRole('tab', { name: 'Experiences' }));
+    await editEntry(JOB, 'Experience 1');
     await user.type(screen.getByDisplayValue('Notes A-G'), ' and more');
     await user.click(screen.getByRole('tab', { name: 'Resume' }));
     expect(screen.getByRole('textbox', { name: 'Full name' })).toHaveValue('Ada Lovelace King');
@@ -494,7 +502,7 @@ describe('R113 Profile in four tabs', () => {
     render(ProfileView);
     await screen.findByDisplayValue('Ada Lovelace');
     await user.click(screen.getByRole('tab', { name: 'Experiences' }));
-    const end = within(screen.getByRole('group', { name: 'Experience 1' })).getByLabelText(/end/i);
+    const end = within(await editEntry(JOB, 'Experience 1')).getByLabelText(/end/i);
     await user.clear(end);
     await user.type(end, '1843/09');
     await user.click(screen.getByRole('tab', { name: 'Letter' }));
@@ -535,5 +543,109 @@ describe('R113 Profile in four tabs', () => {
     await user.click(screen.getByRole('button', { name: 'Save profile' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('LeGaJ couldn’t save your profile.');
     expect(saveButton()).toBeEnabled();
+  });
+});
+
+describe('R113 Experiences as short rows', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    const study = { id: 'r1', name: 'Ridership study', description: '', technologies: ['R'], link: '', details: ['Rain cut trips by 9 %.'], tags: ['Research'] };
+    api.getProfile.mockResolvedValue({ ...full(), research: [study] });
+    api.saveProfile.mockImplementation((p) => Promise.resolve(p));
+  });
+
+  const titleButton = (name: string): HTMLElement => screen.getByRole('button', { name });
+
+  it('R113: every entry is a row with its muted line, and no field shows', async () => {
+    render(ProfileView);
+    await openTab('Experiences');
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    for (const [title, line] of [
+      [JOB, 'Jan 1842 to Sep 1843'],
+      ['Analytical Engine notes', 'Punch cards, Mathematics'],
+      ['Ridership study', 'R · Tags: Research'],
+      ['Math', 'Calculus'],
+      ['Languages', '2 items'],
+    ] as const) {
+      const heading = screen.getByRole('heading', { level: 3, name: title });
+      expect(heading.parentElement, title).toHaveTextContent(line);
+    }
+  });
+
+  it('R113: each kind of title opens to what the entry says', async () => {
+    render(ProfileView);
+    await openTab('Experiences');
+    for (const [title, words] of [
+      [JOB, ['Notes A-G']],
+      ['Mathematics, Home', ['GPA: First', 'Tutored by De Morgan.']],
+      ['Analytical Engine notes', ['Notes on the engine.', 'https://notes.ada.example', 'Note G', 'Bernoulli numbers']],
+      ['Ridership study', ['Rain cut trips by 9 %.']],
+      ['Languages', ['English', 'French']],
+    ] as const) {
+      await userEvent.click(titleButton(title));
+      for (const w of words) expect(screen.getByText(w), title).toBeVisible();
+    }
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    // A skill group's row already says all of it.
+    expect(screen.queryByRole('button', { name: 'Math' })).not.toBeInTheDocument();
+  });
+
+  it('R113: Edit opens the form, Done keeps the change unsaved', async () => {
+    const user = userEvent.setup();
+    render(ProfileView);
+    await openTab('Experiences');
+    for (const [title, legend, field, renamed] of [
+      [JOB, 'Experience 1', 'Company', 'Analyst, Babbage & Co 2'],
+      ['Mathematics, Home', 'Education 1', 'School', 'Mathematics, Home 2'],
+      ['Analytical Engine notes', 'Project 1', 'Name', 'Analytical Engine notes 2'],
+      ['Ridership study', 'Research 1', 'Name', 'Ridership study 2'],
+      ['Math', 'Skill group 1', 'Category', 'Math 2'],
+      ['Languages', 'Section 1', /^Title/, 'Languages 2'],
+    ] as const) {
+      const form = await editEntry(title, legend);
+      await user.type(within(form).getByRole('textbox', { name: field }), ' 2');
+      await user.click(within(form).getByRole('button', { name: 'Done' }));
+      expect(screen.queryByRole('group', { name: legend }), legend).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 3, name: renamed })).toBeInTheDocument();
+    }
+    expect(api.saveProfile).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+    expect(lastSaved().experiences[0]?.company).toBe('Babbage & Co 2');
+    expect(lastSaved().sections[0]?.title).toBe('Languages 2');
+  });
+
+  it('R113: Done stays open on a date it can’t read', async () => {
+    const user = userEvent.setup();
+    render(ProfileView);
+    await openTab('Experiences');
+    const form = await editEntry(JOB, 'Experience 1');
+    const end = within(form).getByLabelText(/end/i);
+    await user.clear(end);
+    await user.type(end, '1843/09');
+    await user.click(within(form).getByRole('button', { name: 'Done' }));
+    expect(end).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Save profile' })).toBeDisabled();
+  });
+
+  it('R113: Add opens the new entry’s form, and only that one', async () => {
+    const user = userEvent.setup();
+    render(ProfileView);
+    await openTab('Experiences');
+    for (const [add, legend] of [
+      ['Add a job', 'Experience 2'],
+      ['Add a school', 'Education 2'],
+      ['Add a project', 'Project 2'],
+      ['Add research', 'Research 2'],
+      ['Add a skill group', 'Skill group 2'],
+      ['Add a section', 'Section 2'],
+    ] as const) {
+      await user.click(screen.getByRole('button', { name: add }));
+      const form = screen.getByRole('group', { name: legend });
+      expect(form).toContainElement(document.activeElement as HTMLElement);
+      expect(screen.getAllByRole('button', { name: 'Done' })).toHaveLength(1);
+      // Left blank, it's called by its place.
+      await user.click(within(form).getByRole('button', { name: 'Done' }));
+      expect(screen.getByRole('heading', { level: 3, name: legend })).toBeInTheDocument();
+    }
   });
 });

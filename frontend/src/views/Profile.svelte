@@ -160,36 +160,12 @@
         </div>
 
         <div data-tab="experiences" hidden={tab !== 'experiences'}>
-          <section class="card">
-            <h2>Experience</h2>
-            <ExperienceList bind:items={draft.experiences} tags={profileTags(draft)} onchange={markDirty} />
-          </section>
-
-          <section class="card">
-            <h2>Education</h2>
-            <EducationList bind:items={draft.education} onchange={markDirty} />
-          </section>
-
-          <section class="card">
-            <h2>Projects</h2>
-            <ProjectList bind:items={draft.projects} tags={profileTags(draft)} onchange={markDirty} />
-          </section>
-
-          <section class="card">
-            <h2>Research</h2>
-            <ProjectList kind="research" bind:items={draft.research} tags={profileTags(draft)} onchange={markDirty} />
-          </section>
-
-          <section class="card">
-            <h2>Skills</h2>
-            <SkillsEditor bind:groups={draft.skills} onchange={markDirty} />
-          </section>
-
-          <section class="card">
-            <h2>Extra sections</h2>
-            <p class="muted">Certifications, awards, languages: anything else your resume lists.</p>
-            <ExtraSections bind:items={draft.sections} onchange={markDirty} />
-          </section>
+          <ExperienceList bind:items={draft.experiences} tags={profileTags(draft)} onchange={markDirty} />
+          <EducationList bind:items={draft.education} onchange={markDirty} />
+          <ProjectList bind:items={draft.projects} tags={profileTags(draft)} onchange={markDirty} />
+          <ProjectList kind="research" bind:items={draft.research} tags={profileTags(draft)} onchange={markDirty} />
+          <SkillsEditor bind:groups={draft.skills} onchange={markDirty} />
+          <ExtraSections bind:items={draft.sections} onchange={markDirty} />
         </div>
       </form>
     {/if}
@@ -228,9 +204,12 @@
 </div>
 
 <style>
-  form,
+  [data-tab='resume'],
   .aside {
     max-width: 56rem;
+  }
+  [data-tab='experiences'] {
+    padding-top: 0.5rem;
   }
   .bar {
     position: sticky;

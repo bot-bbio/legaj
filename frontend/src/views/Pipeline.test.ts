@@ -267,6 +267,18 @@ describe('R45 Pipeline opened from Home', () => {
     api.listApplications.mockResolvedValue([row(1, 'Acme', 'applied'), row(2, 'Globex', 'lead'), row(3, 'Initech', 'applied')]);
   });
 
+  it('R110: Paste a job opens Pipeline ready to paste, that one time', async () => {
+    api.listApplications.mockResolvedValue([]);
+    openPipeline({ paste: true });
+    const first = render(Pipeline);
+    expect(await screen.findByRole('button', { name: /add to pipeline/i })).toBeInTheDocument();
+    first.unmount();
+
+    render(Pipeline);
+    expect(await screen.findByRole('button', { name: 'Paste job' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /add to pipeline/i })).toBeNull();
+  });
+
   it("a stage bar's stage filters the table, that one time", async () => {
     openPipeline({ stage: 'applied' });
     expect(get(route)).toBe('pipeline');

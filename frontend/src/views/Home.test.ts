@@ -145,13 +145,68 @@ describe('R45 Home', () => {
     ]);
   });
 
-  it('with no applications, points to the clipper instead', async () => {
-    api.pipelineStats.mockResolvedValue({ counts: {}, total: 0, draftsWaiting: 0, recent: [] });
-    render(Home);
-    const empty = await screen.findByRole('region', { name: 'No jobs yet' });
-    expect(screen.queryByRole('region', { name: 'Your pipeline' })).toBeNull();
-    await userEvent.click(within(empty).getByRole('button', { name: 'Install the clipper' }));
-    expect(get(wizard)).toEqual({ open: true, step: 'clipper' });
+  describe('R110 with no jobs', () => {
+    beforeEach(() => {
+      api.pipelineStats.mockResolvedValue({ counts: {}, total: 0, draftsWaiting: 0, recent: [] });
+      api.followupsDue.mockResolvedValue([]);
+    });
+
+    it('R110: no jobs shows the board at zero', async () => {
+      const pipeline = await shown();
+      expect(within(pipeline).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
+        'Lead 0',
+        'Ready 0',
+        'Applied 0',
+        'Interviewing 0',
+        'Offer 0',
+      ]);
+      expect(within(pipeline).getByText(/rejected/i)).toHaveTextContent('Rejected 0 · Withdrawn 0 · Ghosted 0');
+      const today = screen.getByRole('region', { name: 'Needs you today' });
+      expect(within(today).getByText('Save your first job to get started.')).toBeInTheDocument();
+      expect(within(today).queryByText(/waiting for review|due$|No interviews/)).toBeNull();
+      const recentCard = screen.getByRole('region', { name: 'Recently added' });
+      expect(within(recentCard).getByText('The last five jobs you save show up here.')).toBeInTheDocument();
+      expect(screen.queryByText('No jobs yet')).toBeNull();
+    });
+
+    it('R110: a zero bar has no fill', async () => {
+      const pipeline = await shown();
+      const fills = [...pipeline.querySelectorAll<HTMLElement>('.fill')];
+      expect(fills.map((f) => [f.style.width, f.style.minWidth])).toEqual(Array(5).fill(['0%', '0px']));
+    });
+
+    it("R110: Install the clipper opens the wizard's clipper step", async () => {
+      await shown();
+      await userEvent.click(screen.getByRole('button', { name: 'Install the clipper' }));
+      expect(get(wizard)).toEqual({ open: true, step: 'clipper' });
+    });
+
+    it('R110: Paste a job opens Pipeline ready to paste', async () => {
+      await shown();
+      await userEvent.click(screen.getByRole('button', { name: 'Paste a job' }));
+      expect(get(route)).toBe('pipeline');
+      expect(takePipelineIntent()).toEqual({ paste: true });
+    });
+
+    it('R110: the first job fills the same cards in place', async () => {
+      const pipeline = await shown();
+      const recentCard = screen.getByRole('region', { name: 'Recently added' });
+      api.pipelineStats.mockResolvedValue({ counts: { lead: 1 }, total: 1, draftsWaiting: 0, recent: [recent(1, 'Acme')] });
+      emit({ entity: 'application', ids: [1] });
+      expect(await within(recentCard).findByRole('listitem')).toHaveTextContent('Acme');
+      expect(within(pipeline).getByRole('button', { name: 'Lead 1' })).toBeInTheDocument();
+      expect(screen.getByText('0 letters waiting for review')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Install the clipper' })).toBeNull();
+      expect(screen.getByRole('region', { name: 'Your pipeline' })).toBe(pipeline);
+      expect(screen.getByRole('region', { name: 'Recently added' })).toBe(recentCard);
+    });
+  });
+
+  it('R110: a stage with one job of many still shows a sliver', async () => {
+    api.pipelineStats.mockResolvedValue({ ...stats, counts: { lead: 5000, offer: 1 } });
+    const pipeline = await shown();
+    const fill = within(pipeline).getByRole('button', { name: 'Offer 1' }).querySelector<HTMLElement>('.fill');
+    expect(fill?.style.minWidth).toBe('2px');
   });
 
   it('refreshes when a letter is drafted or approved', async () => {

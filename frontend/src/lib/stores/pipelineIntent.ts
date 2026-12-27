@@ -9,6 +9,8 @@ export interface PipelineIntent {
   stage?: Stage;
   /** Show only the rows with a letter waiting for review. */
   waiting?: boolean;
+  /** Open with Paste job ready to fill in (R110). */
+  paste?: boolean;
 }
 
 const pending = writable<PipelineIntent | null>(null);

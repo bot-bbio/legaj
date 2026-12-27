@@ -34,8 +34,8 @@
   import { closeJob, isDetailsField, jobRoute, openJob } from '../lib/stores/route';
   import JobPage from './Job/JobPage.svelte';
 
-  // Home's stage bars open Pipeline on a stage, and its Review on the drafts
-  // waiting (R45).
+  // Home's stage bars open Pipeline on a stage, its Review on the drafts
+  // waiting (R45), and its Paste a job on the paste form (R110).
   const intent = takePipelineIntent();
   let filter = $state<RowFilter>({ stage: intent?.stage ?? 'all', query: '', waiting: intent?.waiting ?? false });
   let selected = $state<Set<number>>(new Set());
@@ -53,7 +53,7 @@
 
   let focusId = $state<number | null>(null);
 
-  let pasting = $state(false);
+  let pasting = $state(intent?.paste ?? false);
   let openError = $state('');
 
   // Skip review (R23, R99): on, Generate makes the PDF straight away, so a

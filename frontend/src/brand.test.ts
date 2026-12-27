@@ -91,11 +91,11 @@ const where = (r: Rule): string => `${r.file} ${r.selector}`;
 const tokenOf = (value: string | undefined): string | undefined => /^var\(--([a-z0-9-]+)\)$/.exec(value ?? '')?.[1];
 
 // Text on the page's backgrounds; the strong fills carry their own text colour.
-const TEXT = ['text', 'muted', 'accent', 'danger', 'wordmark', 'wordmark-j'];
+const TEXT = ['text', 'muted', 'accent', 'danger'];
 const BACKGROUNDS = ['bg', 'surface', 'hover', 'accent-soft'];
 const FILLS: Record<string, string> = { accent: 'on-accent', danger: 'on-danger', text: 'bg' };
 // Colours that are only ever fills: Sun Amber is never text (R76).
-const FILL_ONLY = /^(stage-|sun$|tile$|on-tile$|border$)/;
+const FILL_ONLY = /^(stage-|sun$|tile$|on-tile$|border$|bar$)/;
 
 describe('R76 contrast', () => {
   it("the contrast maths matches WCAG's", () => {
@@ -132,6 +132,29 @@ describe('R76 contrast', () => {
       expect(failing).toEqual([]);
     });
   }
+
+  it("R109: the bar's text passes AA", () => {
+    for (const mode of MODES) {
+      for (const text of ['bar-tab', 'bar-current', 'wordmark']) {
+        expect(contrast(token(text, mode), token('bar', mode)), `--${text}, ${mode}`).toBeGreaterThanOrEqual(4.5);
+      }
+      expect(contrast(token('on-sun', mode), token('sun', mode)), `the due count, ${mode}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('R109: amber is text only for the J, at 3:1 and a large bold size', () => {
+    const amber = rules.filter((r) => {
+      const name = tokenOf(r.decls.get('color'));
+      return name !== undefined && MODES.some((m) => tokens.get(name)?.[m].toLowerCase() === '#ffb43a');
+    });
+    expect(amber.map(where)).toEqual(['./components/Wordmark.svelte .j']);
+    for (const mode of MODES) expect(contrast(token('wordmark-j', mode), token('bar', mode))).toBeGreaterThanOrEqual(3);
+    // WCAG's large bold text: 14 pt, 18.66 px. The page's rem is 15 px.
+    const size = rules.find((r) => where(r) === './components/Wordmark.svelte .wordmark')?.decls.get('font-size') ?? '';
+    expect(size).toMatch(/rem$/);
+    expect(parseFloat(size) * 15).toBeGreaterThanOrEqual(18.66);
+    expect(rules.find((r) => r.file === 'style.css' && r.selector === ':root')?.decls.get('font-size')).toBe('15px');
+  });
 
   it('a strong fill always sets its own text colour', () => {
     const missing = rules
@@ -238,9 +261,14 @@ describe('R76 tokens', () => {
     expect(token('bg', 'light').toLowerCase()).toBe('#e4edfb'); // Mist (R108)
     expect(token('bg', 'dark').toLowerCase()).toBe('#15191f'); // Night
     expect(token('sun', 'light').toLowerCase()).toBe('#ffb43a'); // Sun Amber
-    expect(token('tile', 'light').toLowerCase()).toBe('#1f5fbf');
-    expect(token('tile', 'dark').toLowerCase()).toBe('#252c36'); // the dark tile
-    expect(token('wordmark-j', 'dark').toLowerCase()).toBe('#7fb0ff');
+    // The bar is the same in Daylight and Night (R109).
+    for (const mode of MODES) {
+      expect(token('bar', mode).toLowerCase()).toBe('#1f5fbf');
+      expect(token('wordmark', mode).toLowerCase()).toBe('#ffffff');
+      expect(token('wordmark-j', mode).toLowerCase()).toBe('#ffb43a');
+      expect(token('tile', mode).toLowerCase()).toBe('#ffffff');
+      expect(token('on-tile', mode).toLowerCase()).toBe('#1f5fbf');
+    }
   });
 });
 

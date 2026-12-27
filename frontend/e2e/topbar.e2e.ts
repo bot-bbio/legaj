@@ -1,13 +1,14 @@
 /**
- * The top tab bar in a real browser (R44, R70): the current tab is marked
- * only by accent text and an underline of at most 3 px, with no background
- * box, border or separator, and there's no sidebar.
+ * The top tab bar in a real browser (R44, R109, R70): the current tab is
+ * marked only by white text and an amber underline of at most 3 px that
+ * floats under the word, with no background box, border or separator.
+ * Choosing a tab moves no other tab, and there's no sidebar.
  */
 import { expect, test, type Page } from './test';
 
 import { expectAllHandled, installFakeBackend } from './fake-backend';
 import { baseData } from './fixtures';
-import { SCHEMES, sideColumns } from './layout';
+import { SCHEMES, sideColumns, snapshot } from './layout';
 
 interface TabStyle {
   name: string;
@@ -59,18 +60,10 @@ async function tabStyles(page: Page): Promise<TabStyle[]> {
     );
 }
 
-/** The accent colour as the browser resolves it in the current mode. */
-const accent = (page: Page): Promise<string> =>
-  page.evaluate(() => {
-    const probe = document.createElement('span');
-    probe.style.color = 'var(--accent)';
-    document.body.append(probe);
-    const c = getComputedStyle(probe).color;
-    probe.remove();
-    return c;
-  });
+const WHITE = 'rgb(255, 255, 255)';
+const AMBER = 'rgb(255, 180, 58)';
 
-function expectMarkedOnly(styles: TabStyle[], current: string, accentColor: string): void {
+function expectMarkedOnly(styles: TabStyle[], current: string): void {
   expect(styles.map((s) => s.name)).toEqual(['Home', 'Pipeline', 'Interviews', 'Files', 'Profile', 'Settings', 'Help']);
   for (const s of styles) {
     expect(s.background, `${s.name} background`).toBe('rgba(0, 0, 0, 0)');
@@ -78,13 +71,13 @@ function expectMarkedOnly(styles: TabStyle[], current: string, accentColor: stri
     expect(s.shadow, `${s.name} shadow`).toBe('none');
     expect(s.pseudo, `${s.name} separators`).toEqual(['none', 'none', 'none', 'none']);
     if (s.current) {
-      expect(s.color).toBe(accentColor);
+      expect(s.color).toBe(WHITE);
       expect(s.line).toContain('underline');
       expect(Number.parseFloat(s.thickness)).toBeGreaterThan(0);
       expect(Number.parseFloat(s.thickness)).toBeLessThanOrEqual(3);
-      expect(s.lineColor).toBe(accentColor);
+      expect(s.lineColor).toBe(AMBER);
     } else {
-      expect(s.color, `${s.name} colour`).not.toBe(accentColor);
+      expect(s.color, `${s.name} colour`).not.toBe(WHITE);
       expect(s.line, `${s.name} underline`).not.toContain('underline');
     }
   }
@@ -93,21 +86,68 @@ function expectMarkedOnly(styles: TabStyle[], current: string, accentColor: stri
 
 for (const scheme of SCHEMES) {
   test.describe(scheme, () => {
-  test.use({ colorScheme: scheme });
-  test(`R44: the current tab is marked only by accent text and a thin underline (${scheme})`, async ({ page }) => {
-    await installFakeBackend(page, baseData(5));
-    await page.goto('/');
-    await expect(page.getByRole('heading', { level: 1, name: "Let's get a job!" })).toBeVisible();
-    const accentColor = await accent(page);
-    expectMarkedOnly(await tabStyles(page), 'Home', accentColor);
+    test.use({ colorScheme: scheme });
 
-    await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Pipeline' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Pipeline' })).toBeVisible();
-    expectMarkedOnly(await tabStyles(page), 'Pipeline', accentColor);
-    await expectAllHandled(page);
-  });
+    test(`R109: the current tab is marked only by white text and an amber underline that floats (${scheme})`, async ({ page }) => {
+      await installFakeBackend(page, baseData(5));
+      await page.goto('/');
+      await expect(page.getByRole('heading', { level: 1, name: "Let's get a job!" })).toBeVisible();
+      expectMarkedOnly(await tabStyles(page), 'Home');
+      const nav = page.getByRole('navigation', { name: 'Main' });
+      await nav.getByRole('button', { name: 'Pipeline' }).click();
+      await expect(page.getByRole('heading', { level: 1, name: 'Pipeline' })).toBeVisible();
+      expectMarkedOnly(await tabStyles(page), 'Pipeline');
+
+      // It floats: clear of the letters above and of the bar's edge below.
+      const gap = await nav.getByRole('button', { name: 'Pipeline' }).evaluate((b) => {
+        const probe = document.createElement('span');
+        probe.style.display = 'inline-block';
+        b.append(probe);
+        const baseline = probe.getBoundingClientRect().bottom;
+        probe.remove();
+        const s = getComputedStyle(b);
+        const top = baseline + Number.parseFloat(s.textUnderlineOffset);
+        const bar = b.closest('header')?.getBoundingClientRect().bottom ?? 0;
+        return { above: top - baseline, below: bar - top - Number.parseFloat(s.textDecorationThickness) };
+      });
+      expect(gap.above).toBeGreaterThanOrEqual(5);
+      expect(gap.below).toBeGreaterThanOrEqual(6);
+      await snapshot(page, 'topbar', scheme);
+      await expectAllHandled(page);
+    });
   });
 }
+
+test('R109: choosing a tab moves no other tab', async ({ page }) => {
+  await installFakeBackend(page, baseData(5));
+  await page.goto('/');
+  const tabs = page.getByRole('navigation', { name: 'Main' }).getByRole('button');
+  await expect(tabs).toHaveCount(7);
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const lefts = (): Promise<number[]> => tabs.evaluateAll((all) => all.map((b) => b.getBoundingClientRect().left));
+  const before = await lefts();
+  for (const tab of await tabs.all()) {
+    await tab.click();
+    await expect(tab).toHaveAttribute('aria-current', 'page');
+    (await lefts()).forEach((x, i) => expect(Math.abs(x - (before[i] ?? -99)), `tab ${i}`).toBeLessThanOrEqual(0.5));
+  }
+});
+
+test('R109: the focus ring shows on the bar', async ({ page }) => {
+  await installFakeBackend(page, baseData(5));
+  await page.goto('/');
+  const home = page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Home' });
+  await expect(home).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(home).toBeFocused();
+  const ring = await home.evaluate((b) => {
+    const s = getComputedStyle(b);
+    return { style: s.outlineStyle, color: s.outlineColor, width: Number.parseFloat(s.outlineWidth) };
+  });
+  expect(ring.style).toBe('solid');
+  expect(ring.color).toBe(WHITE);
+  expect(ring.width).toBeGreaterThanOrEqual(2);
+});
 
 test('R44: the bar runs across the top; there is no sidebar', async ({ page }) => {
   await installFakeBackend(page, baseData(5));

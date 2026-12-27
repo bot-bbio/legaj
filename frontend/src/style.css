@@ -29,13 +29,18 @@
   /* Text on the strong fills */
   --on-accent: light-dark(#ffffff, #15191f);
   --on-danger: light-dark(#ffffff, #15191f);
-  /* The mark: Ink (white when dark), and the J in Blue (Sky when dark) on
-     a Blue tile (#252c36 when dark). */
-  --wordmark: light-dark(#1c2430, #ffffff);
-  --wordmark-j: light-dark(#1f5fbf, #7fb0ff);
-  --tile: light-dark(#1f5fbf, #252c36);
-  --on-tile: #ffffff;
   --sun: #ffb43a;
+  --on-sun: #1c2430;
+  /* The top bar, the same in both modes (R109): LeGaJ Blue, Mist tabs with
+     the current one white, and the mark reversed: white with an amber J,
+     and a white tile with a blue mark. The J is the one amber text. */
+  --bar: #1f5fbf;
+  --bar-tab: #e4edfb;
+  --bar-current: #ffffff;
+  --wordmark: #ffffff;
+  --wordmark-j: #ffb43a;
+  --tile: #ffffff;
+  --on-tile: #1f5fbf;
   /* Stage fills, never text: Lead to Interviewing are Blue (Sky when dark)
      at 40, 60, 80 and 100 %, with Night's first two lifted to show on its
      lighter cards; Offer is Sun Amber; the closed stages are

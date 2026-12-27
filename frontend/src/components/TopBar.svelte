@@ -26,8 +26,9 @@
 </script>
 
 <!-- The app's one bar (R44): the mark, then the tabs. The current tab is
-     marked only by accent text and a thin underline: no box, border or
-     separator. -->
+     marked only by white text and a thin amber underline that floats under
+     the word (R109): no box, border or separator. Every tab has the same
+     weight, so choosing one moves none of them. -->
 <header>
   <p class="brand"><AppIcon /><Wordmark /></p>
   <nav aria-label="Main">
@@ -59,8 +60,7 @@
     gap: 2rem;
     padding: 0 1.5rem;
     min-height: 3.75rem;
-    background: var(--surface);
-    border-bottom: 1px solid var(--border);
+    background: var(--bar);
   }
   .brand {
     display: flex;
@@ -71,29 +71,33 @@
   ul {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.25rem;
+    gap: 0 1.6rem;
     margin: 0;
     padding: 0;
     list-style: none;
   }
   button {
-    padding: 0.5rem 0.6rem;
+    padding: 0.5rem 0;
     border: 0;
     border-radius: 0;
     background: transparent;
-    color: var(--muted);
-    font: inherit;
+    color: var(--bar-tab);
+    font: 700 1.02rem/1.45 'Manrope', 'Segoe UI', system-ui, sans-serif;
     cursor: pointer;
-    text-underline-offset: 0.55em;
+    text-underline-offset: 0.5em;
     transition: color 120ms;
   }
   button:hover {
-    color: var(--text);
+    color: var(--bar-current);
+  }
+  button:focus-visible {
+    outline: 2px solid var(--bar-current);
+    outline-offset: 4px;
+    border-radius: 2px;
   }
   button[aria-current='page'] {
-    color: var(--accent);
-    font-weight: 600;
-    text-decoration: underline 2px var(--accent);
+    color: var(--bar-current);
+    text-decoration: underline 3px var(--sun);
   }
   .badge {
     display: inline-block;
@@ -101,10 +105,9 @@
     margin-left: 0.3rem;
     padding: 0 0.35rem;
     border-radius: 999px;
-    background: var(--accent);
-    color: var(--on-accent);
+    background: var(--sun);
+    color: var(--on-sun);
     font-size: 0.75em;
-    font-weight: 600;
     line-height: 1.4;
     text-align: center;
   }

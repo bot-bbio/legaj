@@ -1,6 +1,6 @@
 <script lang="ts">
   // The LeGaJ icon (R44, R76): the J with the sunrise inside it, on the
-  // tile, which turns from LeGaJ Blue to the quieter dark tile in dark mode.
+  // tile: reversed, a blue mark on white, for the blue bar (R109).
   // Drawn from build/appicon.svg; decorative beside the wordmark.
 </script>
 

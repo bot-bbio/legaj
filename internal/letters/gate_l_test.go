@@ -65,6 +65,7 @@ func TestR91_MarkdownAndFenceStripped(t *testing.T) {
 		"bold sign-off":  strings.Replace(v1Letter, "Sincerely,", "__Sincerely,__", 1),
 		"bold in a body": strings.Replace(v1Letter, "First body.", "**First** body.", 1),
 		"a heading":      "# Cover letter\n\n" + v1Letter,
+		"heading marks":  strings.Replace(v1Letter, "Dear Hiring Team,", "## Dear Hiring Team,", 1),
 	} {
 		got, reason := letters.SplitLetter(text, "Ada Lovelace")
 		if reason != "" || fmtDraft(got) != fmtDraft(v1Parts) {
@@ -82,6 +83,9 @@ func TestR91_HeaderAboveGreetingDropped(t *testing.T) {
 		"placeholders":     "[Date]\n[Company Name]\n[Company Address]\n\n",
 		"attached":         "Acme Corp\n",
 		"a comma":          "Acme Corp,\n123 Main St.\n\n",
+		"commonwealth":     "The Hiring Manager,\nAcme Ltd,\n12 High Street,\nLondon\n\n",
+		"to, then subject": "To,\nThe HR Manager,\nAcme Pvt Ltd,\nPune\n\nSubject: Application for Analyst\n\n",
+		"a preamble":       "Here is your cover letter:\n\n",
 	} {
 		if got, reason := letters.SplitLetter(header+v1Letter, "Ada Lovelace"); reason != "" || fmtDraft(got) != fmtDraft(v1Parts) {
 			t.Errorf("%s: split = %+v, %q", name, got, reason)
@@ -94,6 +98,20 @@ func TestR91_HeaderAboveGreetingDropped(t *testing.T) {
 		if _, reason := letters.SplitLetter(above+v1Letter, "Ada Lovelace"); !strings.Contains(reason, "greeting") {
 			t.Errorf("%s: reason %q; want the greeting refused", name, reason)
 		}
+	}
+}
+
+// TestR91_MarkdownMarksOnlyWhenPaired: only paired emphasis marks go;
+// text that merely holds asterisks or underscores is kept (round 2, R2-6).
+func TestR91_MarkdownMarksOnlyWhenPaired(t *testing.T) {
+	body := "I sized buffers at 2**20 and rewrote the `__init__` hooks."
+	got, reason := letters.SplitLetter(strings.Replace(v1Letter, "First body.", body, 1), "Ada Lovelace")
+	if reason != "" || got.Body[0] != body {
+		t.Fatalf("split = %+v, %q", got, reason)
+	}
+	got, reason = letters.SplitLetter(strings.Replace(v1Letter, "Dear Hiring Team,", "Dear ____,", 1), "Ada Lovelace")
+	if reason != "" || got.Salutation != "Dear ____," {
+		t.Fatalf("blank greeting: %+v, %q", got, reason)
 	}
 }
 
@@ -190,6 +208,13 @@ func TestR94_NoJobsStillFeaturesTaggedEntries(t *testing.T) {
 	f := letters.ResolveFocus(job("Research Assistant", ""), p, letters.DefaultPrefs(), letters.FocusPick{Auto: true})
 	if f.Kind != "Research" || strings.Join(labels(f), "|") != "Survey toolkit|Ridership study" || f.Count != 0 {
 		t.Fatalf("focus = %+v", f)
+	}
+	// Letter focus doesn't ask the count without two roles and saves 1 (R83),
+	// so with no jobs the cut is the default count, whatever is saved (R2-4).
+	one := letters.DefaultPrefs()
+	one.Count = 1
+	if f = letters.ResolveFocus(job("Research Assistant", ""), p, one, letters.FocusPick{Auto: true}); len(f.Featured) != 2 {
+		t.Fatalf("count 1 saved: %+v", f)
 	}
 	// With jobs, R94's "up to R83's count" stands: one job, one entry.
 	p = kinds()

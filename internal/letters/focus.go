@@ -46,7 +46,7 @@ type Focus struct {
 	Picked       bool       `json:"picked"`       // the job page's pick decided it
 	PickGone     bool       `json:"pickGone"`     // the picked tag is gone: Default is used
 	EmphasisGone bool       `json:"emphasisGone"` // an emphasized role is gone (Default only)
-	Featured     []Featured `json:"featured"`     // in order, at most Count (with no experiences, the count answer)
+	Featured     []Featured `json:"featured"`     // in order, at most Count (with no experiences, DefaultCount)
 	Count        int        `json:"count"`        // roles to mention, capped at the experiences
 	KeySkills    []string   `json:"keySkills"`
 	Style        string     `json:"style"` // the narrative style this letter uses (R95)
@@ -122,11 +122,12 @@ func ResolveFocus(app store.Application, p profile.Profile, prefs Prefs, pick Fo
 		all = kindFeatured(p, f.Kind)
 	}
 	// R94 cuts the featured entries at R83's count. A profile with no
-	// experiences has no roles to count, so its tagged projects and
-	// Research are cut at the count answer instead (G-L6).
+	// experiences has no roles to count, and Letter focus doesn't ask the
+	// count without two roles (R83), so its tagged projects and Research
+	// are cut at the default count (G-L6, round 2 R2-4).
 	limit := f.Count
 	if len(p.Experiences) == 0 {
-		limit = max(prefs.Count, 0)
+		limit = DefaultCount
 	}
 	f.Featured = append(f.Featured, all[:min(len(all), limit)]...)
 	f.Style = styleFor(prefs.Style, f)

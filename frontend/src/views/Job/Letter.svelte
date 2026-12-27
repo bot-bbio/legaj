@@ -47,10 +47,10 @@
     });
 
   /**
-   * Generate again after a failure. On an approved letter it redrafts for review: Redraft is the only way such a
-   * job gets a letter job, and its retry must never approve one unseen (R99, D100).
+   * The retry after a failure. On an approved letter it's Redraft for review, and says so: a retry there must never
+   * approve a new version unseen, which Generate does with Skip review on (R99, D100; G-L5, round 2 R2-5).
    */
-  const retry = (): Promise<void> => (row.letterVersion > 0 ? redraft() : generate());
+  const redraftRetry = $derived(row.letterVersion > 0);
 
   /** Redraft for review (R99): an editable draft, whatever Skip review says. */
   const redraft = (): Promise<void> =>
@@ -87,7 +87,9 @@
   {:else if item?.status === 'failed'}
     <p class="error">{item.reason}</p>
     <div class="actions">
-      <button type="button" disabled={busy} onclick={retry}>Generate again</button>
+      <button type="button" disabled={busy} onclick={redraftRetry ? redraft : generate}
+        >{redraftRetry ? 'Redraft for review' : 'Generate again'}</button
+      >
       <button type="button" class="secondary" disabled={busy} onclick={() => act(() => api.dismissJob(row.id))}>
         Dismiss
       </button>

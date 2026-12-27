@@ -139,13 +139,15 @@ describe('R52 the Letter section', () => {
     expect(screen.queryByRole('button', { name: 'Go to Profile' })).toBeNull();
   });
 
-  it('R99: Generate again after a failed redraft redrafts for review (G-L5)', async () => {
+  it('R99: a failed letter on an approved one offers Redraft for review, not Generate (G-L5, R2-5)', async () => {
     const user = userEvent.setup();
     // Redraft for review is offered only on an approved letter; its retry must never approve unseen.
     api.reviewQueue.mockResolvedValue([item(1, 'failed', { reason: 'Gemini is busy.' })]);
     api.redraftLetter.mockResolvedValue({ queued: [1], skipped: [] });
     render(Letter, { row: row(1, 'Acme', { stage: 'ready', letterVersion: 1 }) });
-    await user.click(await screen.findByRole('button', { name: 'Generate again' }));
+    expect(await screen.findByText('Gemini is busy.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Generate again' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Redraft for review' }));
     expect(api.redraftLetter).toHaveBeenCalledWith(1);
     expect(api.generateLetters).not.toHaveBeenCalled();
   });

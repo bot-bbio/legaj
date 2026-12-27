@@ -25,15 +25,19 @@ const (
 )
 
 // greetingStart is how a greeting the splitter looks past a header for
-// begins.
-var greetingStart = regexp.MustCompile(`(?i)^(dear|to|hello|hi|greetings)\b`)
+// begins: "Dear", "Hello", "Hi", "Greetings", or "To" and a word ("To
+// Whom it May Concern,"); a bare "To," opens an address (round 2, R2-3).
+var greetingStart = regexp.MustCompile(`(?i)^(?:(?:dear|hello|hi|greetings)\b|to\s+\S)`)
 
 // fenceLine is a Markdown code fence, with or without a language; heading
-// is a Markdown heading's leading marks (G-LCR7).
+// is a Markdown heading's leading marks; boldStars and boldUnders are
+// paired emphasis marks around text, underscores only as whole words, so
+// "2**20", "__init__" and "Dear ____," keep theirs (G-LCR7, R2-6).
 var (
-	fenceLine = regexp.MustCompile("^```[A-Za-z]*$")
-	heading   = regexp.MustCompile(`^#{1,6}\s+`)
-	emphasis  = strings.NewReplacer("**", "", "__", "")
+	fenceLine  = regexp.MustCompile("^```[A-Za-z]*$")
+	heading    = regexp.MustCompile(`^#{1,6}\s+`)
+	boldStars  = regexp.MustCompile(`\*\*([^\s*](?:[^*]*[^\s*])?)\*\*`)
+	boldUnders = regexp.MustCompile(`(^|\s)__([^\s_](?:[^_]*[^\s_])?)__(\s|$)`)
 )
 
 // SplitLetter splits a plain-text letter into its parts (R91): a greeting
@@ -92,18 +96,18 @@ func plainLine(line string) string {
 	if fenceLine.MatchString(line) {
 		return ""
 	}
-	return strings.TrimSpace(heading.ReplaceAllString(emphasis.Replace(line), ""))
+	line = boldUnders.ReplaceAllString(boldStars.ReplaceAllString(line, "$1"), "$1$2$3")
+	return strings.TrimSpace(heading.ReplaceAllString(line, ""))
 }
 
 // dropHeader drops a letter header above the greeting, since LeGaJ prints
 // its own (R72): up to maxHeader short lines (a date, an address, the
-// template's placeholders) above a line that opens like a greeting. Blocks
-// that start with a greeting, or whose lines above one aren't a header,
-// are returned as they are.
+// template's placeholders, a "Here is your letter:") above a line that
+// opens like a greeting. A header line may end like one ("Acme Ltd,"), so
+// only a greeting's start ends the header (round 2, R2-1). Blocks with no
+// such greeting below a header are returned as they are; blocks that
+// open with one come back unchanged from the first line.
 func dropHeader(blocks [][]string) [][]string {
-	if len(blocks) == 0 || isGreeting(blocks[0][0]) {
-		return blocks
-	}
 	seen := 0
 	for b, block := range blocks {
 		for l, line := range block {

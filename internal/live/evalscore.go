@@ -193,8 +193,8 @@ func LongestCopiedRun(body, description string) (int, string) {
 }
 
 // Arms are the variants the harness can draft with (R96): baseline is V1's
-// prompt as replayed in F1; built is the production prompt; no-mandate-4 is
-// the production prompt without Strict Mandate 4; focus-1 and focus-2 are
+// prompt as replayed in F1; built is the production prompt (since run A,
+// without D94's data line: D132); focus-1 and focus-2 are
 // the production prompt with R83's answers set to 1 or 2 roles and the
 // current role emphasized, every job on Default (R83's live check);
 // depth, growth and bridge are the production prompt with one narrative
@@ -202,7 +202,7 @@ func LongestCopiedRun(body, description string) (int, string) {
 // baseline-own, loose-own, strict and note draft from one sample own
 // template: V1's prompt, then the production prompt in Loose, in Strict,
 // and in Loose with a note (R98's live check).
-var Arms = []string{"baseline", "built", "no-mandate-4", "focus-1", "focus-2", "depth", "growth", "bridge",
+var Arms = []string{"baseline", "built", "focus-1", "focus-2", "depth", "growth", "bridge",
 	"baseline-own", "loose-own", "strict", "note"}
 
 // ParseArms reads LEGAJ_EVAL_ARMS: comma-separated arm names, case and

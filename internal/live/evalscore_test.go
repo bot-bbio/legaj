@@ -171,9 +171,9 @@ func TestR96_LongestCopiedRun(t *testing.T) {
 
 func TestR96_ArmsParsedAndUnknownArmRefused(t *testing.T) {
 	cases := map[string][]string{
-		"baseline,built,no-mandate-4": {"baseline", "built", "no-mandate-4"},
-		" Built , baseline,,built ":   {"built", "baseline"},
-		"":                            {"baseline", "built"},
+		"baseline,built,growth":     {"baseline", "built", "growth"},
+		" Built , baseline,,built ": {"built", "baseline"},
+		"":                          {"baseline", "built"},
 	}
 	for in, want := range cases {
 		got, err := live.ParseArms(in)
@@ -181,13 +181,14 @@ func TestR96_ArmsParsedAndUnknownArmRefused(t *testing.T) {
 			t.Errorf("ParseArms(%q) = %q, %v; want %q", in, got, err, want)
 		}
 	}
-	for _, bad := range []string{"baseline,growthy", "current", "built;baseline"} {
+	// no-mandate-4 went with Strict Mandate 4 after run A (D132).
+	for _, bad := range []string{"baseline,growthy", "current", "built;baseline", "no-mandate-4"} {
 		got, err := live.ParseArms(bad)
 		if err == nil {
 			t.Errorf("ParseArms(%q) = %q, want an error", bad, got)
 			continue
 		}
-		for _, known := range []string{"baseline", "built", "no-mandate-4"} {
+		for _, known := range []string{"baseline", "built", "growth"} {
 			if !strings.Contains(err.Error(), known) {
 				t.Errorf("ParseArms(%q)'s error %q doesn't list the known arm %q", bad, err, known)
 			}

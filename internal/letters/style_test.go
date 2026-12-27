@@ -52,13 +52,14 @@ func TestR95_DepthAddsNoLine(t *testing.T) {
 }
 
 // TestR95_GrowthAndBridgeAreMandateLines: each style is one Strict
-// Mandate line, numbered after the focus lines, once.
+// Mandate line, numbered after the focus lines (4–6 since run A dropped the
+// data line, D132), once.
 func TestR95_GrowthAndBridgeAreMandateLines(t *testing.T) {
 	for style, line := range map[string]string{letters.StyleGrowth: growthLine, letters.StyleBridge: bridgeLine} {
 		prompt := draftPrompt(t, letters.Prefs{Count: 2, KeySkills: []string{"SQL"}, Style: style})
 		_, mandates, ok := strings.Cut(prompt, "\nStrict Mandates:\n")
-		if !ok || strings.Count(prompt, line) != 1 || !strings.Contains(mandates, "\n8. "+line+"\n") {
-			t.Errorf("%s: want Strict Mandate 8 to be %q:\n%s", style, line, mandates)
+		if !ok || strings.Count(prompt, line) != 1 || !strings.Contains(mandates, "\n7. "+line+"\n") {
+			t.Errorf("%s: want Strict Mandate 7 to be %q:\n%s", style, line, mandates)
 		}
 	}
 }

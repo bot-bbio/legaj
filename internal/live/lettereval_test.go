@@ -117,13 +117,13 @@ func (f *firstReply) take() string {
 	return splitOf(text)
 }
 
-// builtArm drafts with LeGaJ's own service (R90), with or without Strict
-// Mandate 4 (D94), and prints the letter as its PDF would.
-func builtArm(omitDataLine bool) func(t *testing.T, e *evalEnv, provider ai.Provider) drafter {
+// builtArm drafts with LeGaJ's own service (R90) and prints the letter as
+// its PDF would.
+func builtArm() func(t *testing.T, e *evalEnv, provider ai.Provider) drafter {
 	return func(t *testing.T, e *evalEnv, provider ai.Provider) drafter {
 		first := &firstReply{Provider: provider}
 		cfg := e.cfg
-		cfg.AI, cfg.OmitDataLine = first, omitDataLine
+		cfg.AI = first
 		svc := letters.NewService(cfg)
 		return func(ctx context.Context, job evalJob) (string, string, error) {
 			first.take() // a retried draft starts afresh
@@ -146,17 +146,16 @@ func builtArm(omitDataLine bool) func(t *testing.T, e *evalEnv, provider ai.Prov
 // evalArms sets up each arm in its own scratch copy (R96).
 var evalArms = map[string]func(t *testing.T, e *evalEnv, provider ai.Provider) drafter{
 	"baseline":     baselineArm,
-	"built":        builtArm(false),
-	"no-mandate-4": builtArm(true),
+	"built":        builtArm(),
 	"focus-1":      focusArm(1),
 	"focus-2":      focusArm(2),
 	"depth":        styleArm(letters.StyleDepth),
 	"growth":       styleArm(letters.StyleGrowth),
 	"bridge":       styleArm(letters.StyleBridge),
 	"baseline-own": ownArm(baselineArm, letters.ModeLoose, ""),
-	"loose-own":    ownArm(builtArm(false), letters.ModeLoose, ""),
-	"strict":       ownArm(builtArm(false), letters.ModeStrict, ""),
-	"note":         ownArm(builtArm(false), letters.ModeLoose, sampleNote),
+	"loose-own":    ownArm(builtArm(), letters.ModeLoose, ""),
+	"strict":       ownArm(builtArm(), letters.ModeStrict, ""),
+	"note":         ownArm(builtArm(), letters.ModeLoose, sampleNote),
 }
 
 // baselineArm sends V1's prompt as V1 did (F1.11d's replay).
@@ -244,7 +243,7 @@ func focusArm(count int) func(t *testing.T, e *evalEnv, provider ai.Provider) dr
 			t.Fatal(err)
 		}
 		allDefault(t, e)
-		return builtArm(false)(t, e, provider)
+		return builtArm()(t, e, provider)
 	}
 }
 
@@ -273,7 +272,7 @@ func styleArm(style string) func(t *testing.T, e *evalEnv, provider ai.Provider)
 			t.Fatal(err)
 		}
 		allDefault(t, e)
-		return builtArm(false)(t, e, provider)
+		return builtArm()(t, e, provider)
 	}
 }
 

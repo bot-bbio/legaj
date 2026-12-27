@@ -56,9 +56,6 @@ type Config struct {
 	// SkipReview reports the Skip-review setting: Generate then makes the
 	// PDF without waiting for review (R23). nil means review is on.
 	SkipReview func(ctx context.Context) bool
-	// OmitDataLine drops Strict Mandate 4 from letter prompts. Only the
-	// letter evaluation's no-mandate-4 arm sets it (R96, D94).
-	OmitDataLine bool
 }
 
 // Service drafts and stores letters.
@@ -123,7 +120,7 @@ func (s *Service) draft(ctx context.Context, app store.Application) (Draft, erro
 	if err != nil {
 		return Draft{}, err
 	}
-	opts := promptOptions{focus: focus, noDataLine: s.cfg.OmitDataLine}
+	opts := promptOptions{focus: focus}
 	// The mode and the note steer the user's own template only; the
 	// built-in template always gets R90's prompt (R98, D99).
 	if tpl.Source == TemplateOwn {

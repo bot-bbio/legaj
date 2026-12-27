@@ -154,6 +154,111 @@ describe('R17 Pipeline at scale', () => {
     await userEvent.click(screen.getByRole('checkbox', { name: /select all shown/i }));
     expect(screen.getByText(/1000 selected/i)).toBeInTheDocument();
   });
+
+  it('R111: a new sort goes to the top; a list change does not', async () => {
+    render(Pipeline);
+    await screen.findByText('Company 1');
+    const viewport = screen.getByTestId('virtual-viewport');
+    viewport.scrollTop = 500 * 36;
+    await fireEvent.scroll(viewport);
+    await screen.findByText('Company 501');
+    await userEvent.type(screen.getByLabelText(/search/i), 'company'); // matches every row
+    expect(viewport.scrollTop).toBe(500 * 36);
+    await userEvent.click(screen.getByRole('button', { name: 'Company' }));
+    expect(viewport.scrollTop).toBe(0);
+    expect(await screen.findByText('Company 1')).toBeInTheDocument();
+  });
+});
+
+describe('R111 sorting the Pipeline', () => {
+  const jobs = [
+    { ...row(5, 'Umbrella', 'lead'), location: 'Łódź', createdAt: '2026-11-05T09:00:00Z' },
+    { ...row(4, 'acme', 'offer'), location: '', createdAt: '2026-11-04T09:00:00Z' },
+    { ...row(3, 'Globex', 'applied'), location: 'Austin', createdAt: '2026-11-03T09:00:00Z' },
+    { ...row(2, 'Éclair', 'lead'), location: 'remote', createdAt: '2026-11-02T09:00:00Z' },
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    api.listApplications.mockResolvedValue(jobs);
+  });
+
+  const heading = (name: string): HTMLElement => screen.getByRole('columnheader', { name });
+  const sortBy = (name: string): Promise<void> => userEvent.click(within(heading(name)).getByRole('button', { name }));
+  const order = (): number[] =>
+    screen
+      .getAllByRole('checkbox', { name: /^select /i })
+      .filter((c) => c.hasAttribute('data-id'))
+      .map((c) => Number(c.getAttribute('data-id')));
+
+  it('R111: a second click reverses', async () => {
+    render(Pipeline);
+    await screen.findByText('acme');
+    expect(order()).toEqual([5, 4, 3, 2]);
+    await sortBy('Company');
+    expect(order()).toEqual([4, 2, 3, 5]);
+    await sortBy('Company');
+    expect(order()).toEqual([5, 3, 2, 4]);
+    // Added starts newest first; Stage in the pipeline's order; no location goes last.
+    await sortBy('Stage');
+    expect(order()).toEqual([5, 2, 3, 4]);
+    await sortBy('Location');
+    expect(order()).toEqual([3, 5, 2, 4]);
+    await sortBy('Added');
+    expect(order()).toEqual([5, 4, 3, 2]);
+    await sortBy('Added');
+    expect(order()).toEqual([2, 3, 4, 5]);
+  });
+
+  it('R111: only the sorted heading has a mark and aria-sort', async () => {
+    render(Pipeline);
+    await screen.findByText('acme');
+    const marked = (): [string, string | null][] =>
+      screen
+        .getAllByRole('columnheader')
+        .filter((h) => h.hasAttribute('aria-sort') || h.querySelector('svg') !== null)
+        .map((h) => [h.textContent.trim(), h.querySelector('svg') && h.getAttribute('aria-sort')]);
+    expect(marked()).toEqual([['Added', 'descending']]);
+    await sortBy('Role');
+    expect(marked()).toEqual([['Role', 'ascending']]);
+    await sortBy('Role');
+    expect(marked()).toEqual([['Role', 'descending']]);
+  });
+
+  it("R111: Notes and Actions don't sort", async () => {
+    render(Pipeline);
+    await screen.findByText('acme');
+    for (const name of ['Notes', 'Actions']) expect(within(heading(name)).queryByRole('button')).toBeNull();
+    for (const name of ['Company', 'Role', 'Location', 'Stage', 'Added']) {
+      expect(within(heading(name)).getByRole('button', { name })).toBeInTheDocument();
+    }
+  });
+
+  it('R111: Select All is the shown rows after a sort', async () => {
+    render(Pipeline);
+    await screen.findByText('acme');
+    await userEvent.click(chip(/^Lead/));
+    await sortBy('Company');
+    expect(order()).toEqual([2, 5]);
+    await userEvent.click(screen.getByRole('checkbox', { name: /select all shown/i }));
+    expect(selectedIds()).toEqual([2, 5]);
+    expect(screen.getByText(/2 selected/i)).toBeInTheDocument();
+    // The selection is by job, so another sort keeps it.
+    await sortBy('Company');
+    expect(selectedIds()).toEqual([5, 2]);
+  });
+
+  it('R111: the choice survives a remount', async () => {
+    const first = render(Pipeline);
+    await screen.findByText('acme');
+    await sortBy('Company');
+    first.unmount();
+    render(Pipeline);
+    await screen.findByText('acme');
+    expect(order()).toEqual([4, 2, 3, 5]);
+    expect(heading('Company')).toHaveAttribute('aria-sort', 'ascending');
+  });
 });
 
 describe('R45 Pipeline opened from Home', () => {

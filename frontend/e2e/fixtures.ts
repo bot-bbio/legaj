@@ -35,8 +35,7 @@ const stages = ['lead', 'ready', 'applied', 'interviewing', 'offer', 'rejected',
 /** n made-up applications, newest first. */
 export function applications(n: number): ApplicationRow[] {
   return Array.from({ length: n }, (_, i): ApplicationRow => {
-    const day = String(1 + (i % 28)).padStart(2, '0');
-    const created = `2026-10-${day}T15:04:05Z`;
+    const created = new Date(Date.UTC(2026, 9, 28, 15, 4, 5) - i * 6 * 3_600_000).toISOString();
     const stage = stages[i % stages.length] ?? 'lead';
     return {
       id: i + 1,

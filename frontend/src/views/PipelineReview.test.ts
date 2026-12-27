@@ -258,6 +258,7 @@ describe('R52 Approve & next under "Waiting for review"', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
     navigate('pipeline');
     listeners.clear();
     let approved = new Set<number>();
@@ -299,6 +300,18 @@ describe('R52 Approve & next under "Waiting for review"', () => {
     // The last draft left: plain Approve only.
     expect(await screen.findByRole('button', { name: 'Approve letter' })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Approve & next' })).toBeNull());
+  });
+
+  it('R111: Approve & next follows the order shown', async () => {
+    const user = userEvent.setup();
+    openPipeline({ waiting: true });
+    render(Pipeline);
+    // By company: Acme, Hooli, Initech. In the list's own order, Hooli's next is Acme.
+    await user.click(await screen.findByRole('button', { name: 'Company' }));
+    await user.click(await screen.findByRole('button', { name: 'Review for Hooli' }));
+    await user.click(await screen.findByRole('button', { name: 'Approve & next' }));
+    await waitFor(async () => expect(await heading()).toHaveTextContent('Initech · Role 9'));
+    expect(api.approveLetter).toHaveBeenLastCalledWith(3);
   });
 
   it('without the filter, a draft has Approve only', async () => {

@@ -24,6 +24,8 @@
     /** Where the table opens scrolled to; with onscrolltop, a view that comes back returns there (R50). */
     initialScrollTop?: number;
     onscrolltop?: (top: number) => void;
+    /** The order the rows are in: a new one shows the table from the top (R111). */
+    order?: string;
   }
 
   let {
@@ -40,6 +42,7 @@
     selectedId = null,
     initialScrollTop = 0,
     onscrolltop,
+    order = '',
   }: Props = $props();
 
   let scrollTop = $state(0);
@@ -72,6 +75,18 @@
       el.scrollTop = top;
       scrollTop = el.scrollTop;
     }
+  });
+
+  // Only a new order: opening, or a change to the rows, leaves the scroll be.
+  let shownOrder = untrack(() => order);
+  $effect(() => {
+    if (order === shownOrder) return;
+    shownOrder = order;
+    untrack(() => {
+      if (viewport) viewport.scrollTop = 0;
+      scrollTop = 0;
+      onscrolltop?.(0);
+    });
   });
 
   const start = $derived(Math.max(0, Math.floor(scrollTop / rowHeight) - overscan));

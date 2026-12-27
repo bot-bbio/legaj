@@ -60,6 +60,31 @@ for (const viewport of VIEWPORTS) {
         expect(await cellOverflow(page, 'Applications')).toEqual([]);
         await expectAllHandled(page);
       });
+
+      test('R111: a sort by keyboard goes to the top, and each header stays over its column', async ({ page }) => {
+        await openPipeline(page, 1000);
+        const table = page.getByRole('table', { name: 'Applications' });
+        const viewport = page.getByTestId('virtual-viewport');
+        const firstCompany = table.getByRole('row').nth(1).locator('[data-field="company"]');
+        for (const name of ['Company', 'Role', 'Location', 'Stage', 'Added']) {
+          await viewport.evaluate((el) => el.scrollTo(0, 9000));
+          const button = table.getByRole('columnheader', { name }).getByRole('button', { name });
+          await button.focus();
+          await page.keyboard.press('Enter');
+          const first = name === 'Added' ? 'descending' : 'ascending';
+          await expect(table.getByRole('columnheader', { name })).toHaveAttribute('aria-sort', first);
+          await expect(table.locator('[aria-sort]')).toHaveCount(1);
+          await expect(button).toBeFocused();
+          expect(await viewport.evaluate((el) => el.scrollTop)).toBe(0);
+          expect(await headerMisalignment(page, 'Applications'), name).toEqual([]);
+          expect(await horizontalOverflow(page), name).toEqual([]);
+          if (name === 'Company') await snapshot(page, 'pipeline-sorted', scheme);
+        }
+        // A to Z starts at a real company: blanks wait at the end.
+        await table.getByRole('button', { name: 'Company', exact: true }).press('Enter');
+        await expect(firstCompany).not.toHaveText('Needs company');
+        await expectAllHandled(page);
+      });
     });
   }
 }

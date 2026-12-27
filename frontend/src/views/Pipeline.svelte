@@ -5,6 +5,7 @@
   import BulkBar from '../components/BulkBar.svelte';
   import PasteJob from '../components/PasteJob.svelte';
   import RowActions from '../components/RowActions.svelte';
+  import SortHeading from '../components/SortHeading.svelte';
   import StageChips from '../components/StageChips.svelte';
   import StageControl from '../components/StageControl.svelte';
   import UndoToast from '../components/UndoToast.svelte';
@@ -23,6 +24,7 @@
   import { filterRows, prune, toggle, waitsForReview, type RowFilter } from '../lib/selection';
   import { api } from '../lib/api';
   import { errorMessage } from '../lib/errors';
+  import { loadSort, nextSort, saveSort, sortRows, type SortColumn } from '../lib/sortRows';
   import { applicationsStore } from '../lib/stores/applications';
   import { dueStore } from '../lib/stores/due';
   import { openFiles } from '../lib/stores/filesIntent';
@@ -183,16 +185,25 @@
   const drafting = $derived(
     new Set([...letterJobs].filter(([, j]) => j === 'queued' || j === 'running').map(([id]) => id)),
   );
+  // The order the user picked, kept between visits (R111).
+  let sort = $state.raw(loadSort());
+  const sorted = $derived(sortRows(rows, sort));
+
+  function sortBy(column: SortColumn): void {
+    sort = nextSort(sort, column);
+    saveSort(sort);
+  }
+
   // The letter jobs matter only under "Waiting for review" (G-LCR5); read
   // elsewhere they'd keep the review queue loaded behind the job page.
-  const visible = $derived(filterRows(rows, filter, filter.waiting === true ? drafting : undefined));
+  const visible = $derived(filterRows(sorted, filter, filter.waiting === true ? drafting : undefined));
   const counts = $derived(
     rows.reduce<Record<string, number>>((acc, r) => ((acc[r.stage] = (acc[r.stage] ?? 0) + 1), acc), {}),
   );
   // Drafts waiting and letters that failed and aren't being drafted again (R99: both wait for review).
   const waitingCount = $derived(rows.filter((r) => waitsForReview(r, drafting)).length);
   // The bulk bar's rows, in table order (R12).
-  const selectedRows = $derived(rows.filter((r) => selected.has(r.id)));
+  const selectedRows = $derived(sorted.filter((r) => selected.has(r.id)));
 
   // Applications with a follow-up due now (R28): Follow up is their primary action.
   const followUpDue = $derived(
@@ -411,6 +422,7 @@
       onrowclick={rowClick}
       initialScrollTop={tableScroll}
       onscrolltop={(t) => (tableScroll = t)}
+      order="{sort.column} {sort.descending ? 'down' : 'up'}"
     >
       {#snippet header()}
         <span role="columnheader">
@@ -422,11 +434,11 @@
             onchange={toggleAllShown}
           />
         </span>
-        <span role="columnheader">Company</span>
-        <span role="columnheader">Role</span>
-        <span role="columnheader" class="col-location">Location</span>
-        <span role="columnheader">Stage</span>
-        <span role="columnheader">Added</span>
+        <SortHeading column="company" label="Company" {sort} onsort={sortBy} />
+        <SortHeading column="role" label="Role" {sort} onsort={sortBy} />
+        <SortHeading column="location" label="Location" {sort} onsort={sortBy} />
+        <SortHeading column="stage" label="Stage" {sort} onsort={sortBy} />
+        <SortHeading column="added" label="Added" {sort} onsort={sortBy} />
         <span role="columnheader" class="col-notes">Notes</span>
         <span role="columnheader" class="actions">Actions</span>
       {/snippet}
@@ -540,7 +552,8 @@
     .apps :global(.grid-row) {
       grid-template-columns: 2.25rem minmax(0, 1.2fr) minmax(0, 1.6fr) 9rem 6.5rem 10.5rem;
     }
-    .col-location {
+    /* The heading is SortHeading's. */
+    .apps :global(.col-location) {
       display: none;
     }
   }

@@ -108,6 +108,7 @@ const chip = (name: RegExp): HTMLElement =>
 describe('R47 a click on a row opens its job page', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
     listeners.clear();
     navigate('pipeline');
     api.listApplications.mockResolvedValue(rows);
@@ -175,6 +176,7 @@ describe('R47 a click on a row opens its job page', () => {
 describe('R50 the job page', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
     listeners.clear();
     navigate('pipeline');
     api.listApplications.mockResolvedValue(rows);
@@ -226,6 +228,30 @@ describe('R50 the job page', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Acme · Role 1' })).toBeInTheDocument();
   });
 
+  it('R111: Back returns to the same order and place', async () => {
+    const user = userEvent.setup();
+    render(Pipeline);
+    await rowOf('Acme');
+    const byCompany = screen.getByText('Company', { selector: 'button' });
+    await user.click(byCompany);
+    await user.click(byCompany);
+    const viewport = screen.getByTestId('virtual-viewport');
+    viewport.scrollTop = 180;
+    await fireEvent.scroll(viewport);
+    const shown = (): (string | null)[] =>
+      [...screen.getByTestId('virtual-viewport').querySelectorAll('[data-id]')].map((c) => c.getAttribute('data-id'));
+    const before = shown();
+    expect(before.slice(0, 3)).toEqual(['2', '40', '39']); // Globex, Company 40, Company 39
+
+    await user.click(cell(await rowOf('Company 39'), ADDED));
+    await screen.findByRole('heading', { level: 1, name: 'Company 39 · Role 39' });
+    await user.click(screen.getByRole('button', { name: '← Back to Pipeline' }));
+
+    expect(await screen.findByRole('columnheader', { name: 'Company' })).toHaveAttribute('aria-sort', 'descending');
+    expect(screen.getByTestId('virtual-viewport').scrollTop).toBe(180);
+    expect(shown()).toEqual(before);
+  });
+
   it('Back restores the filter, the search, the selection and the scroll', async () => {
     const user = userEvent.setup();
     render(Pipeline);
@@ -272,6 +298,7 @@ describe('R50 the job page', () => {
 describe('R51 leaving with unsaved changes asks first', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
     listeners.clear();
     navigate('pipeline');
     api.listApplications.mockResolvedValue(rows);
@@ -394,6 +421,7 @@ describe('R51 leaving with unsaved changes asks first', () => {
 describe('R26 the materials choice is set on the job page (D69)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
     listeners.clear();
     navigate('pipeline');
     api.listApplications.mockResolvedValue(rows);

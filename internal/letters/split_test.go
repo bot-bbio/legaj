@@ -31,7 +31,7 @@ func TestR91_SplitsGreetingFourParagraphsSignOff(t *testing.T) {
 		"greeting with colon": strings.Replace(v1Letter, "Dear Hiring Team,", "To the Acme team:", 1),
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, reason := letters.SplitLetter(text)
+			got, reason := letters.SplitLetter(text, "Ada Lovelace")
 			w := want
 			if name == "greeting with colon" {
 				w.Salutation = "To the Acme team:"
@@ -51,7 +51,7 @@ func TestR91_SplitsGreetingFourParagraphsSignOff(t *testing.T) {
 		"empty":                     {" \n\n ", "empty"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got, reason := letters.SplitLetter(c.text); !strings.Contains(reason, c.reason) {
+			if got, reason := letters.SplitLetter(c.text, "Ada Lovelace"); !strings.Contains(reason, c.reason) {
 				t.Fatalf("split = %+v, reason %q; want a reason naming %q", got, reason, c.reason)
 			}
 		})

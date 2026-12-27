@@ -79,7 +79,7 @@ type drafter func(ctx context.Context, job evalJob) (text, split string, err err
 // splitOf is "ok" when text splits into a greeting, four paragraphs and a
 // sign-off (R91), else "failed".
 func splitOf(text string) string {
-	if _, reason := letters.SplitLetter(text); reason != "" {
+	if _, reason := letters.SplitLetter(text, ""); reason != "" {
 		return "failed"
 	}
 	return "ok"

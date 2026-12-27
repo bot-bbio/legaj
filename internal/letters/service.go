@@ -220,7 +220,7 @@ func (s *Service) attempt(ctx context.Context, app store.Application, p profile.
 	if err != nil {
 		return Draft{}, "", "", err
 	}
-	d, reason = SplitLetter(resp.Text)
+	d, reason = SplitLetter(resp.Text, p.FullName)
 	if reason != "" {
 		return Draft{}, "", reason, nil
 	}

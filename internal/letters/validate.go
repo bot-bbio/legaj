@@ -16,18 +16,41 @@ import (
 // maxGreeting is the longest line SplitLetter takes for a greeting.
 const maxGreeting = 120
 
+// A letter header above the greeting, which the model may copy from the
+// template, is at most maxHeader lines of at most maxHeaderLine runes
+// (G-L7).
+const (
+	maxHeader     = 8
+	maxHeaderLine = 80
+)
+
+// greetingStart is how a greeting the splitter looks past a header for
+// begins.
+var greetingStart = regexp.MustCompile(`(?i)^(dear|to|hello|hi|greetings)\b`)
+
+// fenceLine is a Markdown code fence, with or without a language; heading
+// is a Markdown heading's leading marks (G-LCR7).
+var (
+	fenceLine = regexp.MustCompile("^```[A-Za-z]*$")
+	heading   = regexp.MustCompile(`^#{1,6}\s+`)
+	emphasis  = strings.NewReplacer("**", "", "__", "")
+)
+
 // SplitLetter splits a plain-text letter into its parts (R91): a greeting
 // line, exactly four paragraphs separated by blank lines (the opening, two
 // body paragraphs and the closing) and the sign-off phrase. The name V1's
 // prompt asks for after "Sincerely," is dropped, since LeGaJ prints the
-// profile's name (R72); anything else after the sign-off is refused. A
-// paragraph's lines are joined into one. It returns the reason the text
-// doesn't split, or "".
-func SplitLetter(text string) (Draft, string) {
+// profile's name (R72): fullName as written first, whatever it holds
+// ("Jane Doe, PMP"), else a line that looks like a name. Anything else
+// after the sign-off is refused. A header above the greeting goes too, and
+// so do Markdown's code fences, emphasis and heading marks. A paragraph's
+// lines are joined into one. It returns the reason the text doesn't split,
+// or "".
+func SplitLetter(text, fullName string) (Draft, string) {
 	var blocks [][]string // runs of non-blank lines
 	var cur []string
 	for line := range strings.SplitSeq(text, "\n") {
-		if line = strings.TrimSpace(line); line != "" { // TrimSpace drops a CRLF's \r too
+		if line = plainLine(line); line != "" {
 			cur = append(cur, line)
 			continue
 		}
@@ -41,11 +64,11 @@ func SplitLetter(text string) (Draft, string) {
 	if len(blocks) == 0 {
 		return Draft{}, "it was empty."
 	}
-	signOff, blocks, reason := splitSignOff(blocks)
+	signOff, blocks, reason := splitSignOff(blocks, fullName)
 	if reason != "" {
 		return Draft{}, reason
 	}
-	if len(blocks) == 0 || !isGreeting(blocks[0][0]) {
+	if blocks = dropHeader(blocks); len(blocks) == 0 || !isGreeting(blocks[0][0]) {
 		return Draft{}, "it didn't start with a greeting line such as \"Dear Hiring Team,\"."
 	}
 	greeting := blocks[0][0]
@@ -62,9 +85,47 @@ func SplitLetter(text string) (Draft, string) {
 	return Draft{Salutation: greeting, Opening: paras[0], Body: paras[1:3], Closing: paras[3], SignOff: signOff}, ""
 }
 
+// plainLine is one line of a reply, trimmed (a CRLF's \r too), as plain
+// text: a code fence line is blank, and emphasis and heading marks go.
+func plainLine(line string) string {
+	line = strings.TrimSpace(line)
+	if fenceLine.MatchString(line) {
+		return ""
+	}
+	return strings.TrimSpace(heading.ReplaceAllString(emphasis.Replace(line), ""))
+}
+
+// dropHeader drops a letter header above the greeting, since LeGaJ prints
+// its own (R72): up to maxHeader short lines (a date, an address, the
+// template's placeholders) above a line that opens like a greeting. Blocks
+// that start with a greeting, or whose lines above one aren't a header,
+// are returned as they are.
+func dropHeader(blocks [][]string) [][]string {
+	if len(blocks) == 0 || isGreeting(blocks[0][0]) {
+		return blocks
+	}
+	seen := 0
+	for b, block := range blocks {
+		for l, line := range block {
+			if isGreeting(line) && greetingStart.MatchString(line) {
+				return append([][]string{block[l:]}, blocks[b+1:]...)
+			}
+			if seen++; seen > maxHeader || utf8.RuneCountInString(line) > maxHeaderLine {
+				return blocks
+			}
+		}
+	}
+	return blocks
+}
+
 // splitSignOff takes the sign-off, and the name after it, off the end of
-// the letter's blocks.
-func splitSignOff(blocks [][]string) (string, [][]string, string) {
+// the letter's blocks. The profile's own name, fullName, is matched as
+// written, spacing and case aside, before a line that looks like a name.
+func splitSignOff(blocks [][]string, fullName string) (string, [][]string, string) {
+	fullName = strings.Join(strings.Fields(fullName), " ")
+	own := func(s string) bool {
+		return fullName != "" && strings.EqualFold(strings.Join(strings.Fields(s), " "), fullName)
+	}
 	var tail []string // the last three lines, last first
 	for b := len(blocks) - 1; b >= 0 && len(tail) < 3; b-- {
 		for l := len(blocks[b]) - 1; l >= 0 && len(tail) < 3; l-- {
@@ -76,6 +137,10 @@ func splitSignOff(blocks [][]string) (string, [][]string, string) {
 	switch {
 	case isSignOff(tail[0]):
 		signOff, cut = tail[0], 1
+	case own(tail[0]) && len(tail) > 1 && isSignOff(tail[1]): // "Sincerely," then "Jane Doe, PMP"
+		signOff, cut = tail[1], 2
+	case found && isSignOff(phrase+",") && own(name): // "Sincerely, Jane Doe, PMP"
+		signOff, cut = phrase+",", 1
 	case found && isSignOff(phrase+",") && isName(name): // "Sincerely, Ada Lovelace"
 		signOff, cut = phrase+",", 1
 	case isName(tail[0]) && len(tail) > 1 && isSignOff(tail[1]):

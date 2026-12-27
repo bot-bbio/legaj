@@ -100,8 +100,9 @@ type promptProfile struct {
 
 // promptExperience and promptProject (projects and Research entries)
 // leave an entry's tags out of the PROFILE block: tags choose what a
-// letter features, in Go (R94), and are never sent (R92). The outer field
-// hides the embedded one and stays nil.
+// letter features, in Go (R94), and are never sent (R92). A project's link
+// stays out too, as promptProfile's do (G-L8). Each outer field hides the
+// embedded one and stays empty.
 type promptExperience struct {
 	profile.Experience
 	Tags []string `json:"tags,omitempty"`
@@ -110,6 +111,7 @@ type promptExperience struct {
 type promptProject struct {
 	profile.Project
 	Tags []string `json:"tags,omitempty"`
+	Link string   `json:"link,omitempty"`
 }
 
 // stripMarkers removes every marker-shaped run from untrusted text, to a

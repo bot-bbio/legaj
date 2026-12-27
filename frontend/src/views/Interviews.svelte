@@ -17,6 +17,7 @@
   import QuestionsPanel from '../components/QuestionsPanel.svelte';
   import RoundEditor from '../components/RoundEditor.svelte';
   import SendWith from '../components/SendWith.svelte';
+  import SubTabs from '../components/SubTabs.svelte';
   import { api, type FollowupKind, type RoundView } from '../lib/api';
   import { errorMessage } from '../lib/errors';
   import { FollowupSession, followupKey } from '../lib/followups.svelte';
@@ -42,6 +43,11 @@
   // Gmail names the account the drafts open in (R107); none until it loads.
   const account = $derived($gmailAccountStore.status === 'ready' ? $gmailAccountStore.data : '');
   const myZone = userZone();
+
+  // Follow-ups says how many are due.
+  const tabs = $derived(
+    INTERVIEWS_TABS.map((t) => (t.id === 'followups' && due.length > 0 ? { ...t, label: `${t.label} (${due.length})` } : t)),
+  );
 
   const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -116,18 +122,7 @@
 {/if}
 {#if failure}<p class="error" role="alert">{failure}</p>{/if}
 
-<div class="tabs" role="tablist" aria-label="Interviews sections">
-  {#each INTERVIEWS_TABS as t (t.id)}
-    <button
-      type="button"
-      role="tab"
-      id="interviews-tab-{t.id}"
-      aria-selected={tab === t.id}
-      aria-controls="interviews-panel"
-      onclick={() => (tab = t.id)}>{t.label}{t.id === 'followups' && due.length > 0 ? ` (${due.length})` : ''}</button
-    >
-  {/each}
-</div>
+<SubTabs {tabs} selected={tab} name="interviews" label="Interviews sections" onselect={(id) => (tab = id)} />
 
 {#snippet card(r: RoundView)}
   <article class="card round" aria-label="{r.company || 'Untitled'} {kindLabel(r.kind)} interview">
@@ -285,7 +280,7 @@
   }
   .followups-head {
     display: flex;
-    align-items: flex-end;
+    align-items: flex-start;
     justify-content: space-between;
     gap: 1rem;
     margin-bottom: 0.75rem;

@@ -6,6 +6,7 @@
    * follow-up composer.
    */
   import StageControl from '../../components/StageControl.svelte';
+  import SubTabs from '../../components/SubTabs.svelte';
   import type { ApplicationRow } from '../../lib/api';
   import { JOB_SECTIONS, openJob, type JobRoute, type JobSection } from '../../lib/stores/route';
   import Answers from './Answers.svelte';
@@ -51,18 +52,7 @@
     </header>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
 
-    <div class="tabs" role="tablist" aria-label="Job sections">
-      {#each JOB_SECTIONS as s (s.id)}
-        <button
-          type="button"
-          role="tab"
-          id="job-tab-{s.id}"
-          aria-selected={route.section === s.id}
-          aria-controls="job-panel"
-          onclick={() => show(s.id)}>{s.label}</button
-        >
-      {/each}
-    </div>
+    <SubTabs tabs={JOB_SECTIONS} selected={route.section} name="job" label="Job sections" onselect={show} />
 
     <div role="tabpanel" id="job-panel" aria-labelledby="job-tab-{route.section}">
       {#if route.section === 'details'}

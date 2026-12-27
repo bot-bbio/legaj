@@ -130,3 +130,56 @@ for (const viewport of VIEWPORTS) {
     });
   }
 }
+
+test.describe('Interviews at 1280×720', () => {
+  test.use({ viewport: VIEWPORTS[0] });
+
+  test('R116: the paragraph and Send with start at the same height', async ({ page }) => {
+    await openInterviews(page);
+    await page.getByRole('tab', { name: 'Follow-ups (2)' }).click();
+    const panel = page.getByRole('tabpanel', { name: 'Follow-ups (2)' });
+    // Gmail's extra field makes Send with its tallest.
+    await panel.getByRole('combobox', { name: /^Send with/ }).selectOption('gmail');
+    await expect(panel.getByRole('textbox', { name: 'Gmail address' })).toBeVisible();
+    const paragraph = await panel.getByText(/^LeGaJ opens a draft in your mail client/).boundingBox();
+    const sendWith = await panel.getByText('Send with', { exact: true }).boundingBox();
+    expect(paragraph && sendWith && Math.abs(paragraph.y - sendWith.y)).toBeLessThanOrEqual(1);
+    await expectAllHandled(page);
+  });
+
+  test("R116: a 120-character company doesn't widen the round editor", async ({ page }) => {
+    const data = baseData(5);
+    const [first] = data.applications;
+    if (!first) throw new Error('fixture has no applications');
+    first.company = 'International Cooperative of Long Names '.repeat(3).trim().padEnd(120, 's');
+    await installFakeBackend(page, data);
+    await page.goto('/');
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: /^Interviews/ }).click();
+    await page.getByRole('button', { name: 'Add round' }).click();
+    const form = page.getByRole('form', { name: 'Interview round' });
+    const picker = form.getByRole('combobox', { name: 'Application' });
+    await picker.selectOption({ index: 1 });
+    const [formBox, pickerBox] = await Promise.all([form.boundingBox(), picker.boundingBox()]);
+    if (!formBox || !pickerBox) throw new Error('the round editor is not laid out');
+    expect(pickerBox.x + pickerBox.width).toBeLessThanOrEqual(formBox.x + formBox.width - 8);
+    expect(await form.evaluate((f) => f.scrollWidth - f.clientWidth)).toBe(0);
+    expect(await horizontalOverflow(page)).toEqual([]);
+    await expectAllHandled(page);
+  });
+
+  test('R116: choosing a sub-tab moves no other sub-tab', async ({ page }) => {
+    await openInterviews(page);
+    const tabs = page.getByRole('tablist', { name: 'Interviews sections' }).getByRole('tab');
+    const places = (): Promise<number[][]> =>
+      tabs.evaluateAll((all) => all.map((t) => [t.getBoundingClientRect().x, t.getBoundingClientRect().width]));
+    const before = await places();
+    expect(before).toHaveLength(3);
+    for (const tab of await tabs.all()) {
+      await tab.click();
+      await expect(tab).toHaveAttribute('aria-selected', 'true');
+      expect(await tab.evaluate((t) => getComputedStyle(t).fontWeight)).toBe('600');
+      expect(await places()).toEqual(before);
+    }
+    await expectAllHandled(page);
+  });
+});

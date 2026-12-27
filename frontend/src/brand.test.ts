@@ -188,7 +188,7 @@ describe('R76 tokens', () => {
     expect(unknown).toEqual([]);
   });
 
-  it('every stage has a fill: Blue (Sky when dark) at 40, 60, 80 and 100 % up to Interviewing, then Sun Amber for Offer', () => {
+  it('every stage has a fill: Blue at 40, 60, 80 and 100 % (Sky when dark, its first two lifted off the card), then Sun Amber for Offer', () => {
     const mix = (fg: string, bg: string, share: number): number[] =>
       [1, 3, 5].map((i) => Math.round(share * parseInt(fg.slice(i, i + 2), 16) + (1 - share) * parseInt(bg.slice(i, i + 2), 16)));
     const channels = (hex: string): number[] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
@@ -203,17 +203,39 @@ describe('R76 tokens', () => {
       const light = channels(token(`stage-${stage}`, 'light'));
       const dark = channels(token(`stage-${stage}`, 'dark'));
       mix('#1f5fbf', '#ffffff', share).forEach((c, i) => expect(Math.abs((light[i] ?? -9) - c), `${stage} light`).toBeLessThanOrEqual(1));
+      // Night's cards are lighter than its page, so Lead and Ready are picked by hand (R108).
+      if (stage === 'lead' || stage === 'ready') continue;
       mix('#7fb0ff', '#15191f', share).forEach((c, i) => expect(Math.abs((dark[i] ?? -9) - c), `${stage} dark`).toBeLessThanOrEqual(1));
     }
     expect(token('stage-offer', 'light').toLowerCase()).toBe('#ffb43a');
     expect(token('stage-offer', 'dark').toLowerCase()).toBe('#ffb43a');
   });
 
+  it('R108: Daylight and Night hold the values the user picked', () => {
+    const picked: Record<string, [string, string]> = {
+      bg: ['#e4edfb', '#15191f'], // Mist, Night
+      surface: ['#ffffff', '#252c36'],
+      hover: ['#dbe6f8', '#323c4a'],
+      'accent-soft': ['#cfe0fa', '#263d63'],
+      border: ['#9db7de', '#4b586b'],
+      text: ['#1c2430', '#f1f4f9'],
+      muted: ['#4a5668', '#b3bdca'],
+      accent: ['#1f5fbf', '#7fb0ff'],
+      danger: ['#a51d13', '#ff8a7a'],
+    };
+    for (const [name, [light, dark]] of Object.entries(picked)) {
+      expect(token(name, 'light').toLowerCase(), `--${name} in Daylight`).toBe(light);
+      expect(token(name, 'dark').toLowerCase(), `--${name} in Night`).toBe(dark);
+    }
+    expect(token('stage-lead', 'dark').toLowerCase()).toBe('#54709f');
+    expect(token('stage-ready', 'dark').toLowerCase()).toBe('#6385bb');
+  });
+
   it("the brand's colours are the brand docs' (R76, D58)", () => {
     expect(token('text', 'light').toLowerCase()).toBe('#1c2430'); // Ink
     expect(token('accent', 'light').toLowerCase()).toBe('#1f5fbf'); // LeGaJ Blue
     expect(token('accent', 'dark').toLowerCase()).toBe('#7fb0ff'); // Sky
-    expect(token('accent-soft', 'light').toLowerCase()).toBe('#e4edfb'); // Mist
+    expect(token('bg', 'light').toLowerCase()).toBe('#e4edfb'); // Mist (R108)
     expect(token('bg', 'dark').toLowerCase()).toBe('#15191f'); // Night
     expect(token('sun', 'light').toLowerCase()).toBe('#ffb43a'); // Sun Amber
     expect(token('tile', 'light').toLowerCase()).toBe('#1f5fbf');

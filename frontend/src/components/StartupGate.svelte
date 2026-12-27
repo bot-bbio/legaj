@@ -130,7 +130,7 @@
     cursor: pointer;
   }
   button.secondary {
-    background: transparent;
+    background: var(--surface);
     color: var(--text);
     border-color: var(--border);
   }

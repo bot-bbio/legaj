@@ -88,7 +88,7 @@ Your **profile** is what every letter and answer is written from: about you (wit
 
 ### Settings and Help
 
-**Settings** holds your Gemini key; the **Models** LeGaJ uses (Automatic, or your own order with each model on or off); your save folder; appearance; default materials; follow-up timing; **Skip review**; the update check; **Start LeGaJ with Windows**; the browser clipper; and **Run setup again**.
+**Settings** holds your Gemini key; the **Models** LeGaJ uses (Automatic, or your own order with each model on or off); your save folder; default materials; follow-up timing; **Skip review**; the update check; **Start LeGaJ with Windows**; the browser clipper; and **Run setup again**.
 
 **Help** has a short guide to applying in batches, the clipper, your files, troubleshooting and where LeGaJ keeps its data, privacy, the AI disclaimer, the license and credits.
 
@@ -100,7 +100,7 @@ LeGaJ is a single Windows executable built with [Wails](https://wails.io) v2: a 
 frontend/            Svelte 5 + strict TypeScript UI
   src/lib/api.ts       the only door to Go (generated, typed bindings)
   src/lib/stores/      entity stores: load on use, refetch on Go's change events
-  src/style.css        the brand theme: colour tokens for light and dark, Manrope headings
+  src/style.css        the brand theme: colour tokens (Daylight; Night kept for 3.1), Manrope headings
 main.go, *_api.go    the bound API objects (one per screen); errors are user-safe
 internal/
   core/              boots everything and wires the services

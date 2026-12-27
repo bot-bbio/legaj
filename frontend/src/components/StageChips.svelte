@@ -70,7 +70,11 @@
   }
   .chip[aria-pressed='true'] {
     border-color: var(--accent);
-    background: var(--accent-soft);
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  .chip[aria-pressed='true'] .n {
+    color: inherit;
   }
   .n {
     color: var(--muted);

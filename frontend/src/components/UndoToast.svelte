@@ -66,6 +66,7 @@
     box-shadow: 0 6px 24px rgb(0 0 0 / 0.25);
   }
   .toast .secondary {
+    background: transparent;
     color: var(--bg);
     border-color: var(--bg);
   }

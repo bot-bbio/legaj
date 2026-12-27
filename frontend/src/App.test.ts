@@ -95,10 +95,10 @@ describe('R18 clipper banner in the shell', () => {
   });
 });
 
-describe('R76 appearance', () => {
-  it('the saved appearance takes over once the database is ready', async () => {
+describe('R108 one look in 3.0', () => {
+  it('shows Daylight although Dark is saved (D120)', async () => {
     delete document.documentElement.dataset.theme;
     await mainNav();
-    await vi.waitFor(() => expect(document.documentElement.dataset.theme).toBe('dark'));
+    await vi.waitFor(() => expect(document.documentElement.dataset.theme).toBe('light'));
   });
 });

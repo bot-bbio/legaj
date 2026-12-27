@@ -1,15 +1,18 @@
 /**
- * The brand theme's mode (R76, D53). Settings › Appearance picks System,
- * Light or Dark. style.css gives every colour token a light and a dark
- * value and lets `color-scheme` choose between them, so System follows
- * Windows with no script at all; Light and Dark pin a mode through
- * `data-theme` on <html>.
+ * The brand theme's mode (R76, R108). LeGaJ 3.0 has one look, Daylight:
+ * night mode waits for 3.1 (D120), so NIGHT_MODE is off and every stored
+ * choice shows as Light. With it on, System, Light and Dark work as before:
+ * style.css gives every colour token two values and `color-scheme` chooses
+ * between them, through `data-theme` on <html>.
  */
 import { api } from './api';
 
+/** On, this brings night mode back, with Settings' Appearance choice (3.1, D120). */
+export const NIGHT_MODE: boolean = false;
+
 export type Appearance = 'system' | 'light' | 'dark';
 
-/** The choices, in the order Settings shows them. */
+/** The choices, in the order Settings shows them once night mode is on. */
 export const APPEARANCES: readonly { id: Appearance; label: string }[] = [
   { id: 'system', label: 'System' },
   { id: 'light', label: 'Light' },
@@ -28,16 +31,22 @@ export function toAppearance(value: unknown): Appearance {
 /**
  * Shows the app in the given mode, and the window's title bar with it. A
  * title bar that can't follow keeps Windows' own theme; the app's colours
- * change regardless.
+ * change regardless. With night mode off the mode is always Light, and the
+ * remembered choice is left alone, for when it's back.
  */
-export function applyAppearance(value: unknown, root: HTMLElement = document.documentElement): Appearance {
-  const appearance = toAppearance(value);
+export function applyAppearance(
+  value: unknown,
+  root: HTMLElement = document.documentElement,
+  nightMode: boolean = NIGHT_MODE,
+): Appearance {
+  const appearance = nightMode ? toAppearance(value) : 'light';
   root.dataset.theme = appearance;
   try {
     api.setWindowTheme(appearance);
   } catch {
     // Not in LeGaJ's window: there's no title bar to theme.
   }
+  if (!nightMode) return appearance;
   try {
     localStorage.setItem(STORAGE_KEY, appearance);
   } catch {

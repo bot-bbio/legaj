@@ -11,7 +11,7 @@
  * assertions into `toEqual([])` and widen the matrix to every viewport and
  * scheme.
  */
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from './test';
 
 import { expectAllHandled, installFakeBackend } from './fake-backend';
 import { baseData } from './fixtures';

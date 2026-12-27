@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test';
 
 import { expectAllHandled, installFakeBackend } from './fake-backend';
 import { baseData } from './fixtures';

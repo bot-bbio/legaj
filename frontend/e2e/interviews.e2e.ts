@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './test';
 
 import type { DueView } from '../src/lib/api';
 import { expectAllHandled, installFakeBackend } from './fake-backend';

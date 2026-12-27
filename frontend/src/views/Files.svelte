@@ -338,7 +338,7 @@
     gap: 0.35rem;
   }
   .chip[aria-pressed='false'] {
-    background: transparent;
+    background: var(--surface);
     color: var(--text);
     border-color: var(--border);
   }

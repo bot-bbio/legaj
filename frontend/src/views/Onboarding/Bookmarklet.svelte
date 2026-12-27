@@ -106,7 +106,7 @@
     padding: 0.45rem 0.9rem;
     border-radius: 6px;
     border: 1px solid var(--border);
-    background: transparent;
+    background: var(--surface);
     color: var(--text);
     cursor: pointer;
   }

@@ -3,7 +3,7 @@
  * only by accent text and an underline of at most 3 px, with no background
  * box, border or separator, and there's no sidebar.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './test';
 
 import { expectAllHandled, installFakeBackend } from './fake-backend';
 import { baseData } from './fixtures';
@@ -92,8 +92,9 @@ function expectMarkedOnly(styles: TabStyle[], current: string, accentColor: stri
 }
 
 for (const scheme of SCHEMES) {
+  test.describe(scheme, () => {
+  test.use({ colorScheme: scheme });
   test(`R44: the current tab is marked only by accent text and a thin underline (${scheme})`, async ({ page }) => {
-    await page.emulateMedia({ colorScheme: scheme });
     await installFakeBackend(page, baseData(5));
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1, name: "Let's get a job!" })).toBeVisible();
@@ -104,6 +105,7 @@ for (const scheme of SCHEMES) {
     await expect(page.getByRole('heading', { level: 1, name: 'Pipeline' })).toBeVisible();
     expectMarkedOnly(await tabStyles(page), 'Pipeline', accentColor);
     await expectAllHandled(page);
+  });
   });
 }
 

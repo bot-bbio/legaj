@@ -1,15 +1,12 @@
 /**
  * The brand theme in a real browser (R76). jsdom can't resolve
- * `light-dark()` or load a font, so the modes and Manrope are checked
+ * `light-dark()` or load a font, so Daylight and Manrope are checked
  * here, in Edge, against the production build.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { DAYLIGHT, expect, test, type Locator, type Page } from './test';
 
 import { expectAllHandled, installFakeBackend } from './fake-backend';
 import { baseData } from './fixtures';
-
-const LIGHT_BG = 'rgb(247, 248, 250)';
-const NIGHT = 'rgb(21, 25, 31)';
 
 async function open(page: Page, appearance: string): Promise<void> {
   const data = baseData(5);
@@ -23,30 +20,37 @@ async function open(page: Page, appearance: string): Promise<void> {
 const background = (page: Page): Promise<string> =>
   page.evaluate(() => getComputedStyle(document.body).backgroundColor);
 
-for (const [scheme, want] of [
-  ['light', LIGHT_BG],
-  ['dark', NIGHT],
-] as const) {
-  test(`R76: System follows Windows (${scheme})`, async ({ page }) => {
-    await page.emulateMedia({ colorScheme: scheme });
-    await open(page, 'system');
-    await expect.poll(() => background(page)).toBe(want);
-    await expectAllHandled(page);
-  });
+for (const windows of ['light', 'dark'] as const) {
+  for (const stored of ['system', 'light', 'dark']) {
+    test(`R108: Daylight when Windows is ${windows} and the stored choice is ${stored}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: windows });
+      await open(page, stored);
+      await expect.poll(() => background(page)).toBe(DAYLIGHT);
+      await expectAllHandled(page);
+    });
+  }
 }
 
-for (const [appearance, scheme, want] of [
-  ['dark', 'light', NIGHT],
-  ['light', 'dark', LIGHT_BG],
-] as const) {
-  test(`R76: ${appearance} holds when Windows is ${scheme}`, async ({ page }) => {
-    await page.emulateMedia({ colorScheme: scheme });
-    await open(page, appearance);
-    await expect.poll(() => background(page)).toBe(want);
-    await expect(page.getByRole('radio', { name: appearance === 'dark' ? 'Dark' : 'Light' })).toBeChecked();
-    await expectAllHandled(page);
-  });
-}
+test('R108: fields, secondary buttons and chips have their fills', async ({ page }) => {
+  const WHITE = 'rgb(255, 255, 255)';
+  const BLUE = 'rgb(31, 95, 191)';
+  const BORDER = 'rgb(157, 183, 222)';
+  const look = (l: Locator): Promise<{ fill: string; border: string; text: string }> =>
+    l.evaluate((e) => {
+      const s = getComputedStyle(e);
+      return { fill: s.backgroundColor, border: s.borderTopColor, text: s.color };
+    });
+  await open(page, 'system');
+  for (const quiet of [page.getByLabel('New API key'), page.getByLabel(/^Follow up after/), page.getByRole('button', { name: 'Run setup again' })]) {
+    expect(await look(quiet)).toMatchObject({ fill: WHITE, border: BORDER });
+  }
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Pipeline' }).click();
+  expect(await look(page.getByRole('searchbox', { name: 'Search' }))).toMatchObject({ fill: WHITE, border: BORDER });
+  const chips = page.getByRole('group', { name: 'Show' });
+  expect(await look(chips.getByRole('button', { name: /^Lead/ }))).toMatchObject({ fill: WHITE, border: BORDER });
+  expect(await look(chips.getByRole('button', { name: /^All/ }))).toEqual({ fill: BLUE, border: BLUE, text: WHITE });
+  await expectAllHandled(page);
+});
 
 test('R76: headings and the wordmark are Manrope ExtraBold, from the bundled font', async ({ page }) => {
   await open(page, 'system');

@@ -51,6 +51,8 @@ export interface FakeData {
   questions: Record<number, string[]>;
   /** The save folder's listing (R58). */
   files: FileListing;
+  /** The Gmail account drafts open in, which the open button names (R107); "" for none. */
+  gmailAccount: string;
 }
 
 /** Installs the fake before any page script runs. */
@@ -120,6 +122,7 @@ export async function installFakeBackend(page: Page, data: FakeData): Promise<vo
       AnswersAPI: { Bank: () => d.bank, List: () => [] },
       FollowupsAPI: {
         Due: () => d.due,
+        GmailAccount: () => d.gmailAccount,
         // A fresh draft, answering the due item its kind and round answer (R84).
         Draft: (kind, appId, roundId) => ({
           kind,

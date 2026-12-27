@@ -271,6 +271,8 @@ export const api = {
     FollowupsAPI.OpenCompose(followups.DraftInput.createFrom(d), client),
   logFollowup: (d: FollowupInput, status: 'sent' | 'skipped'): Promise<void> =>
     FollowupsAPI.Log(followups.DraftInput.createFrom(d), status),
+  /** The Gmail account a draft opens in, as its link names it (R89, R107); "" for none. */
+  gmailAccount: (): Promise<string> => FollowupsAPI.GmailAccount(),
 
   interviewLists: (): Promise<RoundLists> => InterviewsAPI.Lists(),
   addRound: (r: RoundInput): Promise<RoundView> => InterviewsAPI.Add(interviews.RoundInput.createFrom(r)),

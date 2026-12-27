@@ -107,6 +107,17 @@ func (f *FollowupsAPI) OpenCompose(in followups.DraftInput, client string) error
 	return f.app.public("FollowupsAPI.OpenCompose", c.Opener.OpenURL(link))
 }
 
+// GmailAccount is the account the open button names (R107): exactly the
+// one OpenCompose puts in a Gmail link (R89), "" for none, so the button
+// and the link never disagree. A read that fails is no account, as there.
+func (f *FollowupsAPI) GmailAccount() (string, error) {
+	c, svc, err := f.app.services()
+	if err != nil {
+		return "", err
+	}
+	return f.gmailAccount(c, svc), nil
+}
+
 // gmailAccount is the account a Gmail draft opens in (R89): the Gmail
 // address setting, else a Gmail profile email. A read it needs that fails
 // counts as no account, so the draft opens as it did before the selector:

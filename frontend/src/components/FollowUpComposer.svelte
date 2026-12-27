@@ -27,13 +27,16 @@
     isKind,
     kindName,
   } from '../lib/followups.svelte';
-  import { mailClient, mailClientInfo } from '../lib/stores/mailClient';
+  import { gmailAccountStore } from '../lib/stores/gmailAccount';
+  import { mailClient, mailClientInfo, openAction } from '../lib/stores/mailClient';
 
   let { session, due, open = false }: { session: FollowupSession; due: DueView; open?: boolean } = $props();
 
   const key = $derived(followupKey(due));
   const draft = $derived(session.drafts[key]);
-  const action = $derived(mailClientInfo($mailClient).action);
+  // Gmail names the account it opens in (R107); none while it loads or if it can't be read.
+  const account = $derived($gmailAccountStore.status === 'ready' ? $gmailAccountStore.data : '');
+  const action = $derived(openAction(mailClientInfo($mailClient), account));
   const context = $derived(followupContext(due, session.isStarted(due)));
   const id = $props.id();
 
@@ -218,7 +221,12 @@
         {#if draft.model}<p class="muted">Rewritten by {draft.model}.</p>{/if}
       </div>
       <div class="actions">
-        <button type="button" disabled={session.busy || draft.problems.length > 0} onclick={() => session.openOne(due)}>
+        <button
+          type="button"
+          class="open"
+          disabled={session.busy || draft.problems.length > 0}
+          onclick={() => session.openOne(due)}
+        >
           {action}
         </button>
       </div>
@@ -256,6 +264,11 @@
   }
   .kind {
     max-width: 16rem;
+  }
+  /* A long Gmail address wraps inside the button (R107, R70). */
+  .open {
+    max-width: 100%;
+    overflow-wrap: anywhere;
   }
   .guide {
     display: grid;

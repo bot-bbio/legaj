@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -160,4 +161,97 @@ func TestR89_OpenComposeOpensTheNamedGmailAccount(t *testing.T) {
 	if len(opened.targets) != before {
 		t.Fatalf("a bad stored address opened %v", opened.targets[before:])
 	}
+}
+
+// TestR107_GmailAccountIsTheLinksAccount: the account the open button names
+// (R107) is exactly the one Open in Gmail puts in the link (R89), in every
+// state the link has: the setting, a Gmail profile email, a profile email
+// that isn't Gmail, settings that can't be read and a profile that can't be
+// read. A failed read is no account, never an error, as for the link.
+func TestR107_GmailAccountIsTheLinksAccount(t *testing.T) {
+	app, _, opened := newTestAppWithLaunches(t)
+	_, svc, err := app.services()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	saveProfile := func(email string) {
+		t.Helper()
+		if _, err := svc.Profile.Save(ctx, profile.Profile{FullName: "Ada Lovelace", Email: email}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saveProfile("Ada.Lovelace@gmail.com")
+	res, err := svc.Pipeline.PasteJob(ctx, pipeline.PasteInput{Company: "Acme", Role: "Dev"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := &FollowupsAPI{app: app}
+	d, err := api.Draft("custom", res.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := followups.DraftInput{Kind: d.Kind, AppID: d.AppID, RoundID: d.RoundID, Subject: "Checking in", Body: "Hello,\nThanks.", Due: d.Due}
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if err := svc.DB.Tx(ctx, func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, q, args...)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	agree := func(when, want string) {
+		t.Helper()
+		got, err := api.GmailAccount()
+		if err != nil {
+			t.Fatalf("%s: GmailAccount: %v", when, err)
+		}
+		if got != want {
+			t.Fatalf("%s: GmailAccount = %q, want %q", when, got, want)
+		}
+		before := len(opened.targets)
+		if err := api.OpenCompose(in, "gmail"); err != nil {
+			t.Fatalf("%s: OpenCompose: %v", when, err)
+		}
+		if len(opened.targets) != before+1 {
+			t.Fatalf("%s: %d links opened, want 1", when, len(opened.targets)-before)
+		}
+		link, err := url.Parse(opened.targets[before])
+		if err != nil {
+			t.Fatalf("%s: %v", when, err)
+		}
+		if inLink := link.Query().Get("authuser"); inLink != got {
+			t.Fatalf("%s: the button names %q but the link opens %q", when, got, inLink)
+		}
+	}
+
+	agree("a Gmail profile email", "Ada.Lovelace@gmail.com")
+	settingsAPI := &SettingsAPI{app: app}
+	if _, err := settingsAPI.SaveGmailAddress("ada.work@gmail.com"); err != nil {
+		t.Fatal(err)
+	}
+	agree("the setting", "ada.work@gmail.com")
+	if _, err := settingsAPI.SaveGmailAddress(""); err != nil {
+		t.Fatal(err)
+	}
+	saveProfile("ada@acme.com")
+	agree("a profile email that isn't Gmail", "")
+	saveProfile("Ada.Lovelace@gmail.com")
+	agree("the profile again", "Ada.Lovelace@gmail.com")
+
+	exec(`UPDATE settings SET value = '42' WHERE key = 'gmailAddress'`)
+	if _, err := svc.Settings.Get(ctx); err == nil {
+		t.Fatal("the corrupted setting still reads")
+	}
+	agree("unreadable settings", "")
+
+	if _, err := settingsAPI.SaveGmailAddress(""); err != nil {
+		t.Fatal(err)
+	}
+	exec(`UPDATE profile SET data = '[]' WHERE id = 1`)
+	if _, err := svc.Profile.Get(ctx); err == nil {
+		t.Fatal("the corrupted profile still reads")
+	}
+	agree("an unreadable profile", "")
 }

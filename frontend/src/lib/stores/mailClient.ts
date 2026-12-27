@@ -32,6 +32,19 @@ export const MAIL_CLIENTS: readonly MailClientInfo[] = [
 
 const KEY = 'legaj.mailClient';
 
+/**
+ * Where a draft opens, as Open all due says it: with Gmail and an account
+ * (R89), its address, since Gmail's compose page doesn't show it (R107).
+ */
+export function openTarget(info: MailClientInfo, account: string): string {
+  return info.id === 'gmail' && account !== '' ? `${info.label} as ${account}` : info.label;
+}
+
+/** The open button's text: "Open in Gmail as <account>" with an account (R107). */
+export function openAction(info: MailClientInfo, account: string): string {
+  return info.id === 'gmail' && account !== '' ? `${info.action} as ${account}` : info.action;
+}
+
 /** The client's label and its open button's text; Gmail for an unknown id. */
 export function mailClientInfo(id: string | null): MailClientInfo {
   return MAIL_CLIENTS.find((c) => c.id === id) ?? GMAIL;

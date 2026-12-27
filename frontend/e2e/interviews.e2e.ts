@@ -113,6 +113,12 @@ for (const viewport of VIEWPORTS) {
         await gmail.blur();
         await expect(item.getByRole('button', { name: 'Open in Gmail' })).toBeVisible();
         await expect(gmail).toHaveValue('alex.rivera+jobs@gmail.com');
+        // The button names the account the fake reports (R107), wrapped inside its item.
+        const open = item.getByRole('button', { name: 'Open in Gmail as alex.rivera.job.applications.1@gmail.com' });
+        await expect(open).toBeVisible();
+        const [openBox, gmailItemBox] = await Promise.all([open.boundingBox(), item.boundingBox()]);
+        if (!openBox || !gmailItemBox) throw new Error('the open button or its item is not laid out');
+        expect(openBox.x + openBox.width).toBeLessThanOrEqual(gmailItemBox.x + gmailItemBox.width + 1);
         await expect(panel.getByRole('alert')).toHaveCount(0);
         expect(await horizontalOverflow(page)).toEqual([]);
         expect(await sideColumns(page)).toEqual([]);

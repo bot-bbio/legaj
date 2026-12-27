@@ -24,7 +24,8 @@
   import { applicationsStore } from '../lib/stores/applications';
   import { dueStore } from '../lib/stores/due';
   import { INTERVIEWS_TABS, takeInterviewsIntent, type InterviewsTab } from '../lib/stores/interviewsIntent';
-  import { mailClient, mailClientInfo } from '../lib/stores/mailClient';
+  import { gmailAccountStore } from '../lib/stores/gmailAccount';
+  import { mailClient, mailClientInfo, openTarget } from '../lib/stores/mailClient';
   import { roundsStore } from '../lib/stores/rounds';
 
   // Home's "follow-ups due" opens this tab on Follow-ups (R45).
@@ -38,6 +39,8 @@
   const apps = $derived($applicationsStore.status === 'ready' ? $applicationsStore.data : []);
   const lists = $derived($roundsStore.status === 'ready' ? $roundsStore.data : { upcoming: [], past: [] });
   const due = $derived($dueStore.status === 'ready' ? $dueStore.data : []);
+  // Gmail names the account the drafts open in (R107); none until it loads.
+  const account = $derived($gmailAccountStore.status === 'ready' ? $gmailAccountStore.data : '');
   const myZone = userZone();
 
   const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -211,7 +214,7 @@
         >
           <h2 id="open-all-title">Open all due follow-ups?</h2>
           <p id="open-all-text">
-            {plural(due.length, 'compose window')} will open in {mailClientInfo($mailClient).label}. Nothing is sent until
+            {plural(due.length, 'compose window')} will open in {openTarget(mailClientInfo($mailClient), account)}. Nothing is sent until
             you press Send there. Drafts that still need fixing are skipped.
           </p>
           <div class="actions">

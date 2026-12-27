@@ -184,6 +184,8 @@ export function baseData(rows = 60): FakeData {
     due: [],
     rounds: roundsFor(apps[3]),
     questions: apps[3] ? { [apps[3].id]: questions } : {},
+    // 40 characters: the open button wraps it, never the page (R107, R70).
+    gmailAccount: 'alex.rivera.job.applications.1@gmail.com',
     files: {
       folder: 'C:\\Users\\alex\\Documents\\LeGaJ',
       chosen: true,

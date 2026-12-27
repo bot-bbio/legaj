@@ -13,8 +13,8 @@ type Letter struct {
 	Name       string   // centered, bold, at the top
 	Contact    string   // centered under the name: email · phone · city
 	Date       string   // e.g. "2 November 2026"
-	Recipient  []string // address lines: "Hiring Team", company, city
-	Salutation string   // "Dear Hiring Team,"
+	Recipient  []string // address lines under the date: company, city (R117)
+	Salutation string   // the template's greeting, e.g. "To Whom it May Concern,"
 	Paragraphs []string
 	Closing    string // "Sincerely,"
 	Signature  string // usually the name again

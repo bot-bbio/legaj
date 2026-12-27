@@ -364,14 +364,15 @@ func (s *Service) currentDraft(ctx context.Context, appID int64) (int64, Draft, 
 
 // ToPDF assembles the letter: the opening, the body and the closing, under
 // the greeting; the header and the name below the sign-off come from the
-// profile (R72).
+// profile (R72). Under the date go the company and the job's location, never
+// "Hiring Team" (R117).
 func ToPDF(d Draft, p profile.Profile, app store.Application, date time.Time) pdf.Letter {
 	paras := append(append([]string{d.Opening}, d.Body...), d.Closing)
 	return pdf.Letter{
 		Name:       p.FullName,
 		Contact:    joinNonEmpty(" · ", p.Email, p.Phone, p.Location),
 		Date:       date.Format("2 January 2006"),
-		Recipient:  nonEmpty("Hiring Team", app.Company, app.Location),
+		Recipient:  nonEmpty(app.Company, app.Location),
 		Salutation: d.Salutation,
 		Paragraphs: paras,
 		Closing:    d.SignOff,

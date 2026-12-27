@@ -412,6 +412,35 @@ func TestR21_ToPDFUsesThePartsAndProfile(t *testing.T) {
 	}
 }
 
+// TestR117_HeaderNamesCompanyAndLocationOnly: the lines under the date are
+// the company, then the job's location, each only when it isn't blank, and
+// never "Hiring Team" (the user, 2026-12-27; D131).
+func TestR117_HeaderNamesCompanyAndLocationOnly(t *testing.T) {
+	d := letters.Draft{Salutation: "To Whom it May Concern,", Opening: "Open.", Closing: "Close.", SignOff: "Sincerely,"}
+	p := profile.Profile{FullName: "Ada Lovelace"}
+	date := time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		name string
+		app  store.Application
+		want []string
+	}{
+		{"company and location", store.Application{Company: "Acme", Location: "Dallas, TX"}, []string{"Acme", "Dallas, TX"}},
+		{"no location", store.Application{Company: "Acme", Location: "  "}, []string{"Acme"}},
+		{"no company", store.Application{Location: "Remote"}, []string{"Remote"}},
+		{"neither", store.Application{}, nil},
+	} {
+		got := letters.ToPDF(d, p, c.app, date).Recipient
+		if strings.Join(got, "|") != strings.Join(c.want, "|") {
+			t.Errorf("%s: recipient = %q, want %q", c.name, got, c.want)
+		}
+		for _, line := range got {
+			if strings.Contains(strings.ToLower(line), "hiring team") {
+				t.Errorf("%s: the header still says %q", c.name, line)
+			}
+		}
+	}
+}
+
 func containsFold(s, sub string) bool {
 	return strings.Contains(strings.ToLower(s), strings.ToLower(sub))
 }

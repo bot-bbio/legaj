@@ -132,7 +132,8 @@
     left: 0;
     width: 0.65em;
     height: 0.65em;
-    background: var(--accent);
+    color: var(--accent);
+    background: currentcolor;
     clip-path: polygon(10% 0, 90% 50%, 10% 100%);
   }
   .mark.open {

@@ -58,8 +58,11 @@ async function openProfile(page: Page): Promise<void> {
   });
   await page.goto('/');
   await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Profile' }).click();
-  await expect(page.getByRole('heading', { level: 2, name: 'Projects' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'About you' })).toBeVisible();
 }
+
+/** Opens one of Profile's tabs (R113). */
+const openTab = (page: Page, name: string): Promise<void> => page.getByRole('tab', { name, exact: true }).click();
 
 for (const viewport of VIEWPORTS) {
   for (const scheme of SCHEMES) {
@@ -69,6 +72,11 @@ for (const viewport of VIEWPORTS) {
       test('R59/R60/R93: links, projects, research, GPA and extra sections fit, every field styled', async ({ page }) => {
         await openProfile(page);
         await expect(page.getByRole('textbox', { name: 'LinkedIn' })).toHaveValue('https://www.linkedin.com/in/alex-rivera-analyst');
+        expect(await horizontalOverflow(page)).toEqual([]);
+        expect(await sideColumns(page)).toEqual([]);
+        expect(await unstyledFields(page)).toEqual([]);
+        await snapshot(page, 'profile-resume', scheme);
+        await openTab(page, 'Experiences');
         await expect(page.getByRole('heading', { level: 2, name: 'Research' })).toBeVisible();
         await expect(page.getByRole('group', { name: 'Research 1' }).getByRole('textbox', { name: 'Name' })).toHaveValue(
           'Undergraduate dissertation: forecasting retail demand from weather data',
@@ -77,12 +85,13 @@ for (const viewport of VIEWPORTS) {
         expect(await horizontalOverflow(page)).toEqual([]);
         expect(await sideColumns(page)).toEqual([]);
         expect(await unstyledFields(page)).toEqual([]);
-        await snapshot(page, 'profile-full', scheme);
+        await snapshot(page, 'profile-experiences', scheme);
         await expectAllHandled(page);
       });
 
       test('R98: the template mode, the note and the guide fit', async ({ page }) => {
         await openProfile(page);
+        await openTab(page, 'Letter');
         const mode = page.getByRole('group', { name: 'Template mode' });
         await mode.scrollIntoViewIfNeeded();
         await expect(page.getByRole('radio', { name: /^Strict/ })).toBeChecked();
@@ -104,3 +113,26 @@ for (const viewport of VIEWPORTS) {
     });
   }
 }
+
+test('R113: a bad email on Resume, saved from Experiences, opens Resume with the browser’s own message', async ({ page }) => {
+  await openProfile(page);
+  const email = page.getByRole('textbox', { name: 'Email' });
+  await email.fill('alex.rivera');
+  await openTab(page, 'Experiences');
+  await expect(email).toBeHidden();
+  await page.getByRole('button', { name: 'Save profile' }).click();
+  await expect(page.getByRole('tab', { name: 'Resume' })).toHaveAttribute('aria-selected', 'true');
+  // The browser shows its message at the field it focuses.
+  await expect(email).toBeFocused();
+  expect(await email.evaluate((e: HTMLInputElement) => e.validationMessage)).toContain('@');
+  await expect(page.getByText('Saved.')).toHaveCount(0);
+});
+
+test('R113: the Save bar sits on the window’s bottom edge, with nothing showing under it', async ({ page }) => {
+  await openProfile(page);
+  const bar = page.locator('.bar');
+  const gap = (): Promise<number> => bar.evaluate((b) => Math.abs(window.innerHeight - b.getBoundingClientRect().bottom));
+  expect(await gap()).toBeLessThanOrEqual(1);
+  await openTab(page, 'Experiences');
+  expect(await gap()).toBeLessThanOrEqual(1);
+});

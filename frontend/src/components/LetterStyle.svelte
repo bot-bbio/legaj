@@ -103,7 +103,7 @@
       if (quickBuiltIn) {
         const saved = await api.saveLetterTemplate({ source: 'builtin', text: t.text });
         current = saved;
-        note = 'Letters follow LeGaJ’s built-in template. Change it later in Profile › Letter style.';
+        note = 'Letters follow LeGaJ’s built-in template. Change it later in Profile › Letter.';
         onsaved?.(saved);
         return;
       }

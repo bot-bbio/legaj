@@ -101,6 +101,7 @@ const api = {
   reReadResume: vi.fn<() => Promise<ReRead>>(),
   applyReRead: vi.fn<(draft: Profile, choices: Record<string, SectionChoice>) => Promise<Applied>>(),
   saveReadProfile: vi.fn<(p: Profile, read: Profile) => Promise<Profile>>(),
+  checkLetterTemplate: vi.fn(() => Promise.resolve([])),
   letterTemplate: vi.fn<() => Promise<LetterTemplate>>(() =>
     Promise.resolve({ source: 'builtin', text: 'Dear [Hiring Manager],' }),
   ),
@@ -312,5 +313,34 @@ describe('R64 Re-read my resume', () => {
     await user.type(name, ' King');
     expect(screen.getByRole('button', { name: 'Re-read my resume' })).toBeDisabled();
     expect(screen.getByText('Save your profile changes first to re-read your resume.')).toBeInTheDocument();
+  });
+
+  it('R113: the comparison hides the tabs until Apply or Cancel', async () => {
+    const user = userEvent.setup();
+    const panel = await startReRead(user);
+    await within(panel).findByRole('radiogroup', { name: 'About you: keep' });
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Resume' })).not.toBeInTheDocument();
+    await user.click(within(panel).getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('tablist', { name: 'Profile' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Re-read my resume' }));
+    await user.click(await screen.findByRole('button', { name: 'Check the result' }));
+    await user.click(await screen.findByRole('button', { name: 'Save to profile' }));
+    expect(await screen.findByRole('tablist', { name: 'Profile' })).toBeInTheDocument();
+  });
+
+  it('R113: an unsaved template edit survives a re-read that’s cancelled', async () => {
+    const user = userEvent.setup();
+    render(ProfileView);
+    await screen.findByDisplayValue('Babbage & Co');
+    await user.click(screen.getByRole('tab', { name: 'Letter' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit the current template' }));
+    await user.type(screen.getByRole('textbox', { name: /^Template/ }), ' hello');
+    await user.click(screen.getByRole('tab', { name: 'Resume' }));
+    await user.click(screen.getByRole('button', { name: 'Re-read my resume' }));
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('tab', { name: 'Letter' }));
+    expect(screen.getByRole('textbox', { name: /^Template/ })).toHaveValue('Dear [Hiring Manager], hello');
   });
 });

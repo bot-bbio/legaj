@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -58,6 +58,12 @@ function lastSaved(): Profile {
   return call[0];
 }
 
+/** Opens one of Profile's tabs (R113), once the profile is on screen. */
+async function openTab(name: string): Promise<void> {
+  await screen.findByDisplayValue('Ada Lovelace');
+  await userEvent.click(screen.getByRole('tab', { name }));
+}
+
 describe('R9 profile view', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -67,8 +73,7 @@ describe('R9 profile view', () => {
 
   it('add and remove experiences, then save sends the full current list', async () => {
     render(ProfileView);
-    await screen.findByDisplayValue('Babbage & Co');
-
+    await openTab('Experiences');
     await userEvent.click(screen.getByRole('button', { name: /add experience/i }));
     const second = screen.getAllByRole('group', { name: /^experience \d/i })[1];
     if (!second) throw new Error('new experience not shown');
@@ -89,7 +94,8 @@ describe('R9 profile view', () => {
 
   it('skill categories and items are editable', async () => {
     render(ProfileView);
-    const category = await screen.findByDisplayValue('Math');
+    await openTab('Experiences');
+    const category = screen.getByDisplayValue('Math');
     await userEvent.clear(category);
     await userEvent.type(category, 'Mathematics');
     const items = screen.getByDisplayValue('Calculus');
@@ -102,7 +108,8 @@ describe('R9 profile view', () => {
 
   it('dates are entered as YYYY-MM and saved structured (A5)', async () => {
     render(ProfileView);
-    const exp = (await screen.findAllByRole('group', { name: /^experience \d/i }))[0];
+    await openTab('Experiences');
+    const exp = screen.getAllByRole('group', { name: /^experience \d/i })[0];
     if (!exp) throw new Error('no experience');
     const start = within(exp).getByLabelText(/start/i);
     expect(start).toHaveValue('1842-01');
@@ -116,7 +123,8 @@ describe('R9 profile view', () => {
 
   it('an invalid date blocks saving with a message', async () => {
     render(ProfileView);
-    const exp = (await screen.findAllByRole('group', { name: /^experience \d/i }))[0];
+    await openTab('Experiences');
+    const exp = screen.getAllByRole('group', { name: /^experience \d/i })[0];
     if (!exp) throw new Error('no experience');
     const end = within(exp).getByLabelText(/end/i);
     await userEvent.clear(end);
@@ -155,7 +163,8 @@ describe('R9 profile view', () => {
 
   it('bullets are edited one per line', async () => {
     render(ProfileView);
-    const bullets = await screen.findByDisplayValue('Notes A-G');
+    await openTab('Experiences');
+    const bullets = screen.getByDisplayValue('Notes A-G');
     await userEvent.type(bullets, '{Enter}Built the first program');
     await userEvent.click(screen.getByRole('button', { name: /save profile/i }));
     expect(lastSaved().experiences[0]?.bullets).toEqual(['Notes A-G', 'Built the first program']);
@@ -205,6 +214,7 @@ describe('R59/R60 links, projects, GPA and extra sections', () => {
     await user.type(screen.getByRole('textbox', { name: 'Label' }), 'Blog');
     await user.type(screen.getByRole('textbox', { name: 'Web address' }), 'https://blog.ada.example');
 
+    await openTab('Experiences');
     const edu = screen.getByRole('group', { name: 'Education 1' });
     await user.type(within(edu).getByRole('textbox', { name: /^GPA/ }), 'First');
 
@@ -248,9 +258,11 @@ describe('R59/R60 links, projects, GPA and extra sections', () => {
     render(ProfileView);
     const summary = await screen.findByRole('textbox', { name: 'Summary' });
     expect(screen.getByRole('textbox', { name: 'LinkedIn' })).toHaveValue('https://www.linkedin.com/in/ada');
+    await openTab('Experiences');
     expect(within(screen.getByRole('group', { name: 'Project 1' })).getByRole('textbox', { name: /^Technologies/ })).toHaveValue(
       'Punch cards, Mathematics',
     );
+    await openTab('Resume');
     await user.type(summary, 'x{Backspace}');
     await user.click(screen.getByRole('button', { name: /save profile/i }));
     expect(lastSaved()).toEqual(full());
@@ -260,7 +272,8 @@ describe('R59/R60 links, projects, GPA and extra sections', () => {
     const user = userEvent.setup();
     api.getProfile.mockResolvedValue(full());
     render(ProfileView);
-    const job = within(await screen.findByRole('group', { name: 'Tags: Analyst, Babbage & Co' }));
+    await openTab('Experiences');
+    const job = within(screen.getByRole('group', { name: 'Tags: Analyst, Babbage & Co' }));
     await user.type(job.getByRole('textbox', { name: 'New tag: Analyst, Babbage & Co' }), 'Research{Enter}');
     // The job's new tag is a quick pick on the project.
     const project = within(screen.getByRole('group', { name: 'Tags: Analytical Engine notes' }));
@@ -307,6 +320,7 @@ describe('R59/R60 links, projects, GPA and extra sections', () => {
     render(ProfileView);
     expect(await screen.findByText('10 of 10 other links')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add link' })).toBeDisabled();
+    await openTab('Experiences');
     expect(screen.getByText('20 of 20 projects')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add project' })).toBeDisabled();
     expect(screen.getByText('10 of 10 sections')).toBeInTheDocument();
@@ -353,7 +367,8 @@ describe('R74 the Answer bank is a Profile section', () => {
   it('lists every banked answer, outside the profile form, and copies or removes one', async () => {
     const user = userEvent.setup();
     render(ProfileView);
-    const bank = await screen.findByRole('region', { name: 'Answer bank' });
+    await openTab('Answer bank');
+    const bank = screen.getByRole('region', { name: 'Answer bank' });
     const entry = await within(bank).findByRole('article', { name: 'Why do you want to join Globex?' });
     expect(within(entry).getByText('A banked answer from before.')).toBeInTheDocument();
     expect(bank.closest('form')).toBeNull();
@@ -374,7 +389,8 @@ describe('R71 Letter style is a Profile section', () => {
 
   it('sits outside the profile form and shows the template letters follow', async () => {
     render(ProfileView);
-    const section = await screen.findByRole('region', { name: 'Letter style' });
+    await openTab('Letter');
+    const section = screen.getByRole('region', { name: 'Letter style' });
     expect(await within(section).findByText('LeGaJ’s built-in template')).toBeInTheDocument();
     expect(section.closest('form')).toBeNull();
     expect(api.letterTemplate).toHaveBeenCalled();
@@ -394,7 +410,8 @@ describe('R93 Research', () => {
     const base = stored();
     api.getProfile.mockResolvedValue({ ...base, experiences: base.experiences.map((e) => ({ ...e, tags: ['Analytics'] })), research: [study] });
     render(ProfileView);
-    expect(await screen.findByRole('heading', { level: 2, name: 'Research' })).toBeInTheDocument();
+    await openTab('Experiences');
+    expect(screen.getByRole('heading', { level: 2, name: 'Research' })).toBeInTheDocument();
     const first = within(screen.getByRole('group', { name: 'Research 1' }));
     expect(first.getByRole('textbox', { name: 'Name' })).toHaveValue('Ridership study');
     expect(first.getByRole('textbox', { name: 'Description' })).toHaveValue('Bus ridership against rainfall.');
@@ -417,8 +434,106 @@ describe('R93 Research', () => {
   it('R93: Research stops at its limit, as Projects do', async () => {
     api.getProfile.mockResolvedValue({ ...stored(), research: filled(20).map((i) => ({ ...study, id: `r${i}`, name: `Study ${i}` })) });
     render(ProfileView);
-    expect(await screen.findByText('20 of 20 research entries')).toBeInTheDocument();
+    await openTab('Experiences');
+    expect(screen.getByText('20 of 20 research entries')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add research' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Add project' })).toBeEnabled();
+  });
+});
+
+describe('R113 Profile in four tabs', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.getProfile.mockResolvedValue(stored());
+    api.saveProfile.mockImplementation((p) => Promise.resolve(p));
+  });
+
+  const headings = (): (string | null)[] => screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+  const saveButton = (): HTMLElement | null => screen.queryByRole('button', { name: 'Save profile' });
+
+  it('R113: four tabs, Resume first', async () => {
+    render(ProfileView);
+    await screen.findByDisplayValue('Ada Lovelace');
+    expect(within(screen.getByRole('tablist', { name: 'Profile' })).getAllByRole('tab').map((t) => t.textContent)).toEqual([
+      'Resume',
+      'Experiences',
+      'Letter',
+      'Answer bank',
+    ]);
+    expect(screen.getByRole('tab', { name: 'Resume' })).toHaveAttribute('aria-selected', 'true');
+    // About you, then the resume file.
+    expect(headings()).toEqual(['About you', 'Resume']);
+
+    await openTab('Experiences');
+    expect(screen.getByRole('tabpanel', { name: 'Experiences' })).toBeInTheDocument();
+    expect(headings()).toEqual(['Experience', 'Education', 'Projects', 'Research', 'Skills', 'Extra sections']);
+    await openTab('Letter');
+    expect(headings()).toEqual(['Letter style']);
+    await openTab('Answer bank');
+    expect(headings()).toEqual(['Answer bank']);
+  });
+
+  it('R113: a change on one tab survives a visit to another and saves with it', async () => {
+    const user = userEvent.setup();
+    render(ProfileView);
+    await user.type(await screen.findByRole('textbox', { name: 'Full name' }), ' King');
+    await user.click(screen.getByRole('tab', { name: 'Experiences' }));
+    await user.type(screen.getByDisplayValue('Notes A-G'), ' and more');
+    await user.click(screen.getByRole('tab', { name: 'Resume' }));
+    expect(screen.getByRole('textbox', { name: 'Full name' })).toHaveValue('Ada Lovelace King');
+
+    // Saved from a tab that holds neither field.
+    await user.click(screen.getByRole('tab', { name: 'Letter' }));
+    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+    expect(lastSaved().fullName).toBe('Ada Lovelace King');
+    expect(lastSaved().experiences[0]?.bullets).toEqual(['Notes A-G and more']);
+  });
+
+  it('R113: "Fix the highlighted fields first" opens the tab that holds them', async () => {
+    const user = userEvent.setup();
+    render(ProfileView);
+    await screen.findByDisplayValue('Ada Lovelace');
+    await user.click(screen.getByRole('tab', { name: 'Experiences' }));
+    const end = within(screen.getByRole('group', { name: 'Experience 1' })).getByLabelText(/end/i);
+    await user.clear(end);
+    await user.type(end, '1843/09');
+    await user.click(screen.getByRole('tab', { name: 'Letter' }));
+    expect(saveButton()).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Fix the highlighted fields first.' }));
+    expect(screen.getByRole('tab', { name: 'Experiences' })).toHaveAttribute('aria-selected', 'true');
+    expect(end).toHaveFocus();
+    expect(end).toHaveValue('1843/09');
+  });
+
+  it('R113: the Save bar shows on Letter only while something is unsaved', async () => {
+    const user = userEvent.setup();
+    render(ProfileView);
+    const name = await screen.findByRole('textbox', { name: 'Full name' });
+    expect(saveButton()).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Experiences' }));
+    expect(saveButton()).toBeInTheDocument();
+    for (const tab of ['Letter', 'Answer bank']) {
+      await user.click(screen.getByRole('tab', { name: tab }));
+      expect(saveButton(), tab).not.toBeInTheDocument();
+    }
+
+    await user.click(screen.getByRole('tab', { name: 'Resume' }));
+    await user.type(name, ' King');
+    await user.click(screen.getByRole('tab', { name: 'Letter' }));
+    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+    expect(api.saveProfile).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(saveButton()).not.toBeInTheDocument());
+  });
+
+  it('R113: a refused save keeps its message on the tab it was pressed on', async () => {
+    const user = userEvent.setup();
+    api.saveProfile.mockRejectedValue('LeGaJ couldn’t save your profile.');
+    render(ProfileView);
+    await user.type(await screen.findByRole('textbox', { name: 'Full name' }), ' King');
+    await user.click(screen.getByRole('tab', { name: 'Answer bank' }));
+    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('LeGaJ couldn’t save your profile.');
+    expect(saveButton()).toBeEnabled();
   });
 });

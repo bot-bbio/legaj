@@ -44,7 +44,7 @@ describe('R99 the wizard’s Letter style step', () => {
     await user.click(await screen.findByRole('button', { name: 'Use the built-in template' }));
     expect(api.saveLetterTemplate).toHaveBeenCalledWith({ source: 'builtin', text: builtIn.text });
     expect(screen.queryByRole('textbox', { name: /^Template/ })).toBeNull();
-    expect(await screen.findByText(/Change it later in Profile › Letter style\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Change it later in Profile › Letter\./)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
     // R83's questions stay in the step.
     expect(await screen.findByRole('heading', { name: 'Letter focus' })).toBeInTheDocument();

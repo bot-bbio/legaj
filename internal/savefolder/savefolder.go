@@ -147,6 +147,74 @@ func (s *Service) chosen(ctx context.Context, q Querier) (string, bool, error) {
 	return v.Path, true, nil
 }
 
+// Resolve turns a folder the user picked into the save folder it stands for
+// (R101, D104): picked\LeGaJ, except picked itself when it's named LeGaJ
+// (any case), the LeGaJ folder it holds when it holds one, and picked itself
+// when it already holds Cover Letters, Resumes and Old Docs. current is true
+// when picked is the save folder or lies inside it (Windows' folder dialog
+// reopens the last folder used), or the result is the save folder: then
+// path is the save folder, unchanged. Nothing is created, and a path Check
+// would refuse comes back as it is, for Check to say why.
+func (s *Service) Resolve(ctx context.Context, picked string) (path string, current bool, err error) {
+	clean := strings.TrimSpace(picked)
+	if !filepath.IsAbs(clean) || strings.HasPrefix(clean, `\\?\`) {
+		return picked, false, nil
+	}
+	clean = filepath.Clean(clean)
+	cur, chosen, err := s.chosen(ctx, s.cfg.DB.Reader())
+	if err != nil {
+		return "", false, err
+	}
+	if chosen && inside(cur, clean) {
+		return cur, true, nil
+	}
+	path = saveFolderFor(clean)
+	if chosen && files.Same(path, cur) {
+		return cur, true, nil
+	}
+	return path, false, nil
+}
+
+// inside reports whether path is base or a folder inside it, once both are
+// resolved through links and junctions.
+func inside(base, path string) bool {
+	rb, errB := files.Resolve(base)
+	rp, errP := files.Resolve(path)
+	return errB == nil && errP == nil && files.Contains(rb, rp)
+}
+
+// saveFolderFor applies D104's rules to a picked folder. A folder it can't
+// list gets a LeGaJ folder, and Check says whether that can be made.
+func saveFolderFor(picked string) string {
+	if strings.EqualFold(filepath.Base(picked), folderName) {
+		return picked
+	}
+	entries, _ := os.ReadDir(picked)
+	subs := 0
+	for _, e := range entries {
+		name := e.Name()
+		isSub := false
+		for _, sub := range Subfolders {
+			isSub = isSub || strings.EqualFold(name, sub)
+		}
+		if !isSub && !strings.EqualFold(name, folderName) {
+			continue
+		}
+		// Stat follows a junction, which Windows opens as a folder.
+		if fi, err := os.Stat(filepath.Join(picked, name)); err != nil || !fi.IsDir() {
+			continue
+		}
+		if strings.EqualFold(name, folderName) {
+			return filepath.Join(picked, name)
+		}
+		subs++
+	}
+	if subs == len(Subfolders) {
+		return picked
+	}
+	return filepath.Join(picked, folderName)
+}
+
 // Check tells whether LeGaJ can save to path, without creating anything:
 // a folder that doesn't exist yet is checked through its nearest existing
 // parent.

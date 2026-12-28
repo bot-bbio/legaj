@@ -9,8 +9,8 @@
 
 <h2>Choose where LeGaJ saves your documents</h2>
 <p>
-  LeGaJ saves every letter you approve as a PDF in this folder, and a copy of the resume you send. It makes Cover
-  Letters, Resumes and Old Docs folders inside it, and never touches your own files there.
+  LeGaJ saves every letter you approve as a PDF, and a copy of the resume you send. LeGaJ makes a LeGaJ folder here,
+  with Cover Letters, Resumes and Old Docs inside it, and never touches your own files.
 </p>
 
 <SaveFolderPicker onchosen={() => (chosen = true)} />

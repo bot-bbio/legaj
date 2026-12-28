@@ -45,11 +45,12 @@ func TestR54_SaveFolderThroughTheBindings(t *testing.T) {
 	if p, err := s.PickSaveFolder(); err != nil || !p.Cancelled {
 		t.Fatalf("a closed dialog: %+v, %v", p, err)
 	}
-	target := filepath.Join(t.TempDir(), "Jobs")
-	picked = target
+	// A picked folder saves to a LeGaJ folder inside it (R101).
+	picked = filepath.Join(t.TempDir(), "Jobs")
+	target := filepath.Join(picked, "LeGaJ")
 	p, err := s.PickSaveFolder()
-	if err != nil || p.Cancelled || !p.Check.OK || p.Check.Exists || p.Check.Path != target {
-		t.Fatalf("pick = %+v, %v", p, err)
+	if err != nil || p.Cancelled || p.Current || !p.Check.OK || p.Check.Exists || p.Check.Path != target {
+		t.Fatalf("pick = %+v, %v; want %s", p, err, target)
 	}
 	picked = pdf // a file, not a folder: checked, and refused with the reason
 	if p, err := s.PickSaveFolder(); err != nil || p.Cancelled || p.Check.OK || !strings.Contains(p.Check.Reason, "file") {
@@ -74,5 +75,14 @@ func TestR54_SaveFolderThroughTheBindings(t *testing.T) {
 	}
 	if again, err := s.SaveFolder(); err != nil || again != got {
 		t.Fatalf("read back %+v, %v", again, err)
+	}
+
+	// The save folder, a folder inside it, or the folder holding it picked
+	// again changes nothing (R101, SR3-11).
+	for _, again := range []string{target, filepath.Join(target, "Resumes"), filepath.Dir(target)} {
+		picked = again
+		if p, err := s.PickSaveFolder(); err != nil || !p.Current || p.Check.Path != target {
+			t.Errorf("pick %s = %+v, %v; want the save folder, unchanged", again, p, err)
+		}
 	}
 }

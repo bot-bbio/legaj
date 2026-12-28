@@ -1,11 +1,14 @@
 <script lang="ts">
   /**
-   * Choose the save folder (R54): the wizard's Save folder step and
+   * Choose the save folder (R54, R101): the wizard's Save folder step and
    * Settings. It starts at the current folder, or the default
-   * (Documents\LeGaJ) while none is chosen. Change… picks another one,
-   * which is checked before anything is created: a folder LeGaJ can't
-   * write is refused with the reason, and one that syncs to the cloud says
-   * so before the user confirms. Choosing creates the folder and its
+   * (Documents\LeGaJ) while none is chosen. Change… picks another one; the
+   * folder it saves to (a LeGaJ folder inside it, unless it is or holds one,
+   * or already holds the three subfolders) shows as "Saves to:" and is
+   * checked before anything is created: a folder LeGaJ can't write is
+   * refused with the reason, and one that syncs to the cloud says so before
+   * the user confirms. A pick that is the save folder, or inside it, changes
+   * nothing. Choosing creates the folder and its
    * subfolders, and moves LeGaJ's files from the previous one. Letters
    * that couldn't move out of the data folder are listed, with why (R56).
    */
@@ -64,7 +67,13 @@
     note = '';
     try {
       const r = await api.pickSaveFolder();
-      if (!r.cancelled) picked = r.check;
+      if (r.cancelled) return;
+      if (r.current) {
+        picked = null;
+        note = 'That’s already your save folder, so nothing changes.';
+      } else {
+        picked = r.check;
+      }
     } catch (err) {
       failure = errorMessage(err);
     } finally {
@@ -94,7 +103,7 @@
 
 <div class="picker">
   {#if current || picked}
-    <p class="path"><span class="muted">{unchanged ? 'Save folder' : 'Folder'}:</span> <code>{path}</code></p>
+    <p class="path"><span class="muted">{unchanged ? 'Save folder' : 'Saves to'}:</span> <code>{path}</code></p>
     {#if refused && picked}
       <p class="error" role="alert">{picked.reason}</p>
     {:else if synced !== ''}

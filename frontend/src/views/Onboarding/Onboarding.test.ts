@@ -253,6 +253,7 @@ describe('R65 setup wizard', () => {
 
     api.pickSaveFolder.mockResolvedValueOnce({
       cancelled: false,
+      current: false,
       check: { path: 'C:\\Windows', ok: false, reason: 'LeGaJ can’t save files in C:\\Windows.', synced: '', exists: true },
     });
     await userEvent.click(screen.getByRole('button', { name: 'Change…' }));
@@ -260,7 +261,11 @@ describe('R65 setup wizard', () => {
     expect(screen.getByRole('button', { name: 'Use this folder' })).toBeDisabled();
 
     const cloud = 'C:\\Users\\ada\\OneDrive\\LeGaJ';
-    api.pickSaveFolder.mockResolvedValueOnce({ cancelled: false, check: { path: cloud, ok: true, reason: '', synced: 'OneDrive', exists: false } });
+    api.pickSaveFolder.mockResolvedValueOnce({
+      cancelled: false,
+      current: false,
+      check: { path: cloud, ok: true, reason: '', synced: 'OneDrive', exists: false },
+    });
     await userEvent.click(screen.getByRole('button', { name: 'Change…' }));
     expect(await screen.findByRole('note')).toHaveTextContent('This folder syncs to OneDrive.');
     expect(api.chooseSaveFolder).not.toHaveBeenCalled();
@@ -269,6 +274,33 @@ describe('R65 setup wizard', () => {
     expect(api.chooseSaveFolder).toHaveBeenCalledWith(cloud);
     expect(await screen.findByRole('status')).toHaveTextContent(`LeGaJ saves your documents in ${cloud}.`);
     expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+  });
+
+  it('R101: the step says LeGaJ makes a LeGaJ folder, and the picker shows Saves to: before confirming', async () => {
+    render(App);
+    await screen.findByRole('heading', { name: /set up legaj/i });
+    await goTo('Save folder');
+    expect(
+      await screen.findByText(
+        'LeGaJ makes a LeGaJ folder here, with Cover Letters, Resumes and Old Docs inside it, and never touches your own files.',
+        { exact: false },
+      ),
+    ).toBeInTheDocument();
+    expect(await screen.findByText(DOCS)).toBeInTheDocument();
+    expect(screen.getByText('Saves to:')).toBeInTheDocument();
+
+    const picked = 'D:\\Jobs\\LeGaJ';
+    api.pickSaveFolder.mockResolvedValueOnce({
+      cancelled: false,
+      current: false,
+      check: { path: picked, ok: true, reason: '', synced: '', exists: false },
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Change…' }));
+    const line = (await screen.findByText(picked)).closest('p');
+    expect(line).toHaveTextContent(`Saves to: ${picked}`);
+    expect(api.chooseSaveFolder).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Use this folder' }));
+    expect(api.chooseSaveFolder).toHaveBeenCalledWith(picked);
   });
 
   it('with an empty profile, a read goes straight to its check and saves with its baseline (R64)', async () => {

@@ -258,6 +258,22 @@ describe('R56 letters that stayed in the data folder', () => {
     expect(list).toHaveTextContent(locked.reason);
   });
 
+  it('R101: a pick that is already the save folder, or inside it, changes nothing', async () => {
+    const user = userEvent.setup();
+    render(SettingsView_);
+    await screen.findByText('C:\\Users\\ada\\Documents\\LeGaJ');
+    api.pickSaveFolder.mockResolvedValue({
+      cancelled: false,
+      current: true,
+      check: { path: 'C:\\Users\\ada\\Documents\\LeGaJ', ok: true, exists: true, synced: '', reason: '' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Change…' }));
+    expect(await screen.findByText('That’s already your save folder, so nothing changes.')).toBeInTheDocument();
+    expect(screen.getByText('Save folder:')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Move LeGaJ’s files here' })).not.toBeInTheDocument();
+    expect(api.chooseSaveFolder).not.toHaveBeenCalled();
+  });
+
   it('shows nothing when every letter moved, and lists the stayers after a new folder is chosen', async () => {
     const user = userEvent.setup();
     await renderLogistics();
@@ -267,6 +283,7 @@ describe('R56 letters that stayed in the data folder', () => {
 
     api.pickSaveFolder.mockResolvedValue({
       cancelled: false,
+      current: false,
       check: { path: 'D:\\Jobs', ok: true, exists: true, synced: '', reason: '' },
     });
     api.letterMove.mockResolvedValue({ moved: 0, failed: [locked] });

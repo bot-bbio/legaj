@@ -20,7 +20,7 @@ Download the installer from the [Releases page](https://github.com/bot-bbio/lega
 On first launch a short setup walks you through:
 
 1. A **Gemini API key**, free from [Google AI Studio](https://aistudio.google.com/apikey). LeGaJ tests it and stores it in Windows Credential Manager.
-2. A **save folder** for your documents (`Documents\LeGaJ` unless you pick another), with `Cover Letters`, `Resumes` and `Old Docs` inside.
+2. A **save folder** for your documents, with `Cover Letters`, `Resumes` and `Old Docs` inside: `Documents\LeGaJ`, or a `LeGaJ` folder in a folder you pick (a folder named LeGaJ, or one that already holds those three, is used as it is).
 3. Your **resume** (PDF, Word, plain text or Markdown). Gemini reads it into a profile draft, or you fill in your profile by hand.
 4. A quick **review of that profile**. Everything LeGaJ writes for you is based on it, so it's worth getting right.
 5. Your **letter style**: a template made from a cover letter you wrote, or LeGaJ's built-in one.

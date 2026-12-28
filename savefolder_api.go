@@ -6,10 +6,13 @@ import (
 	"github.com/bot-bbio/legaj/internal/savefolder"
 )
 
-// SaveFolderPick is a folder picked in the dialog, checked; Cancelled
-// means the dialog was closed.
+// SaveFolderPick is a folder picked in the dialog, turned into the folder
+// it saves to (R101) and checked; Cancelled means the dialog was closed.
+// Current means the pick is the save folder already, or inside it: nothing
+// changes.
 type SaveFolderPick struct {
 	Cancelled bool             `json:"cancelled"`
+	Current   bool             `json:"current"`
 	Check     savefolder.Check `json:"check"`
 }
 
@@ -50,7 +53,8 @@ func (s *SettingsAPI) CheckSaveFolder(path string) (savefolder.Check, error) {
 	return svc.SaveFolder.Check(path), nil
 }
 
-// PickSaveFolder shows the folder dialog and checks the folder chosen.
+// PickSaveFolder shows the folder dialog and checks the folder the pick
+// saves to: a LeGaJ folder inside it, unless it is or holds one (R101).
 func (s *SettingsAPI) PickSaveFolder() (SaveFolderPick, error) {
 	_, svc, err := s.app.services()
 	if err != nil {
@@ -63,7 +67,11 @@ func (s *SettingsAPI) PickSaveFolder() (SaveFolderPick, error) {
 	if path == "" {
 		return SaveFolderPick{Cancelled: true}, nil
 	}
-	return SaveFolderPick{Check: svc.SaveFolder.Check(path)}, nil
+	resolved, current, err := svc.SaveFolder.Resolve(s.app.ctx, path)
+	if err != nil {
+		return SaveFolderPick{}, s.app.public("SettingsAPI.PickSaveFolder", err)
+	}
+	return SaveFolderPick{Current: current, Check: svc.SaveFolder.Check(resolved)}, nil
 }
 
 // ChooseSaveFolder makes path the save folder: LeGaJ's files move from the

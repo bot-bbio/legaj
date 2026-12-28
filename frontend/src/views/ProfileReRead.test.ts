@@ -357,17 +357,27 @@ describe('R64 Re-read my resume', () => {
     expect(within(card).getByText('Save your profile changes first to export them.')).toBeInTheDocument();
   });
 
-  it('R113: Export resume sits under Resume and on no other tab', async () => {
+  it('R113: Export resume and Arrange sections sit under Resume and on no other tab', async () => {
     const user = userEvent.setup();
     render(ProfileView);
     await screen.findByDisplayValue('Ada Lovelace');
-    const exports = (): HTMLElement[] => screen.queryAllByRole('button', { name: 'Export resume (PDF)' });
-    expect(exports()).toHaveLength(1);
+    const shown = (): HTMLElement[] => [
+      ...screen.queryAllByRole('button', { name: 'Export resume (PDF)' }),
+      ...screen.queryAllByRole('button', { name: 'Arrange sections' }),
+    ];
+    expect(shown()).toHaveLength(2);
     for (const name of ['Experiences', 'Letter', 'Answer bank']) {
       await user.click(screen.getByRole('tab', { name }));
-      expect(exports()).toHaveLength(0);
+      expect(shown()).toHaveLength(0);
     }
     await user.click(screen.getByRole('tab', { name: 'Resume' }));
-    expect(exports()).toHaveLength(1);
+    expect(shown()).toHaveLength(2);
+  });
+
+  it('R121: the resume card offers Arrange sections beside the export, closed', async () => {
+    render(ProfileView);
+    await screen.findByDisplayValue('Ada Lovelace');
+    const card = screen.getByRole('region', { name: 'Resume' });
+    expect(within(card).getByRole('button', { name: 'Arrange sections' })).toHaveAttribute('aria-expanded', 'false');
   });
 });

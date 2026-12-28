@@ -76,6 +76,10 @@ export type StatsView = Plain<main.StatsView>;
 export type ResumeFileView = Plain<main.ResumeFileView>;
 /** A resume built from the saved profile (R104): where it was saved, and whether it became the current one. */
 export type ResumeExport = Plain<resume.Exported>;
+export type ResumeArrangement = Plain<resume.Arrangement>;
+export type ResumePart = Plain<resume.Part>;
+export type ResumeLayout = Plain<settings.ResumeLayout>;
+export type ResumeGroup = Plain<settings.ResumeGroup>;
 export type Draft = Plain<letters.Draft>;
 export type DocumentVersion = Plain<documents.Version>;
 export type DraftPart = 'opening' | 'body' | 'closing';
@@ -190,6 +194,10 @@ export const api = {
   openCurrentResume: (): Promise<void> => ProfileAPI.OpenCurrentResume(),
   /** Builds a PDF from the saved profile into the save folder's Resumes (R104). */
   exportResume: (useAsCurrent: boolean): Promise<ResumeExport> => ProfileAPI.ExportResume(useAsCurrent),
+  /** Arrange sections (R121): the sections the saved profile prints and the saved groups. */
+  resumeLayout: (): Promise<ResumeArrangement> => ProfileAPI.ResumeLayout(),
+  /** Saves Arrange sections' groups at once, with no profile Save (R121). */
+  saveResumeLayout: (l: ResumeLayout): Promise<ResumeArrangement> => ProfileAPI.SaveResumeLayout(settings.ResumeLayout.createFrom(l)),
   /** Reads the current resume again and compares it with the saved profile (R64). Saves nothing. */
   reReadResume: (): Promise<ReRead> => ProfileAPI.ReReadResume(),
   /** Merges a re-read by section choice; returns the profile for review and the tags it left out (R92). Saves nothing. */

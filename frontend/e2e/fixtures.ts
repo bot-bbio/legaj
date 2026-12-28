@@ -165,6 +165,16 @@ export function baseData(rows = 60): FakeData {
       sections: [],
     },
     resume: { id: 1, fileName: 'Alex Rivera Resume.pdf', sizeBytes: 92_000, uploadedAt: '2026-10-01T12:00:00Z' },
+    resumeLayout: {
+      parts: [
+        { id: 'experience', title: 'Professional Experience' },
+        { id: 'education', title: 'Education' },
+        { id: 'skills', title: 'Skills' },
+        { id: 'section:pub', title: 'Published Research' },
+        { id: 'section:talks', title: 'Conference Presentations' },
+      ],
+      groups: [{ heading: 'Education and Research', parts: ['education', 'section:pub', 'section:talks'] }],
+    },
     onboarding: {
       finished: true,
       steps: [

@@ -23,6 +23,7 @@ import type {
   LetterTemplate,
   OnboardingState,
   Profile,
+  ResumeArrangement,
   ResumeFileView,
   ReviewItem,
   RoundLists,
@@ -43,6 +44,8 @@ export interface FakeData {
   modelNotice: string[];
   profile: Profile;
   resume: ResumeFileView;
+  /** Arrange sections' list and saved groups (R121). */
+  resumeLayout: ResumeArrangement;
   onboarding: OnboardingState;
   applications: ApplicationRow[];
   stats: StatsView;
@@ -111,6 +114,9 @@ export async function installFakeBackend(page: Page, data: FakeData): Promise<vo
           path: `C:\\Users\\you\\Documents\\LeGaJ\\Resumes\\${d.profile.fullName} - Resume.pdf`,
           current: useAsCurrent === true,
         }),
+        ResumeLayout: () => d.resumeLayout,
+        // R121: saved as asked; the next read gives the fixture's again.
+        SaveResumeLayout: (l) => ({ parts: d.resumeLayout.parts, groups: (l as { groups: unknown }).groups }),
       },
       OnboardingAPI: { OnboardingState: () => d.onboarding },
       PipelineAPI: {

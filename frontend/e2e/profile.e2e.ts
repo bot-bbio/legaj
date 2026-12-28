@@ -142,6 +142,21 @@ for (const viewport of VIEWPORTS) {
         await expectAllHandled(page);
       });
 
+      test('R121: Arrange sections fits, with a group open', async ({ page }) => {
+        await openProfile(page);
+        const card = page.getByRole('region', { name: 'Resume' });
+        await card.getByRole('button', { name: 'Arrange sections' }).click();
+        await expect(card.getByRole('textbox', { name: 'Heading for Education' })).toHaveValue('Education and Research');
+        await expect(card.getByRole('combobox', { name: 'Published Research' })).toHaveValue('education');
+        await expect(card.getByRole('combobox', { name: 'Education' })).toBeDisabled();
+        await card.getByRole('combobox', { name: 'Skills' }).scrollIntoViewIfNeeded();
+        expect(await horizontalOverflow(page)).toEqual([]);
+        expect(await sideColumns(page)).toEqual([]);
+        expect(await unstyledFields(page)).toEqual([]);
+        await snapshot(page, 'profile-resume-arrange', scheme);
+        await expectAllHandled(page);
+      });
+
       test('R98: the template mode, the note and the guide fit', async ({ page }) => {
         await openProfile(page);
         await openTab(page, 'Letter');

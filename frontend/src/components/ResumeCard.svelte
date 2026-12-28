@@ -6,12 +6,14 @@
    * into the profile through a comparison (R64), and a new upload offers it.
    * It waits while the profile form has unsaved changes, which the re-read
    * would otherwise race. Export resume (PDF) builds one from the saved
-   * profile (R104), so it waits for unsaved changes too.
+   * profile (R104), so it waits for unsaved changes too; Arrange sections
+   * groups its sections (R121).
    */
   import { api } from '../lib/api';
   import { errorMessage } from '../lib/errors';
   import { resumeStore } from '../lib/stores/resume';
   import { navigate } from '../lib/stores/route';
+  import ResumeArrange from './ResumeArrange.svelte';
   import ResumeExport from './ResumeExport.svelte';
 
   let {
@@ -81,6 +83,7 @@
     </p>
   {/if}
   <ResumeExport {unsaved} onfolder={() => navigate('settings')} />
+  <ResumeArrange />
   {#if note}<p class="muted" role="status">{note}</p>{/if}
   {#if uploaded && onreread}
     <p>

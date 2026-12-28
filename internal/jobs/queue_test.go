@@ -3,10 +3,10 @@ package jobs_test
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -95,6 +95,62 @@ func TestR23_ConcurrencyAtMost2(t *testing.T) {
 		if j.Status != jobs.Done {
 			t.Fatalf("job %+v not done", j)
 		}
+	}
+}
+
+// TestR99_ReviewJobsUseTheReviewWorker: a redraft for review runs the
+// review worker, never the generate worker (which may approve straight to
+// a PDF), and a row still has one job at a time, whatever its kind.
+func TestR99_ReviewJobsUseTheReviewWorker(t *testing.T) {
+	var mu sync.Mutex
+	ran := map[string][]int64{}
+	block := make(chan struct{})
+	record := func(kind string) jobs.Worker {
+		return func(ctx context.Context, appID int64) error {
+			if appID == 3 {
+				<-block
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			ran[kind] = append(ran[kind], appID)
+			return nil
+		}
+	}
+	q := jobs.New(jobs.Config{Work: record("generate"), Review: record("review"), Bus: events.NewBus(&events.Recorder{}), Concurrency: 2})
+	q.Start(ctx)
+	t.Cleanup(q.Close)
+	if added := q.EnqueueReview([]int64{1, 1}); len(added) != 1 || !added[0].Review || added[0].AppID != 1 {
+		t.Fatalf("EnqueueReview = %+v, want one review job for row 1", added)
+	}
+	waitIdle(t, q)
+	if added := q.Enqueue([]int64{2}); len(added) != 1 || added[0].Review {
+		t.Fatalf("Enqueue = %+v, want one generate job", added)
+	}
+	waitIdle(t, q)
+	q.Enqueue([]int64{3})
+	if added := q.EnqueueReview([]int64{3}); len(added) != 0 {
+		t.Fatalf("a row being generated got a review job too: %+v", added)
+	}
+	close(block)
+	waitIdle(t, q)
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(ran["review"], []int64{1}) || !slices.Equal(ran["generate"], []int64{2, 3}) {
+		t.Fatalf("ran %v, want review [1] and generate [2 3]", ran)
+	}
+}
+
+// TestR99_NoReviewWorkerNoReviewJobs: a queue built without a review
+// worker queues nothing for EnqueueReview, so Work never runs in its place.
+func TestR99_NoReviewWorkerNoReviewJobs(t *testing.T) {
+	var ran atomic.Int32
+	q := newQueue(t, func(ctx context.Context, appID int64) error { ran.Add(1); return nil }, &events.Recorder{})
+	if added := q.EnqueueReview([]int64{1}); len(added) != 0 {
+		t.Fatalf("EnqueueReview = %+v, want nothing without a review worker", added)
+	}
+	waitIdle(t, q)
+	if n := ran.Load(); n != 0 || len(q.List()) != 0 {
+		t.Fatalf("ran %d jobs, list %+v; want none", n, q.List())
 	}
 }
 
@@ -243,12 +299,7 @@ func TestR13_FinishingJobForDeletedRowWritesNoFile(t *testing.T) {
 		if _, err := pipe.Delete(ctx, []int64{appID}); err != nil {
 			return "", err
 		}
-		b, _ := json.Marshal(map[string]any{
-			"salutation": "Dear Hiring Team,", "opening": "Applying to Acme.",
-			"whyOptions": []any{"Acme a.", "Acme b.", "Acme c."}, "body": []any{"Body."},
-			"closing": "Thanks.", "signOff": "Sincerely,",
-		})
-		return string(b), nil
+		return "Dear Hiring Team,\n\nApplying to Acme.\n\nBody one.\n\nBody two.\n\nThanks.\n\nSincerely,", nil
 	}}
 	lt := letters.NewService(letters.Config{DB: db, Bus: bus, AI: fake, Profile: prof, Now: time.Now, Model: func(context.Context) string { return "m" }})
 	q := newQueue(t, func(ctx context.Context, id int64) error {

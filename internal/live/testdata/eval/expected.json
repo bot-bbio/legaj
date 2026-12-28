@@ -1,0 +1,87 @@
+{
+  "source": "measure_letters.py on these fixtures (R96)",
+  "letters": {
+    "a_template_heavy.txt": {
+      "words": 241,
+      "share": 55
+    },
+    "b_rewritten.txt": {
+      "words": 199,
+      "share": 11
+    },
+    "c_fresh.txt": {
+      "words": 156,
+      "share": 0
+    },
+    "d_short.txt": {
+      "words": 121,
+      "share": 17
+    },
+    "e_near.txt": {
+      "words": 187,
+      "share": 0
+    }
+  },
+  "pairs": [
+    {
+      "a": "a_template_heavy.txt",
+      "b": "b_rewritten.txt",
+      "shared": 1,
+      "of": 12
+    },
+    {
+      "a": "a_template_heavy.txt",
+      "b": "c_fresh.txt",
+      "shared": 0,
+      "of": 12
+    },
+    {
+      "a": "a_template_heavy.txt",
+      "b": "d_short.txt",
+      "shared": 3,
+      "of": 12
+    },
+    {
+      "a": "a_template_heavy.txt",
+      "b": "e_near.txt",
+      "shared": 0,
+      "of": 12
+    },
+    {
+      "a": "b_rewritten.txt",
+      "b": "c_fresh.txt",
+      "shared": 0,
+      "of": 8
+    },
+    {
+      "a": "b_rewritten.txt",
+      "b": "d_short.txt",
+      "shared": 0,
+      "of": 8
+    },
+    {
+      "a": "b_rewritten.txt",
+      "b": "e_near.txt",
+      "shared": 5,
+      "of": 8
+    },
+    {
+      "a": "c_fresh.txt",
+      "b": "d_short.txt",
+      "shared": 0,
+      "of": 5
+    },
+    {
+      "a": "c_fresh.txt",
+      "b": "e_near.txt",
+      "shared": 0,
+      "of": 5
+    },
+    {
+      "a": "d_short.txt",
+      "b": "e_near.txt",
+      "shared": 0,
+      "of": 8
+    }
+  ]
+}

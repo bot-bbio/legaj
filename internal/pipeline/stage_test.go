@@ -109,42 +109,13 @@ const (
 	O = store.StageOffer
 	X = store.StageRejected
 	W = store.StageWithdrawn
+	G = store.StageGhosted
 )
 
-// allowed is the user-transition table: from -> the targets allowed
-// without Reopen. Same-stage moves are no-ops, tested separately.
-var allowed = map[store.Stage][]store.Stage{
-	L: {R, A, I, O, X, W},
-	R: {L, A, I, O, X, W},
-	A: {I, O, X, W},
-	I: {O, X, W},
-	O: {X, W},
-	X: {},
-	W: {},
-}
-
-// reopenable is the Reopen table: back to an earlier active stage, or out
-// of a terminal stage.
-var reopenable = map[store.Stage][]store.Stage{
-	L: {},
-	R: {L},
-	A: {L, R},
-	I: {L, R, A},
-	O: {L, R, A, I},
-	X: {L, R, A, I, O},
-	W: {L, R, A, I, O},
-}
-
-func contains(list []store.Stage, s store.Stage) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
-}
-
-func TestR11_AllowedTransitions(t *testing.T) {
+// TestR49_AnyStageToAnyOther: the user moves a row from any stage to any
+// other in one action, and the event records from, to, cause=user and the
+// time (R49; replaces D23's table and Reopen).
+func TestR49_AnyStageToAnyOther(t *testing.T) {
 	f := newFixture(t)
 	for _, from := range store.Stages {
 		for _, to := range store.Stages {
@@ -152,64 +123,34 @@ func TestR11_AllowedTransitions(t *testing.T) {
 				continue
 			}
 			t.Run(fmt.Sprintf("%s->%s", from, to), func(t *testing.T) {
-				want := contains(allowed[from], to)
-				if got := pipeline.CanTransition(from, to); got != want {
-					t.Fatalf("CanTransition = %v, want %v", got, want)
+				if !pipeline.CanTransition(from, to) {
+					t.Fatal("CanTransition = false, want every move allowed")
 				}
 				id := f.at(t, from)
+				before := len(f.events(t, id))
 				err := f.tx(t, func(tx *sql.Tx) error {
-					_, err := f.m.Transition(ctx, tx, id, to, "")
+					_, err := f.m.Transition(ctx, tx, id, to, "row")
 					return err
 				})
-				if want {
-					if err != nil {
-						t.Fatalf("allowed move failed: %v", err)
-					}
-					if s := f.stage(t, id); s != to {
-						t.Fatalf("stage = %s, want %s", s, to)
-					}
-					return
+				if err != nil {
+					t.Fatalf("move failed: %v", err)
 				}
-				if apperr.CodeOf(err) != apperr.CodeConflict {
-					t.Fatalf("invalid move: err = %v, want a conflict error", err)
+				if s := f.stage(t, id); s != to {
+					t.Fatalf("stage = %s, want %s", s, to)
 				}
-				if err.Error() == "" || err.Error() == apperr.GenericMessage {
-					t.Fatal("invalid move needs a specific message for the user")
+				evs := f.events(t, id)
+				if len(evs) != before+1 {
+					t.Fatalf("%d events logged, want 1", len(evs)-before)
 				}
-				if s := f.stage(t, id); s != from {
-					t.Fatalf("stage changed to %s on a rejected move", s)
+				last := evs[len(evs)-1]
+				if last.From == nil || *last.From != from || last.To != to || last.Cause != store.CauseUser || last.Reason != "row" || !last.At.Equal(f.t0) {
+					t.Fatalf("event = %+v, want %s -> %s by the user at %v", last, from, to, f.t0)
 				}
 			})
 		}
 	}
-}
-
-func TestR11_ReopenTable(t *testing.T) {
-	f := newFixture(t)
-	for _, from := range store.Stages {
-		for _, to := range store.Stages {
-			if from == to {
-				continue
-			}
-			t.Run(fmt.Sprintf("%s->%s", from, to), func(t *testing.T) {
-				want := contains(reopenable[from], to)
-				id := f.at(t, from)
-				err := f.tx(t, func(tx *sql.Tx) error {
-					_, err := f.m.Reopen(ctx, tx, id, to)
-					return err
-				})
-				if (err == nil) != want {
-					t.Fatalf("Reopen err = %v, want allowed=%v", err, want)
-				}
-				if want {
-					evs := f.events(t, id)
-					last := evs[len(evs)-1]
-					if last.Reason != "reopen" || last.Cause != store.CauseUser {
-						t.Fatalf("reopen event = %+v", last)
-					}
-				}
-			})
-		}
+	if pipeline.CanTransition(store.Stage("hired"), L) || pipeline.CanTransition(L, store.Stage("hired")) {
+		t.Fatal("an unknown stage is allowed")
 	}
 }
 
@@ -298,6 +239,8 @@ func TestR11_AutoAdvanceOnlyFromAllowedSources(t *testing.T) {
 		{pipeline.RuleRoundAdded, O, false}, // R30: a round on an Offer row keeps its stage
 		{pipeline.RuleRoundAdded, X, false},
 		{pipeline.RuleRoundAdded, W, false},
+		{pipeline.RuleMaterialsApproved, G, false}, // R49: closed stages never move on their own
+		{pipeline.RuleRoundAdded, G, false},
 	}
 	for _, c := range cases {
 		t.Run(fmt.Sprintf("%s from %s", c.rule.Name, c.from), func(t *testing.T) {
@@ -356,15 +299,39 @@ func TestR10_AppliedRecordsCurrentResume(t *testing.T) {
 		t.Fatalf("resume_file_id = %v, applied_at = %v; want the newest resume (%d) and a timestamp", resume, appliedAt, v2)
 	}
 
-	// Reopening to before Applied clears both.
-	if err := f.tx(t, func(tx *sql.Tx) error { _, err := f.m.Reopen(ctx, tx, id, R); return err }); err != nil {
+	// Moving back to before Applied clears both.
+	if err := f.tx(t, func(tx *sql.Tx) error { _, err := f.m.Transition(ctx, tx, id, R, ""); return err }); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.db.Reader().QueryRowContext(ctx, `SELECT resume_file_id, applied_at FROM applications WHERE id = ?`, id).Scan(&resume, &appliedAt); err != nil {
 		t.Fatal(err)
 	}
 	if resume.Valid || appliedAt.Valid {
-		t.Fatalf("after reopen to Ready: resume %v, applied_at %v; want both cleared", resume, appliedAt)
+		t.Fatalf("after a move back to Ready: resume %v, applied_at %v; want both cleared", resume, appliedAt)
+	}
+
+	// Ghosted keeps what it has (nothing here); entering Applied from it
+	// pins the newest resume again (R49, R10).
+	for _, to := range []store.Stage{G, A} {
+		if err := f.tx(t, func(tx *sql.Tx) error { _, err := f.m.Transition(ctx, tx, id, to, ""); return err }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.db.Reader().QueryRowContext(ctx, `SELECT resume_file_id, applied_at FROM applications WHERE id = ?`, id).Scan(&resume, &appliedAt); err != nil {
+		t.Fatal(err)
+	}
+	if !resume.Valid || resume.Int64 != v2 || !appliedAt.Valid {
+		t.Fatalf("Ghosted -> Applied: resume_file_id = %v, applied_at = %v; want the newest resume (%d) and a timestamp", resume, appliedAt, v2)
+	}
+	// An applied row moved to Ghosted keeps both: it was sent.
+	if err := f.tx(t, func(tx *sql.Tx) error { _, err := f.m.Transition(ctx, tx, id, G, ""); return err }); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.Reader().QueryRowContext(ctx, `SELECT resume_file_id, applied_at FROM applications WHERE id = ?`, id).Scan(&resume, &appliedAt); err != nil {
+		t.Fatal(err)
+	}
+	if !resume.Valid || resume.Int64 != v2 || !appliedAt.Valid {
+		t.Fatalf("Applied -> Ghosted: resume_file_id = %v, applied_at = %v; want both kept", resume, appliedAt)
 	}
 }
 

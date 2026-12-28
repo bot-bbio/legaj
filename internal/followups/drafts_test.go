@@ -50,8 +50,8 @@ func TestR27_DraftFilledFromTheApplication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ty.Problems) == 0 || !strings.Contains(ty.Body, "{interviewer}") {
-		t.Fatalf("a thank-you without an interviewer name must be flagged, not blank: %+v", ty)
+	if len(ty.Problems) != 0 || !strings.HasPrefix(ty.Body, "Hi,\n\n") || strings.Contains(ty.Body, "{interviewer}") {
+		t.Fatalf("a thank-you without an interviewer name opens \"Hi,\" and isn't flagged (R88): %+v", ty)
 	}
 
 	other := f.applied(t, "Globex", store.StageApplied, f.now)
@@ -111,11 +111,11 @@ func TestR29_ComposeRefusesFlaggedDrafts(t *testing.T) {
 	f.now = time.Date(2026, 11, 10, 9, 0, 0, 0, loc)
 
 	in := followups.DraftInput{Kind: followups.KindAppliedNudge, AppID: app, Subject: "Hi", Body: "Dear {interviewer},"}
-	if _, err := f.svc.Compose(ctx, in, followups.Gmail); apperr.CodeOf(err) != apperr.CodeInvalid {
+	if _, err := f.svc.Compose(ctx, in, followups.Gmail, ""); apperr.CodeOf(err) != apperr.CodeInvalid {
 		t.Fatalf("flagged draft was composed: %v", err)
 	}
 	in.Body = "Dear Grace,\nThanks & regards"
-	u, err := f.svc.Compose(ctx, in, followups.Gmail)
+	u, err := f.svc.Compose(ctx, in, followups.Gmail, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestR29_ThankYouGoesToTheInterviewer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.To != "grace@example.com" || !strings.Contains(d.Body, "Dear Grace Hopper,") || len(d.Problems) != 0 {
+	if d.To != "grace@example.com" || !strings.Contains(d.Body, "Hi Grace Hopper,") || len(d.Problems) != 0 {
 		t.Fatalf("thank-you draft = %+v", d)
 	}
 }

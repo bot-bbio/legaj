@@ -1,9 +1,10 @@
 // Package pipeline owns applications and their stages (R11-R16).
 //
 // stage.go is the state machine (C19). Every stage change, whether made by
-// the user, by Reopen or by an automatic rule (R26, R30), goes through it,
-// runs inside the caller's transaction, and is logged to stage_events with
-// its cause.
+// the user or by an automatic rule (R26, R30), goes through it, runs inside
+// the caller's transaction, and is logged to stage_events with its cause.
+// The user may move a row from any stage to any other (R49); automatic
+// rules only move forward, from the stages they name.
 package pipeline
 
 import (
@@ -17,7 +18,7 @@ import (
 	"github.com/bot-bbio/legaj/internal/store"
 )
 
-// order ranks the active stages; terminal stages have no rank.
+// order ranks the active stages; closed stages have no rank.
 var order = map[store.Stage]int{
 	store.StageLead:         0,
 	store.StageReady:        1,
@@ -26,35 +27,17 @@ var order = map[store.Stage]int{
 	store.StageOffer:        4,
 }
 
+// terminal reports a closed stage: Rejected, Withdrawn or Ghosted. A row
+// there keeps its history, and no automatic rule moves it.
 func terminal(s store.Stage) bool {
-	return s == store.StageRejected || s == store.StageWithdrawn
+	return s == store.StageRejected || s == store.StageWithdrawn || s == store.StageGhosted
 }
 
 // CanTransition reports whether the user may move a row from one stage to
-// another without Reopen: forward (skipping is fine), to Rejected or
-// Withdrawn from any active stage, or Ready back to Lead (nothing has been
-// sent yet). Other backward moves, and anything out of a terminal stage,
-// need Reopen.
+// another: any known stage to any other (R49, replacing D23's rules and
+// Reopen).
 func CanTransition(from, to store.Stage) bool {
-	if from == to || !from.Valid() || !to.Valid() || terminal(from) {
-		return false
-	}
-	if terminal(to) {
-		return true
-	}
-	if from == store.StageReady && to == store.StageLead {
-		return true
-	}
-	return order[to] > order[from]
-}
-
-// CanReopen reports whether Reopen may move a row to an earlier active
-// stage, or out of Rejected or Withdrawn.
-func CanReopen(from, to store.Stage) bool {
-	if from == to || !from.Valid() || !to.Valid() || terminal(to) {
-		return false
-	}
-	return terminal(from) || order[to] < order[from]
+	return from != to && from.Valid() && to.Valid()
 }
 
 // AutoRule is an automatic transition: it moves a row to Target only when
@@ -96,7 +79,7 @@ func NewMachine(now func() time.Time) *Machine {
 var stageLabel = map[store.Stage]string{
 	store.StageLead: "Lead", store.StageReady: "Ready", store.StageApplied: "Applied",
 	store.StageInterviewing: "Interviewing", store.StageOffer: "Offer",
-	store.StageRejected: "Rejected", store.StageWithdrawn: "Withdrawn",
+	store.StageRejected: "Rejected", store.StageWithdrawn: "Withdrawn", store.StageGhosted: "Ghosted",
 }
 
 // Transition is a user's stage change. Moving to the current stage is a
@@ -111,22 +94,9 @@ func (m *Machine) Transition(ctx context.Context, tx *sql.Tx, appID int64, to st
 	}
 	if !CanTransition(from, to) {
 		return Change{From: from, To: from}, apperr.New(apperr.CodeConflict,
-			fmt.Sprintf("Can't move from %s to %s. Use Reopen to move a row back.", stageLabel[from], label(to)))
+			fmt.Sprintf("Can't move from %s to %s.", label(from), label(to)))
 	}
 	return m.apply(ctx, tx, appID, from, to, store.CauseUser, reason)
-}
-
-// Reopen moves a row back to an earlier stage, or out of Rejected or Withdrawn.
-func (m *Machine) Reopen(ctx context.Context, tx *sql.Tx, appID int64, to store.Stage) (Change, error) {
-	from, err := currentStage(ctx, tx, appID)
-	if err != nil {
-		return Change{}, err
-	}
-	if !CanReopen(from, to) {
-		return Change{From: from, To: from}, apperr.New(apperr.CodeConflict,
-			fmt.Sprintf("Can't reopen from %s to %s.", stageLabel[from], label(to)))
-	}
-	return m.apply(ctx, tx, appID, from, to, store.CauseUser, "reopen")
 }
 
 // AutoAdvance applies rule if the row's current stage is one of its sources,
@@ -200,11 +170,12 @@ func (m *Machine) apply(ctx context.Context, tx *sql.Tx, appID int64, from, to s
 			applied_at = coalesce(applied_at, ?)
 			WHERE id = ?`, string(to), now, now, appID)
 	case !terminal(to):
-		// Lead or Ready (only reachable backwards via Reopen): not applied.
+		// Lead or Ready: not applied yet, so nothing was sent. Moving back
+		// here clears the pin; applying again pins the resume of that day.
 		_, err = tx.ExecContext(ctx, `UPDATE applications SET stage = ?, updated_at = ?,
 			applied_at = NULL, resume_file_id = NULL WHERE id = ?`, string(to), now, appID)
 	default:
-		// Rejected or Withdrawn keep their history.
+		// Rejected, Withdrawn and Ghosted keep their history.
 		_, err = tx.ExecContext(ctx, `UPDATE applications SET stage = ?, updated_at = ? WHERE id = ?`, string(to), now, appID)
 	}
 	if err != nil {

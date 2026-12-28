@@ -48,6 +48,33 @@ describe('R3 entity stores render backend state', () => {
     stop();
   });
 
+  it('a refresh resolves once the newest load has set the store, not when its own was dropped', async () => {
+    const pending: ((n: number) => void)[] = [];
+    const load = vi.fn(() => new Promise<number>((done) => pending.push(done)));
+    const store = entityStore(['settings'], load);
+    const stop = store.subscribe(() => {});
+    pending[0]?.(1);
+    await vi.advanceTimersByTimeAsync(0);
+
+    // A view saves and refreshes; the save's change event refreshes too.
+    let done = false;
+    const mine = store.refresh().then(() => {
+      done = true;
+    });
+    emit({ entity: 'settings', ids: [] });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(load).toHaveBeenCalledTimes(3);
+    pending[1]?.(2); // the view's own load ends first, and is dropped
+    await vi.advanceTimersByTimeAsync(0);
+    expect(done).toBe(false);
+    expect(get(store)).toEqual({ status: 'ready', data: 1 });
+
+    pending[2]?.(3);
+    await mine;
+    expect(get(store)).toEqual({ status: 'ready', data: 3 });
+    stop();
+  });
+
   it('ignores changes to other entities', async () => {
     const load = vi.fn(() => Promise.resolve(1));
     const stop = entityStore(['profile'], load).subscribe(() => {});

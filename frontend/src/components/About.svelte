@@ -1,10 +1,9 @@
 <script lang="ts">
-  /** Version, license and the author credit (R41), at the foot of Settings. */
+  /** Version, license and the author credits (R41, R114), at the foot of Settings. */
   import { onMount } from 'svelte';
 
   import { api } from '../lib/api';
-
-  const CREDIT_URL = 'https://linkedin.com/in/alvvays';
+  import { GITHUB_URL, LINKEDIN_URL } from '../lib/links';
 
   let version = $state('');
   onMount(() => {
@@ -20,8 +19,9 @@
 
 <footer class="about">
   <p>
-    LeGaJ {version} · Free and open source under the MIT License · Made by
-    <button type="button" class="link" onclick={() => void api.openURL(CREDIT_URL)}>Roberto Montero</button>
+    LeGaJ {version} · Free and open source under the MIT License · Made by Roberto Montero ·
+    <button type="button" class="link" onclick={() => void api.openURL(GITHUB_URL)}>GitHub</button> ·
+    <button type="button" class="link" onclick={() => void api.openURL(LINKEDIN_URL)}>LinkedIn</button>
   </p>
 </footer>
 

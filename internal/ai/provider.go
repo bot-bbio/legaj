@@ -13,6 +13,7 @@ package ai
 import (
 	"context"
 	"encoding/json"
+	"time"
 )
 
 // Part is one piece of user content: text, or inline file data.
@@ -54,4 +55,26 @@ type Response struct {
 // Provider generates text from a request.
 type Provider interface {
 	Generate(ctx context.Context, req Request) (Response, error)
+}
+
+// QuotaReset is implemented by the cause of a rate-limit error
+// (apperr.CodeAIRateLimited) from an adapter that read which quota ran out
+// (R68). The fallback chain finds it with errors.As.
+type QuotaReset interface {
+	// Quota reports whether a daily quota ran out, and the provider's
+	// suggested wait (0 when it gave none).
+	Quota() (daily bool, retryDelay time.Duration)
+}
+
+// ModelInfo is a model the key can use, as the provider lists it (R67).
+type ModelInfo struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"displayName"`
+}
+
+// ModelLister is a provider that can list the models its key may use,
+// already filtered to the ones LeGaJ can work with and in Automatic order,
+// so no model name has to be built into the app (R67, D42).
+type ModelLister interface {
+	ListModels(ctx context.Context) ([]ModelInfo, error)
 }

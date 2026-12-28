@@ -18,6 +18,11 @@ export function userZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 }
 
+/** An instant in the user's own zone, such as "3 Nov 2026, 19:00". */
+export function yourTime(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
 /** Every IANA zone the WebView knows, plus UTC, the user's and any extra. */
 export function zones(extra?: string): string[] {
   const set = new Set<string>(Intl.supportedValuesOf('timeZone'));

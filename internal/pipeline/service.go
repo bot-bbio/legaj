@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -43,6 +42,7 @@ type Service struct {
 	mu       sync.Mutex
 	onDelete []func(ids []int64)
 	onPurge  []func(ids []int64)
+	purging  []PurgingHook
 }
 
 // NewService creates the service.
@@ -72,6 +72,19 @@ func (s *Service) OnPurge(hook func(ids []int64)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.onPurge = append(s.onPurge, hook)
+}
+
+// PurgingHook runs inside a purge's transaction, while the rows still
+// exist; what it returns runs once the purge commits.
+type PurgingHook func(ctx context.Context, tx *sql.Tx, ids []int64) (after func(), err error)
+
+// OnPurging registers a hook run inside the purge's transaction (R81: the
+// documents service lists the letters to bin while their rows are there).
+// A hook's error stops the purge.
+func (s *Service) OnPurging(hook PurgingHook) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.purging = append(s.purging, hook)
 }
 
 func (s *Service) changed(ids ...int64) events.Changed {
@@ -170,40 +183,7 @@ func (s *Service) Get(ctx context.Context, id int64) (store.Application, error) 
 	return a, nil
 }
 
-// Details are the user-editable descriptive fields. The job description
-// isn't among them: nothing in the app clears it (R16, A9).
-type Details struct {
-	Company  string `json:"company"`
-	Role     string `json:"role"`
-	Location string `json:"location"`
-	Notes    string `json:"notes"`
-}
-
 const maxDetail = 200
-const maxNotes = 10_000
-
-// UpdateDetails edits company, role, location and notes.
-func (s *Service) UpdateDetails(ctx context.Context, id int64, d Details) (store.Application, error) {
-	d.Company, d.Role, d.Location, d.Notes = strings.TrimSpace(d.Company), strings.TrimSpace(d.Role), strings.TrimSpace(d.Location), strings.TrimSpace(d.Notes)
-	if len([]rune(d.Company)) > maxDetail || len([]rune(d.Role)) > maxDetail || len([]rune(d.Location)) > maxDetail || len([]rune(d.Notes)) > maxNotes {
-		return store.Application{}, apperr.New(apperr.CodeInvalid, "One of the fields is too long.")
-	}
-	err := events.Mutate(ctx, s.cfg.DB, s.cfg.Bus, s.changed(id), func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE applications SET company = ?, role = ?, location = ?, notes = ?, updated_at = ?
-			WHERE id = ? AND deleted_at IS NULL`, d.Company, d.Role, d.Location, d.Notes, store.FormatTime(s.cfg.Now()), id)
-		if err != nil {
-			return storageErr(err)
-		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			return ErrNotFound
-		}
-		return nil
-	})
-	if err != nil {
-		return store.Application{}, err
-	}
-	return s.Get(ctx, id)
-}
 
 // uniqueSorted returns ids deduplicated in ascending order: every bulk
 // action processes rows in this stable order (A19).
@@ -226,8 +206,8 @@ type StageResult struct {
 }
 
 // SetStage moves exactly the given rows to a stage, in one transaction and
-// in ascending ID order. Rows the state machine doesn't allow are skipped
-// with the reason; rows already there are left alone (R11, R12).
+// in ascending ID order: from any stage (R49). Rows that no longer exist are
+// skipped with the reason; rows already there are left alone (R11, R12).
 func (s *Service) SetStage(ctx context.Context, ids []int64, to store.Stage) (StageResult, error) {
 	if !to.Valid() {
 		return StageResult{}, apperr.New(apperr.CodeInvalid, "Unknown stage.")
@@ -241,37 +221,6 @@ func (s *Service) SetStage(ctx context.Context, ids []int64, to store.Stage) (St
 				if ch.Changed {
 					res.Changed = append(res.Changed, id)
 				}
-			case code == apperr.CodeConflict || code == apperr.CodeNotFound:
-				res.Skipped = append(res.Skipped, Skip{ID: id, Reason: apperr.UserMessage(err)})
-			default:
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return StageResult{}, apperr.Public(err)
-	}
-	if len(res.Changed) > 0 {
-		s.cfg.Bus.Emit(s.changed(res.Changed...))
-	}
-	return res, nil
-}
-
-// Reopen moves exactly the given rows back to an earlier stage, or out of
-// Rejected or Withdrawn (R11, D23). Rows Reopen doesn't apply to are skipped
-// with the reason.
-func (s *Service) Reopen(ctx context.Context, ids []int64, to store.Stage) (StageResult, error) {
-	if !to.Valid() {
-		return StageResult{}, apperr.New(apperr.CodeInvalid, "Unknown stage.")
-	}
-	res := StageResult{Changed: []int64{}, Skipped: []Skip{}}
-	err := s.cfg.DB.Tx(ctx, func(tx *sql.Tx) error {
-		for _, id := range uniqueSorted(ids) {
-			_, err := s.cfg.Machine.Reopen(ctx, tx, id, to)
-			switch code := apperr.CodeOf(err); {
-			case err == nil:
-				res.Changed = append(res.Changed, id)
 			case code == apperr.CodeConflict || code == apperr.CodeNotFound:
 				res.Skipped = append(res.Skipped, Skip{ID: id, Reason: apperr.UserMessage(err)})
 			default:
@@ -418,8 +367,9 @@ func (s *Service) Undo(ctx context.Context, token string) (UndoResult, error) {
 }
 
 // moveChildren re-parents the work a soft-deleted row owns (letters,
-// interview rounds, answers, follow-ups) onto the live row that replaced
-// it, so the coming purge removes only the empty shell. Approved letter
+// interview rounds, answers, follow-ups, and its questions to ask unless
+// the live row has its own) onto the live row that replaced it, so the
+// coming purge removes only the empty shell. Approved letter
 // versions are renumbered after the live row's own. Stage history stays
 // with the old row: copied over, it would contradict the live row's own.
 // Moved rounds advance the live row exactly as adding a round does (R30).
@@ -463,6 +413,15 @@ func (s *Service) moveChildren(ctx context.Context, tx *sql.Tx, from, to int64) 
 			movedRounds, _ = r.RowsAffected()
 		}
 	}
+	// Questions to ask are the application's (R85): the live row keeps its
+	// own list, or takes the old row's, with its model, when it has none.
+	if _, err := tx.ExecContext(ctx, `UPDATE applications SET
+			questions = (SELECT o.questions FROM applications o WHERE o.id = ?),
+			questions_model = (SELECT o.questions_model FROM applications o WHERE o.id = ?)
+		WHERE id = ? AND questions IN ('', '[]')
+		  AND (SELECT o.questions FROM applications o WHERE o.id = ?) NOT IN ('', '[]')`, from, from, to, from); err != nil {
+		return storageErr(err)
+	}
 	if movedRounds > 0 {
 		if _, err := s.cfg.Machine.AutoAdvance(ctx, tx, to, RuleRoundAdded); err != nil {
 			return err
@@ -482,7 +441,12 @@ func (s *Service) PurgeDeleted(ctx context.Context) (int64, error) {
 // stay, unlinked). The purge hooks then remove the rows' files.
 func (s *Service) purge(ctx context.Context, where string, args ...any) (int64, error) {
 	var ids []int64
+	var afters []func()
+	s.mu.Lock()
+	purging := slices.Clone(s.purging)
+	s.mu.Unlock()
 	err := s.cfg.DB.Tx(ctx, func(tx *sql.Tx) error {
+		ids, afters = ids[:0], afters[:0]
 		rows, err := tx.QueryContext(ctx, fmt.Sprintf(`SELECT id FROM applications WHERE deleted_at IS NOT NULL AND %s ORDER BY id`, where), args...)
 		if err != nil {
 			return err
@@ -498,6 +462,15 @@ func (s *Service) purge(ctx context.Context, where string, args ...any) (int64, 
 		if err := rows.Close(); err != nil {
 			return err
 		}
+		if len(ids) > 0 {
+			for _, h := range purging {
+				after, err := h(ctx, tx, ids)
+				if err != nil {
+					return err
+				}
+				afters = append(afters, after)
+			}
+		}
 		for _, id := range ids {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM answers WHERE application_id = ? AND in_bank = 0`, id); err != nil {
 				return err
@@ -510,6 +483,9 @@ func (s *Service) purge(ctx context.Context, where string, args ...any) (int64, 
 	})
 	if err != nil {
 		return 0, storageErr(err)
+	}
+	for _, after := range afters {
+		after()
 	}
 	if len(ids) > 0 {
 		s.mu.Lock()

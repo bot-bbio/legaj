@@ -27,6 +27,7 @@ type fixture struct {
 	m   *pipeline.Machine
 	svc *interviews.Service
 	now time.Time
+	rec *events.Recorder // the changes withAI's service emits
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -104,7 +105,7 @@ func TestR30_FirstRoundMovesToInterviewingFromLeadReadyApplied(t *testing.T) {
 
 func TestR30_RoundOnOfferRowKeepsStage(t *testing.T) {
 	f := newFixture(t)
-	for _, s := range []store.Stage{store.StageInterviewing, store.StageOffer, store.StageRejected, store.StageWithdrawn} {
+	for _, s := range []store.Stage{store.StageInterviewing, store.StageOffer, store.StageRejected, store.StageWithdrawn, store.StageGhosted} {
 		id := f.app(t, s)
 		_, before := f.stage(t, id)
 		if _, err := f.svc.Add(ctx, round(id, "2026-11-03T18:00")); err != nil {

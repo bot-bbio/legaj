@@ -1,7 +1,9 @@
 package main
 
 import (
+	"maps"
 	"path/filepath"
+	"slices"
 
 	"github.com/bot-bbio/legaj/internal/apperr"
 	"github.com/bot-bbio/legaj/internal/documents"
@@ -56,22 +58,26 @@ func (l *LettersAPI) ApproveLetter(appID int64) (documents.Version, error) {
 	return v, l.app.public("LettersAPI.ApproveLetter", err)
 }
 
-// ReviewItem is one row of the Review panel (R23): a generation job that
-// hasn't produced a draft yet, a draft awaiting review, or a failure.
+// ReviewItem is one application's letter in progress (R23, R52): a
+// generation job that hasn't produced a draft yet, a draft awaiting review,
+// or a failure. Its row and its job page's Letter section show it.
 type ReviewItem struct {
 	AppID   int64  `json:"appId"`
 	Company string `json:"company"`
 	Role    string `json:"role"`
 	Status  string `json:"status"` // queued | running | draft | failed
 	Reason  string `json:"reason"` // why the latest job failed; "" otherwise
+	Model   string `json:"model"`  // the model that wrote the draft; "" unless a draft
 }
 
 // reviewItems merges the session's jobs with the drafts in the DB, one
 // item per live application. A queued or running job wins; then a draft
 // (carrying the reason if its job failed after drafting, e.g. a Skip-review
-// PDF that didn't fit); then a failure. Finished jobs with nothing left to
-// review drop out. Items keep the order they first appeared in.
-func reviewItems(js []jobs.Job, pending []letters.Pending, live map[int64]store.Application) []ReviewItem {
+// PDF that didn't fit); then the session's failure; then the failure stored
+// on the application, which outlives the session (R91, R99). Finished jobs
+// with nothing left to review drop out. Items keep the order they first
+// appeared in; stored failures come after, by application.
+func reviewItems(js []jobs.Job, pending []letters.Pending, failures map[int64]string, live map[int64]store.Application) []ReviewItem {
 	latest := map[int64]jobs.Job{}
 	var order []int64
 	for _, j := range js {
@@ -83,12 +89,20 @@ func reviewItems(js []jobs.Job, pending []letters.Pending, live map[int64]store.
 		}
 	}
 	hasDraft := map[int64]bool{}
+	model := map[int64]string{}
 	for _, p := range pending {
 		if !hasDraft[p.AppID] {
 			hasDraft[p.AppID] = true
+			model[p.AppID] = p.Model
 			if _, ok := latest[p.AppID]; !ok {
 				order = append(order, p.AppID)
 			}
+		}
+	}
+	stored := slices.Sorted(maps.Keys(failures))
+	for _, id := range stored {
+		if _, ok := latest[id]; !ok && !hasDraft[id] && failures[id] != "" {
+			order = append(order, id)
 		}
 	}
 	items := []ReviewItem{}
@@ -103,12 +117,14 @@ func reviewItems(js []jobs.Job, pending []letters.Pending, live map[int64]store.
 		case hasJob && (j.Status == jobs.Queued || j.Status == jobs.Running):
 			it.Status = string(j.Status)
 		case hasDraft[id]:
-			it.Status = "draft"
+			it.Status, it.Model = "draft", model[id]
 			if hasJob && j.Status == jobs.Failed {
 				it.Reason = j.Error
 			}
 		case hasJob && j.Status == jobs.Failed:
 			it.Status, it.Reason = "failed", j.Error
+		case failures[id] != "":
+			it.Status, it.Reason = "failed", failures[id]
 		default:
 			continue
 		}
@@ -117,7 +133,8 @@ func reviewItems(js []jobs.Job, pending []letters.Pending, live map[int64]store.
 	return items
 }
 
-// ReviewQueue lists what the Review panel shows.
+// ReviewQueue lists every live application's letter job or waiting draft:
+// the rows and the job page's Letter section follow it (R48, R52).
 func (l *LettersAPI) ReviewQueue() ([]ReviewItem, error) {
 	_, svc, err := l.app.services()
 	if err != nil {
@@ -131,11 +148,15 @@ func (l *LettersAPI) ReviewQueue() ([]ReviewItem, error) {
 	if err != nil {
 		return nil, l.app.public("LettersAPI.ReviewQueue", err)
 	}
+	failures, err := svc.Letters.Failures(l.app.ctx)
+	if err != nil {
+		return nil, l.app.public("LettersAPI.ReviewQueue", err)
+	}
 	live := make(map[int64]store.Application, len(apps))
 	for _, a := range apps {
 		live[a.ID] = a
 	}
-	return reviewItems(svc.Jobs.List(), pending, live), nil
+	return reviewItems(svc.Jobs.List(), pending, failures, live), nil
 }
 
 // GenerateResult names the applications that got a new generation job;
@@ -150,7 +171,7 @@ type GenerateResult struct {
 const maxBatch = 1000
 
 // Generate queues letter generation for each application (R23). Drafts are
-// made in the background; the Review panel follows their progress.
+// made in the background; each row follows its own progress.
 func (l *LettersAPI) Generate(appIDs []int64) (GenerateResult, error) {
 	_, svc, err := l.app.services()
 	if err != nil {
@@ -165,6 +186,25 @@ func (l *LettersAPI) Generate(appIDs []int64) (GenerateResult, error) {
 	}
 	res := GenerateResult{Queued: []int64{}, Skipped: skipped}
 	for _, j := range svc.Jobs.Enqueue(eligible) {
+		res.Queued = append(res.Queued, j.AppID)
+	}
+	return res, nil
+}
+
+// Redraft queues a redraft for review of one application (R99): an
+// editable draft whatever Skip review says, for a letter already approved.
+// The same rows as Generate are eligible.
+func (l *LettersAPI) Redraft(appID int64) (GenerateResult, error) {
+	_, svc, err := l.app.services()
+	if err != nil {
+		return GenerateResult{}, err
+	}
+	eligible, skipped, err := svc.Letters.Eligible(l.app.ctx, []int64{appID})
+	if err != nil {
+		return GenerateResult{}, l.app.public("LettersAPI.Redraft", err)
+	}
+	res := GenerateResult{Queued: []int64{}, Skipped: skipped}
+	for _, j := range svc.Jobs.EnqueueReview(eligible) {
 		res.Queued = append(res.Queued, j.AppID)
 	}
 	return res, nil
@@ -187,14 +227,15 @@ func (l *LettersAPI) ApproveAll(appIDs []int64) (letters.ApproveAllResult, error
 	return res, nil
 }
 
-// Dismiss removes an application's failed generation from the Review panel.
+// Dismiss clears an application's failed generation, so its row offers
+// Generate letter again.
 func (l *LettersAPI) Dismiss(appID int64) error {
 	_, svc, err := l.app.services()
 	if err != nil {
 		return err
 	}
 	svc.Jobs.Dismiss([]int64{appID})
-	return nil
+	return l.app.public("LettersAPI.Dismiss", svc.Letters.ClearFailure(l.app.ctx, appID))
 }
 
 // OpenLetter opens an application's newest approved letter in the PDF
@@ -223,4 +264,54 @@ func (l *LettersAPI) ShowLetterFolder(appID int64) error {
 		return l.app.public("LettersAPI.ShowLetterFolder", err)
 	}
 	return l.app.public("LettersAPI.ShowLetterFolder", c.Opener.OpenFolder(filepath.Dir(path)))
+}
+
+// pdfDialog asks for a letter the user moved or renamed (R55: Locate…).
+var pdfDialog = fileDialog{Title: "Find the letter", Filter: "Cover letter (PDF)", Pattern: "*.pdf"}
+
+// LocateResult is Locate…'s outcome; Cancelled means the dialog was
+// closed.
+type LocateResult struct {
+	Cancelled bool                 `json:"cancelled"`
+	File      documents.LetterFile `json:"file"`
+}
+
+// LetterFile returns an application's newest letter and whether its file
+// is still where LeGaJ saved it (R55).
+func (l *LettersAPI) LetterFile(appID int64) (documents.LetterFile, error) {
+	_, svc, err := l.app.services()
+	if err != nil {
+		return documents.LetterFile{}, err
+	}
+	f, err := svc.Documents.LatestFile(l.app.ctx, appID)
+	return f, l.app.public("LettersAPI.LetterFile", err)
+}
+
+// LocateLetter shows the open-file dialog and points the letter at the PDF
+// picked, which must be in the save folder (R55).
+func (l *LettersAPI) LocateLetter(appID int64) (LocateResult, error) {
+	_, svc, err := l.app.services()
+	if err != nil {
+		return LocateResult{}, err
+	}
+	path, err := l.app.pickFile(l.app.ctx, pdfDialog)
+	if err != nil {
+		return LocateResult{}, l.app.public("LettersAPI.LocateLetter", err)
+	}
+	if path == "" {
+		return LocateResult{Cancelled: true}, nil
+	}
+	f, err := svc.Documents.Locate(l.app.ctx, appID, path)
+	return LocateResult{File: f}, l.app.public("LettersAPI.LocateLetter", err)
+}
+
+// RemakeLetter writes the approved letter again, under its name (R55:
+// Make it again).
+func (l *LettersAPI) RemakeLetter(appID int64) (documents.LetterFile, error) {
+	_, svc, err := l.app.services()
+	if err != nil {
+		return documents.LetterFile{}, err
+	}
+	f, err := svc.Documents.Remake(l.app.ctx, appID)
+	return f, l.app.public("LettersAPI.RemakeLetter", err)
 }

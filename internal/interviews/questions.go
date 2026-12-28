@@ -13,6 +13,7 @@ import (
 	"github.com/bot-bbio/legaj/internal/apperr"
 	"github.com/bot-bbio/legaj/internal/events"
 	"github.com/bot-bbio/legaj/internal/letters"
+	"github.com/bot-bbio/legaj/internal/pipeline"
 	"github.com/bot-bbio/legaj/internal/store"
 )
 
@@ -42,39 +43,86 @@ const questionsSchema = `{
   "additionalProperties": false
 }`
 
-var errNotInterviewing = apperr.New(apperr.CodeConflict,
-	"Questions to ask are for applications in Interviewing. Move the application there first.")
+var errNoDescription = apperr.New(apperr.CodeInvalid,
+	"Questions to ask are written from the job description, and this job has none. Add it in Details first.")
 
-// SuggestQuestions generates 8-12 questions to ask for a round, on the
-// user's explicit request, and saves them on the round (R32). Only rows in
-// Interviewing qualify. The output is retried once, then fails, keeping
-// any questions saved before.
-func (s *Service) SuggestQuestions(ctx context.Context, roundID int64) (Round, error) {
-	r, err := s.Get(ctx, roundID)
+// AppQuestions are an application's questions to ask (R85). HasDescription
+// says whether there is a description to write them from: without one,
+// SuggestQuestions refuses, so the UI can disable the action and say why.
+type AppQuestions struct {
+	AppID          int64    `json:"appId"`
+	Questions      []string `json:"questions"` // never nil, so never null in JSON
+	HasDescription bool     `json:"hasDescription"`
+}
+
+// Questions returns a live application's questions to ask (R85).
+func (s *Service) Questions(ctx context.Context, appID int64) (AppQuestions, error) {
+	var raw, description string
+	err := s.cfg.DB.Reader().QueryRowContext(ctx, `SELECT questions, description FROM applications
+		WHERE id = ? AND deleted_at IS NULL`, appID).Scan(&raw, &description)
+	if errors.Is(err, sql.ErrNoRows) {
+		return AppQuestions{}, pipeline.ErrNotFound
+	}
 	if err != nil {
-		return Round{}, err
+		return AppQuestions{}, readErr(err)
 	}
-	if r.Stage != string(store.StageInterviewing) {
-		return Round{}, errNotInterviewing
+	var qs []string
+	if err := json.Unmarshal([]byte(raw), &qs); err != nil {
+		return AppQuestions{}, readErr(err)
 	}
+	if qs == nil {
+		qs = []string{}
+	}
+	return AppQuestions{AppID: appID, Questions: qs, HasDescription: strings.TrimSpace(description) != ""}, nil
+}
+
+// SuggestQuestions generates 8-12 questions to ask for an application, on
+// the user's explicit request, at any stage, and saves them on it in place
+// of its previous list (R85). roundID 0 picks no round; any other must be
+// one of the application's rounds, and the request names its type. With no
+// job description nothing is asked. The output is retried once, then
+// fails, keeping the questions saved before.
+func (s *Service) SuggestQuestions(ctx context.Context, appID, roundID int64) (AppQuestions, error) {
 	var app store.Application
-	if err := s.cfg.DB.Reader().QueryRowContext(ctx, `SELECT company, role, description FROM applications WHERE id = ?`,
-		r.AppID).Scan(&app.Company, &app.Role, &app.Description); err != nil {
-		return Round{}, readErr(err)
+	err := s.cfg.DB.Reader().QueryRowContext(ctx, `SELECT company, role, description FROM applications
+		WHERE id = ? AND deleted_at IS NULL`, appID).Scan(&app.Company, &app.Role, &app.Description)
+	if errors.Is(err, sql.ErrNoRows) {
+		return AppQuestions{}, pipeline.ErrNotFound
+	}
+	if err != nil {
+		return AppQuestions{}, readErr(err)
+	}
+	if strings.TrimSpace(app.Description) == "" {
+		return AppQuestions{}, errNoDescription
+	}
+	kind := ""
+	if roundID != 0 {
+		r, err := s.Get(ctx, roundID)
+		if err != nil {
+			return AppQuestions{}, err
+		}
+		if r.AppID != appID {
+			return AppQuestions{}, errNoRound
+		}
+		kind = r.Kind
 	}
 	p, err := s.cfg.Profile.Get(ctx)
 	if err != nil {
-		return Round{}, err
+		return AppQuestions{}, err
 	}
 	blocks, err := letters.DataBlocks(app, p)
 	if err != nil {
-		return Round{}, apperr.Wrap(err, apperr.CodeInternal, apperr.GenericMessage)
+		return AppQuestions{}, apperr.Wrap(err, apperr.CodeInternal, apperr.GenericMessage)
 	}
 
 	reason := ""
 	for attempt := 1; attempt <= 2; attempt++ {
 		var task strings.Builder
-		fmt.Fprintf(&task, "Suggest questions to ask in a %s interview for the %q role at %q.\n", r.Kind, app.Role, app.Company)
+		if kind != "" {
+			fmt.Fprintf(&task, "Suggest questions to ask in a %s interview for the %q role at %q.\n", kind, app.Role, app.Company)
+		} else {
+			fmt.Fprintf(&task, "Suggest questions to ask in an interview for the %q role at %q.\n", app.Role, app.Company)
+		}
 		if reason != "" {
 			fmt.Fprintf(&task, "%s %s Fix that and answer again.\n", letters.RetryNote, reason)
 		}
@@ -90,16 +138,16 @@ func (s *Service) SuggestQuestions(ctx context.Context, roundID int64) (Round, e
 			continue
 		}
 		if err != nil {
-			return Round{}, err
+			return AppQuestions{}, err
 		}
 		qs, why := checkQuestions(resp.Text)
 		if why != "" {
 			reason = why
 			continue
 		}
-		return s.saveQuestions(ctx, r, qs)
+		return s.saveQuestions(ctx, appID, qs, resp.Model)
 	}
-	return Round{}, apperr.Wrap(errors.New("questions rejected twice: "+reason), apperr.CodeAIInvalidOutput,
+	return AppQuestions{}, apperr.Wrap(errors.New("questions rejected twice: "+reason), apperr.CodeAIInvalidOutput,
 		"Gemini's questions didn't pass LeGaJ's checks twice. Try again.")
 }
 
@@ -135,26 +183,33 @@ func checkQuestions(text string) ([]string, string) {
 	return qs, ""
 }
 
-func (s *Service) saveQuestions(ctx context.Context, r Round, qs []string) (Round, error) {
+func saveErr(err error) error {
+	return apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't save the questions. Try again.")
+}
+
+// saveQuestions replaces the application's questions, with the model that
+// wrote them (R68, R85). The change is the application's, and every one of
+// its rounds shows the list.
+func (s *Service) saveQuestions(ctx context.Context, appID int64, qs []string, model string) (AppQuestions, error) {
 	b, err := json.Marshal(qs)
 	if err != nil {
-		return Round{}, apperr.Wrap(err, apperr.CodeInternal, apperr.GenericMessage)
+		return AppQuestions{}, apperr.Wrap(err, apperr.CodeInternal, apperr.GenericMessage)
 	}
-	err = events.Mutate(ctx, s.cfg.DB, s.cfg.Bus, events.Change(events.EntityRound, r.AppID), func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE rounds SET questions = ?, updated_at = ? WHERE id = ?`,
-			string(b), store.FormatTime(s.cfg.Now()), r.ID)
+	err = events.Mutate(ctx, s.cfg.DB, s.cfg.Bus, events.Change(events.EntityApplication, appID), func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE applications SET questions = ?, questions_model = ?, updated_at = ?
+			WHERE id = ? AND deleted_at IS NULL`, string(b), model, store.FormatTime(s.cfg.Now()), appID)
 		if err != nil {
-			return writeErr(err)
+			return saveErr(err)
 		}
 		if n, err := res.RowsAffected(); err != nil {
-			return writeErr(err)
+			return saveErr(err)
 		} else if n == 0 {
-			return errNoRound // deleted while the questions were being written
+			return pipeline.ErrNotFound // deleted while the questions were being written
 		}
 		return nil
 	})
 	if err != nil {
-		return Round{}, apperr.Public(err)
+		return AppQuestions{}, apperr.Public(err)
 	}
-	return s.Get(ctx, r.ID)
+	return s.Questions(ctx, appID)
 }

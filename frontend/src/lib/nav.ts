@@ -1,5 +1,5 @@
-/** The app's top-level sections (R1). The order here is the order in the nav. */
-export type SectionId = 'profile' | 'pipeline' | 'followups' | 'interviews' | 'settings';
+/** The app's top-level sections (R44). The order here is the order of the tabs. */
+export type SectionId = 'home' | 'pipeline' | 'interviews' | 'files' | 'profile' | 'settings' | 'help';
 
 export interface NavSection {
   readonly id: SectionId;
@@ -7,19 +7,22 @@ export interface NavSection {
 }
 
 /**
- * Exactly five sections. Review queue and Answer bank live inside Pipeline
- * (R43), so they never become nav entries.
+ * Exactly these seven tabs. The Answer bank and a job's letter and answers
+ * live inside them, never as tabs of their own (R43); follow-ups live
+ * under Interviews.
  */
 export const NAV_SECTIONS: readonly NavSection[] = [
-  { id: 'profile', label: 'Profile' },
+  { id: 'home', label: 'Home' },
   { id: 'pipeline', label: 'Pipeline' },
-  { id: 'followups', label: 'Follow-ups' },
   { id: 'interviews', label: 'Interviews' },
+  { id: 'files', label: 'Files' },
+  { id: 'profile', label: 'Profile' },
   { id: 'settings', label: 'Settings' },
+  { id: 'help', label: 'Help' },
 ];
 
-/** Profile is where the user lands after setup (U8). */
-export const DEFAULT_SECTION: SectionId = 'profile';
+/** Home is where the user lands once setup is finished (R44). */
+export const DEFAULT_SECTION: SectionId = 'home';
 
 export function sectionLabel(id: SectionId): string {
   const section = NAV_SECTIONS.find((s) => s.id === id);

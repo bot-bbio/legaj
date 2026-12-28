@@ -91,14 +91,14 @@ func TestR22_RegenerateKeepsEditsMadeMeanwhile(t *testing.T) {
 		}
 		return `{"paragraph": "Acme's compiler team is where I belong."}`, nil
 	}
-	got, err := f.svc.RegenerateParagraph(ctx, id, letters.PartWhy, 2)
+	got, err := f.svc.RegenerateParagraph(ctx, id, letters.PartBody, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	stored, _ := f.svc.CurrentDraft(ctx, id)
 	for _, d := range []letters.Draft{got, stored} {
-		if d.Opening != "Edited while Gemini worked, at Acme." || d.WhyOptions[2] != "Acme's compiler team is where I belong." {
-			t.Fatalf("draft = opening %q, why[2] %q; want both changes kept", d.Opening, d.WhyOptions[2])
+		if d.Opening != "Edited while Gemini worked, at Acme." || d.Body[1] != "Acme's compiler team is where I belong." {
+			t.Fatalf("draft = opening %q, body[1] %q; want both changes kept", d.Opening, d.Body[1])
 		}
 	}
 }

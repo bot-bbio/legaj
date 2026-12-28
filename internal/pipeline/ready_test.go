@@ -99,7 +99,7 @@ func TestR26_LeadAdvancesToReadyWhenChosenMaterialsApproved(t *testing.T) {
 
 func TestR26_AppliedRowNeverMovesBackToReady(t *testing.T) {
 	f := newFixture(t)
-	for _, s := range []store.Stage{store.StageApplied, store.StageInterviewing, store.StageOffer, store.StageRejected, store.StageWithdrawn, store.StageReady} {
+	for _, s := range []store.Stage{store.StageApplied, store.StageInterviewing, store.StageOffer, store.StageRejected, store.StageWithdrawn, store.StageGhosted, store.StageReady} {
 		id := f.withMaterials(t, s, store.MaterialsLetter)
 		f.approveLetter(t, id)
 		before := len(f.events(t, id))

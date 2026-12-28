@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ApplicationRow, RoundInput, RoundLists, RoundView } from '../lib/api';
+import type { AppQuestions, ApplicationRow, DueView, RoundInput, RoundLists, RoundView } from '../lib/api';
 
 vi.mock('../lib/events', () => ({ onEntityChanged: () => () => {} }));
 
@@ -16,6 +16,8 @@ const acme: ApplicationRow = {
   source: 'clip',
   materials: 'letter',
   letterVersion: 0,
+  notes: '',
+  draftWaiting: false,
   createdAt: '2026-11-01T09:00:00Z',
   appliedAt: '2026-11-01T09:00:00Z',
 };
@@ -35,15 +37,21 @@ const view = (r: RoundInput, id = 31): RoundView => ({
 const api = {
   listApplications: vi.fn<() => Promise<ApplicationRow[]>>(),
   interviewLists: vi.fn<() => Promise<RoundLists>>(),
+  followupsDue: vi.fn<() => Promise<DueView[]>>(() => Promise.resolve([])),
   addRound: vi.fn<(r: RoundInput) => Promise<RoundView>>(),
   updateRound: vi.fn<(id: number, r: RoundInput) => Promise<RoundView>>(),
   deleteRound: vi.fn<(id: number) => Promise<void>>(() => Promise.resolve()),
   addToCalendar: vi.fn<(id: number) => Promise<void>>(() => Promise.resolve()),
   openURL: vi.fn<(u: string) => Promise<void>>(() => Promise.resolve()),
+  questions: vi.fn<(appId: number) => Promise<AppQuestions>>((appId) =>
+    Promise.resolve({ appId, questions: [], hasDescription: true }),
+  ),
+  suggestQuestions: vi.fn<(appId: number, roundId?: number) => Promise<AppQuestions>>(),
 };
 vi.mock('../lib/api', () => ({ api }));
 
 const { default: Interviews } = await import('./Interviews.svelte');
+const { roundsStore } = await import('../lib/stores/rounds');
 
 describe('R30 Interviews view', () => {
   beforeEach(() => {
@@ -80,7 +88,7 @@ describe('R30 Interviews view', () => {
         interviewers: [{ name: 'Grace Hopper', title: '', email: '' }],
       }),
     );
-    const upcoming = await screen.findByRole('region', { name: /upcoming/i });
+    const upcoming = await screen.findByRole('tabpanel', { name: 'Upcoming' });
     const card = await within(upcoming).findByRole('article', { name: /acme/i });
     expect(card).toHaveTextContent('Grace Hopper');
     expect(card).toHaveTextContent(/america\/new_york/i);
@@ -100,7 +108,7 @@ describe('R30 Interviews view', () => {
     expect(await within(form).findByRole('alert')).toHaveTextContent(/date and time/i);
   });
 
-  it('lists past rounds separately', async () => {
+  it('lists past rounds on their own sub-tab (R73)', async () => {
     const past = view(
       {
         appId: 7,
@@ -118,10 +126,73 @@ describe('R30 Interviews view', () => {
       12,
     );
     api.interviewLists.mockResolvedValue({ upcoming: [], past: [past] });
+    const user = userEvent.setup();
     render(Interviews);
-    const region = await screen.findByRole('region', { name: /past/i });
-    const card = await within(region).findByRole('article', { name: /acme/i });
+    const upcoming = screen.getByRole('tabpanel', { name: 'Upcoming' });
+    expect(await within(upcoming).findByText(/no upcoming interviews/i)).toBeInTheDocument();
+    expect(within(upcoming).queryByRole('article')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Past' }));
+    const panel = screen.getByRole('tabpanel', { name: 'Past' });
+    const card = await within(panel).findByRole('article', { name: /acme/i });
     expect(card).toHaveTextContent('Passed');
-    expect(screen.getByRole('region', { name: /upcoming/i })).toHaveTextContent(/no upcoming interviews/i);
+  });
+});
+
+describe('R85 questions on the round cards', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.listApplications.mockResolvedValue([acme]);
+  });
+
+  it("R85: a round card shows the application's list", async () => {
+    const user = userEvent.setup();
+    const input: RoundInput = {
+      appId: 7,
+      local: '2026-11-03T18:00',
+      zone: 'UTC',
+      durationMin: 60,
+      kind: 'video',
+      location: '',
+      link: '',
+      interviewers: [],
+      prepNotes: '',
+      postNotes: '',
+      outcome: '',
+    };
+    // Two rounds of a job at Offer: each carries the application's one list.
+    const listed = ['What does a good first month look like?', 'Who would I work with most?'];
+    const first: RoundView = { ...view(input, 31), stage: 'offer', questions: listed };
+    const second: RoundView = { ...view({ ...input, kind: 'onsite', local: '2026-11-05T10:00' }, 32), stage: 'offer', questions: listed };
+    api.interviewLists.mockResolvedValue({ upcoming: [first, second], past: [] });
+    api.questions.mockResolvedValue({ appId: 7, questions: listed, hasDescription: true });
+    api.suggestQuestions.mockResolvedValue({ appId: 7, questions: ['A fresh question?'], hasDescription: true });
+    render(Interviews);
+
+    const upcoming = screen.getByRole('tabpanel', { name: 'Upcoming' });
+    const cards = await within(upcoming).findAllByRole('article');
+    expect(cards).toHaveLength(2);
+    const [card1, card2] = cards as [HTMLElement, HTMLElement];
+    for (const card of cards) {
+      const panel = within(card).getByRole('region', { name: 'Questions to ask' });
+      expect(within(panel).getAllByRole('listitem').map((li) => li.textContent)).toEqual(listed);
+      expect(within(panel).getByRole('button', { name: 'Suggest questions again' })).toBeEnabled();
+      expect(within(panel).queryByText(/only for applications in interviewing/i)).not.toBeInTheDocument();
+    }
+
+    // Suggesting on a card sends its round's type and shows the new list at once...
+    await user.click(within(card2).getByRole('button', { name: 'Suggest questions again' }));
+    expect(api.suggestQuestions).toHaveBeenCalledWith(7, 32);
+    expect(await within(card2).findByText('A fresh question?')).toBeInTheDocument();
+    // ...and the saved list reaches every card of the job when the rounds refresh.
+    api.interviewLists.mockResolvedValue({
+      upcoming: [
+        { ...first, questions: ['A fresh question?'] },
+        { ...second, questions: ['A fresh question?'] },
+      ],
+      past: [],
+    });
+    await roundsStore.refresh();
+    expect(await within(card1).findByText('A fresh question?')).toBeInTheDocument();
+    expect(within(card1).queryByText(listed[0] ?? '')).not.toBeInTheDocument();
   });
 });

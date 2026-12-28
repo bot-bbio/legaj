@@ -1,9 +1,10 @@
 <script lang="ts">
   /**
-   * Review a drafted cover letter (R22): edit any paragraph, pick one of the
-   * three why-this-company options, regenerate a single paragraph, then
-   * Approve to render the next PDF version. Edits are saved when a field
-   * loses focus and again before Regenerate or Approve, one save at a time.
+   * Review a drafted cover letter (R22): edit any paragraph or regenerate a
+   * single one, then Approve to render the next PDF version, or Approve &
+   * next when another draft waits (R52). A new draft is V1's four
+   * paragraphs (R91). Edits are saved when a field loses focus and again
+   * before Regenerate or Approve, one save at a time.
    */
   import { api, type DocumentVersion, type Draft, type DraftPart } from '../lib/api';
   import { errorMessage } from '../lib/errors';
@@ -11,9 +12,12 @@
   let {
     appId,
     onapproved,
+    onapprovednext,
   }: {
     appId: number;
     onapproved?: (v: DocumentVersion) => void;
+    /** Given only when another draft waits: shows Approve & next. */
+    onapprovednext?: ((v: DocumentVersion) => void) | undefined;
   } = $props();
 
   let draft = $state<Draft | null>(null);
@@ -53,19 +57,15 @@
     const run = queue.then(() => api.saveDraft(appId, snap));
     queue = run.catch(() => undefined);
     try {
-      await run;
+      const saved = await run;
+      // The backend decides whether the edit still fits one page (R72).
+      if (draft) draft.tooLong = saved.tooLong;
       failure = '';
       return true;
     } catch (e) {
       failure = errorMessage(e);
       return false;
     }
-  }
-
-  async function chooseWhy(i: number): Promise<void> {
-    if (!draft) return;
-    draft.chosenWhy = i;
-    await persist();
   }
 
   async function regenerate(part: DraftPart, index: number): Promise<void> {
@@ -80,7 +80,8 @@
     }
   }
 
-  async function approve(): Promise<void> {
+  /** `then` is read when the button is pressed, so a list that changes meanwhile can't redirect it. */
+  async function approve(then?: (v: DocumentVersion) => void): Promise<void> {
     busy = true;
     try {
       if (!(await persist())) return;
@@ -88,6 +89,7 @@
       approved = v;
       draft = null;
       onapproved?.(v);
+      then?.(v);
     } catch (e) {
       failure = errorMessage(e);
     } finally {
@@ -117,36 +119,6 @@
       </button>
     </div>
 
-    <fieldset class="why">
-      <legend id="why-legend-{appId}">Why this company: pick one</legend>
-      <div role="radiogroup" aria-labelledby="why-legend-{appId}">
-        {#each draft.whyOptions, i (i)}
-          <div class="option" class:chosen={draft.chosenWhy === i}>
-            <label class="pick">
-              <input
-                type="radio"
-                name="why-{appId}"
-                checked={draft.chosenWhy === i}
-                disabled={busy}
-                onchange={() => chooseWhy(i)}
-              />
-              <span>{draft.whyOptions[i]}</span>
-            </label>
-            <textarea autocomplete="off"
-              rows="3"
-              aria-label="Why option {i + 1}"
-              bind:value={draft.whyOptions[i]}
-              onchange={persist}
-              disabled={busy}
-            ></textarea>
-            <button type="button" class="secondary" disabled={busy} onclick={() => regenerate('why', i)}>
-              Regenerate why option {i + 1}
-            </button>
-          </div>
-        {/each}
-      </div>
-    </fieldset>
-
     {#each draft.body, i (i)}
       <div class="para">
         <label class="field">
@@ -174,8 +146,14 @@
       <input autocomplete="off" type="text" bind:value={draft.signOff} onchange={persist} disabled={busy} />
     </label>
 
+    {#if draft.tooLong}
+      <p class="notice" role="status">This letter doesn’t fit on one page. Shorten it before you approve it.</p>
+    {/if}
     <div class="cols">
-      <button type="button" disabled={busy} onclick={approve}>Approve letter</button>
+      <button type="button" disabled={busy} onclick={() => approve()}>Approve letter</button>
+      {#if onapprovednext}
+        <button type="button" disabled={busy} onclick={() => approve(onapprovednext)}>Approve &amp; next</button>
+      {/if}
     </div>
   {/if}
 
@@ -195,33 +173,6 @@
   }
   .para .field {
     width: 100%;
-  }
-  .why {
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 0.75rem;
-  }
-  .option {
-    display: grid;
-    gap: 0.35rem;
-    justify-items: start;
-    padding: 0.5rem;
-    border-radius: 6px;
-  }
-  .option textarea {
-    width: 100%;
-  }
-  .option.chosen {
-    background: var(--accent-soft);
-  }
-  .pick {
-    display: flex;
-    gap: 0.5rem;
-    align-items: flex-start;
-  }
-  .pick span {
-    font-size: 0.85rem;
-    color: var(--muted);
   }
   .notice {
     padding: 0.5rem 0.75rem;

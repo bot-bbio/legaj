@@ -1,0 +1,13 @@
+To Whom it May Concern,
+
+My name is Alex Rivera and I am writing about the Operations Analyst role at Northwind Traders. I want our customers to get every order on time, and my background in logistics analytics is built for that goal.
+
+In my current role as a Logistics Data Analyst at Contoso Freight, I manage the weekly carrier scorecard, consistently cutting late deliveries by 18% over two quarters. I would bring the same habits to your delivery performance reporting.
+
+At Fabrikam Retail I automated stock reconciliation for 40 stores. It saved about 30 hours a month.
+
+I am confident that my blend of SQL, Power BI, and Python will make me a strong asset to the Operations team. Thank you for considering my application.
+
+Sincerely,
+
+Alex Rivera

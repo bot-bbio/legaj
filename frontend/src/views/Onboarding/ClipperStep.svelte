@@ -10,7 +10,6 @@
   your Pipeline.
 </p>
 <Bookmarklet />
-<p class="muted">This step stays on your setup checklist until your first clip.</p>
 
 <div class="actions">
   <button type="button" disabled={busy} onclick={onfinish}>Finish</button>

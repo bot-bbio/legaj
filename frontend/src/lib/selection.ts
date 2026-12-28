@@ -7,6 +7,8 @@
 export interface RowFilter {
   stage: string; // a stage id, or 'all'
   query: string;
+  /** Only rows with a letter waiting for review (R47). */
+  waiting?: boolean;
 }
 
 interface Filterable {
@@ -14,6 +16,9 @@ interface Filterable {
   company: string;
   role: string;
   stage: string;
+  draftWaiting?: boolean;
+  /** Why its last letter failed (R91): such a row waits for review too (R99). */
+  letterFailure?: string | undefined;
 }
 
 /** Letters that NFD doesn't decompose into base + accent. */
@@ -28,10 +33,21 @@ export function fold(s: string): string {
     .replace(/[łđøßæœ]/g, (c) => FOLD[c] ?? c);
 }
 
-export function filterRows<T extends Filterable>(rows: readonly T[], f: RowFilter): T[] {
+/**
+ * Whether a row waits for review (R99): its draft waits, or its last letter failed and isn't being drafted again.
+ * drafting holds the rows whose letter job is queued or running.
+ */
+export function waitsForReview(r: Filterable, drafting?: ReadonlySet<number>): boolean {
+  return r.draftWaiting === true || ((r.letterFailure ?? '') !== '' && drafting?.has(r.id) !== true);
+}
+
+export function filterRows<T extends Filterable>(rows: readonly T[], f: RowFilter, drafting?: ReadonlySet<number>): T[] {
   const q = fold(f.query.trim());
   return rows.filter(
-    (r) => (f.stage === 'all' || r.stage === f.stage) && (q === '' || fold(`${r.company} ${r.role}`).includes(q)),
+    (r) =>
+      (f.stage === 'all' || r.stage === f.stage) &&
+      (f.waiting !== true || waitsForReview(r, drafting)) &&
+      (q === '' || fold(`${r.company} ${r.role}`).includes(q)),
   );
 }
 

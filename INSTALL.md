@@ -41,7 +41,7 @@ The installer then:
 
 ## 4. First run
 
-A short setup asks for a Gemini API key (free from [Google AI Studio](https://aistudio.google.com/apikey)), your resume, and a quick review of your profile. You can skip any step and finish it later from the checklist at the top of the app. See [PRIVACY.md](PRIVACY.md) for what is sent to Gemini.
+A short setup walks you through a Gemini API key (free from [Google AI Studio](https://aistudio.google.com/apikey)), the folder for your documents, your resume, a quick review of your profile, your letter style and the clipper bookmark. You can skip any step and finish it later from the setup checklist on Home, or go through it all again with **Run setup again**. See [PRIVACY.md](PRIVACY.md) for what is sent to Gemini.
 
 ## Updating
 
@@ -52,4 +52,6 @@ When a new version is out, LeGaJ shows a banner with **Download** (unless you tu
 Open **Settings › Apps › Installed apps**, find **LeGaJ** and choose **Uninstall**. It asks **"Keep your applications and documents?"**:
 
 - **Yes** (the default) keeps your data in `%LOCALAPPDATA%\LeGaJ`, ready for a reinstall.
-- **No** deletes that folder, LeGaJ's browser data and your saved Gemini key.
+- **No** deletes LeGaJ's own files in that folder (its database, backups, logs, resumes, documents and calendar files), LeGaJ's browser data and your saved Gemini key. Files LeGaJ didn't make stay there.
+
+Either way, your save folder and the documents in it are kept.

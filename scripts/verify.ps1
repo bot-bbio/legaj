@@ -88,6 +88,9 @@ Invoke-Step 'gofmt' {
     }
 }
 Invoke-Step 'go vet' { & $go vet ./... }
+# The live suite (R69) never runs here (it needs a real key), but it must
+# always compile, or it rots between releases.
+Invoke-Step 'go vet (live suite)' { & $go vet -tags live ./internal/live/... }
 Invoke-Step 'gcc (for -race)' {
     if (-not (Get-Command gcc -ErrorAction SilentlyContinue)) {
         Write-Host 'gcc not on PATH: go test -race needs cgo. Install MinGW-w64.' -ForegroundColor Red
@@ -99,7 +102,24 @@ $testHome = Join-Path ([IO.Path]::GetTempPath()) ('legaj-verify-' + [guid]::NewG
 New-Item -ItemType Directory -Path $testHome | Out-Null
 $env:LEGAJ_HOME = $testHome
 try {
-    Invoke-Step 'go test -race' { & $go test -race -count=1 ./... }
+    # 20 minutes per package, not go test's default 10: on a busy PC the
+    # slowest packages under -race pass 10 minutes while being fine (D73).
+    Invoke-Step 'go test -race' { & $go test -race -count=1 -timeout 20m ./... }
+    # Timing bars are checked without the race detector, which slows code
+    # several times over; the app users run is never built with it. The test
+    # is in a `!race` file, so -race above leaves it out. -v and the PASS check
+    # make sure it really ran here, since a -run that matches nothing still
+    # prints ok (D73; TestR58_TimingCheckRunsWithoutRace guards this step).
+    Invoke-Step 'go test (timing, no -race)' {
+        $out = & $go test -count=1 -v -run '^TestR58_AThousandFilesListQuickly$' ./internal/files/ 2>&1
+        $code = $LASTEXITCODE
+        $out | ForEach-Object { Write-Host $_ }
+        if ($code -eq 0 -and -not ($out | Select-String -SimpleMatch -Quiet '--- PASS: TestR58_AThousandFilesListQuickly')) {
+            Write-Host 'The timing check did not run.' -ForegroundColor Red
+            $code = 1
+        }
+        $global:LASTEXITCODE = $code
+    }
 } finally {
     Remove-Item Env:\LEGAJ_HOME
     Remove-Item -LiteralPath $testHome -Recurse -Force -ErrorAction SilentlyContinue
@@ -109,6 +129,19 @@ try {
 Invoke-Step 'svelte-check' { Invoke-InFrontend { & $npm run check } }
 Invoke-Step 'eslint' { Invoke-InFrontend { & $npm run lint } }
 Invoke-Step 'vitest' { Invoke-InFrontend { & $npm run test } }
+# Layout in a real browser (R70): the build from above, served on loopback,
+# in Microsoft Edge (WebView2's engine) against a fake backend. The preview
+# server gets a free loopback port for this run, so two verifies (two
+# worktrees) can run at once (gate V3-1 F7).
+$probe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+$probe.Start()
+$env:LEGAJ_E2E_PORT = [string]$probe.LocalEndpoint.Port
+$probe.Stop()
+try {
+    Invoke-Step 'layout suite (Edge)' { Invoke-InFrontend { & $npm run e2e } }
+} finally {
+    Remove-Item Env:\LEGAJ_E2E_PORT -ErrorAction SilentlyContinue
+}
 
 # --- App -------------------------------------------------------------------
 if ($SkipAppBuild) {

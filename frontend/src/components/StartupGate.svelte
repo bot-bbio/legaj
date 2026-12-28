@@ -126,11 +126,11 @@
     border-radius: 6px;
     border: 1px solid var(--accent);
     background: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
     cursor: pointer;
   }
   button.secondary {
-    background: transparent;
+    background: var(--surface);
     color: var(--text);
     border-color: var(--border);
   }

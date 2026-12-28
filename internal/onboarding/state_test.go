@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -71,7 +72,8 @@ func TestR7_StepsInOrderAndDerivedFromData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []onboarding.StepID{onboarding.StepKey, onboarding.StepResume, onboarding.StepProfile, onboarding.StepClipper}
+	want := []onboarding.StepID{onboarding.StepKey, onboarding.StepFolder, onboarding.StepResume, onboarding.StepProfile,
+		onboarding.StepLetter, onboarding.StepClipper}
 	if len(st.Steps) != len(want) || st.Finished {
 		t.Fatalf("fresh state = %+v", st)
 	}
@@ -86,7 +88,10 @@ func TestR7_StepsInOrderAndDerivedFromData(t *testing.T) {
 	}
 	now := store.FormatTime(time.Now())
 	f.exec(t, `INSERT INTO resume_files (file_name, stored_path, mime_type, sha256, size_bytes, uploaded_at) VALUES ('cv.pdf', 'resumes/a.pdf', 'application/pdf', 'a', 1, ?)`, now)
-	f.exec(t, `INSERT INTO profile (id, data, updated_at) VALUES (1, '{"fullName":"Ada"}', ?)`, now)
+	f.exec(t, `INSERT INTO settings(key, value) VALUES ('save_folder', '{"path":"C:\\Users\\ada\\Documents\\LeGaJ"}')`)
+	// Saved from a read: the read's baseline is recorded (R64, R65).
+	f.exec(t, `INSERT INTO profile (id, data, updated_at, last_read) VALUES (1, '{"fullName":"Ada"}', ?, '{"about":"x"}')`, now)
+	f.exec(t, `INSERT INTO settings(key, value) VALUES ('letter_template', '{"source":"builtin"}')`)
 	if err := f.db.Tx(ctx, func(tx *sql.Tx) error {
 		_, err := pipeline.NewMachine(time.Now).CreateLead(ctx, tx, pipeline.NewLead{Company: "Acme", Source: store.SourceClip})
 		return err
@@ -127,7 +132,8 @@ func TestR7_FinishPersistsAndSkippedStepsStayOnChecklist(t *testing.T) {
 		t.Fatal("Finish didn't persist")
 	}
 	for id, ok := range done(st) {
-		if ok {
+		// Finishing counts the clipper step done (R102).
+		if ok && id != onboarding.StepClipper {
 			t.Errorf("skipped step %s reported done", id)
 		}
 	}
@@ -176,6 +182,25 @@ func TestR7_UnverifiableKeySavedWithNote(t *testing.T) {
 		if got, _ := f.keys.Get(); got != goodKey {
 			t.Fatalf("%s: key not saved", code)
 		}
+	}
+}
+
+// TestR63_RegionErrorSavesKeyWithReason: Gemini's region/billing refusal
+// means the key itself is valid, so it's saved, and the note says what to do
+// instead of "couldn't confirm the key works".
+func TestR63_RegionErrorSavesKeyWithReason(t *testing.T) {
+	f := newFixture(t)
+	const billing = "Gemini's free tier isn't available in your region. Enable billing in Google AI Studio."
+	f.result = apperr.New(apperr.CodeAIBilling, billing)
+	res, err := f.svc.SaveKey(ctx, goodKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Verified || !strings.Contains(res.Message, "Saved") || !strings.Contains(res.Message, billing) {
+		t.Fatalf("result = %+v, want saved with the region reason", res)
+	}
+	if got, _ := f.keys.Get(); got != goodKey {
+		t.Fatal("key not saved")
 	}
 }
 

@@ -1,34 +1,79 @@
-:root {
-  --bg: #f7f8fa;
-  --surface: #ffffff;
-  --text: #1c2430;
-  --muted: #5d6878;
-  --border: #e1e5eb;
-  --hover: #eef1f5;
-  --accent: #1f5fbf;
-  --accent-soft: #e4edfb;
-  --danger: #b42318;
+/* The brand theme (R76, D58, R108): the brand docs' colours, and tints and
+   shades of LeGaJ Blue and Ink. Every colour is a token holding its
+   Daylight and its Night value; color-scheme picks one. LeGaJ shows
+   Daylight only until Night mode ships in 3.1 (D120, lib/theme.ts).
+   brand.test.ts checks every text token against every background token
+   in both modes (WCAG AA, 4.5:1), and every rule's own pair. */
+@font-face {
+  font-family: 'Manrope';
+  src: url('./assets/fonts/Manrope-wght.ttf') format('truetype');
+  font-weight: 200 800;
+  font-display: block;
+}
 
-  color-scheme: light dark;
+:root {
+  /* Backgrounds */
+  --bg: light-dark(#e4edfb, #15191f);
+  --surface: light-dark(#ffffff, #252c36);
+  --hover: light-dark(#dbe6f8, #323c4a);
+  --accent-soft: light-dark(#cfe0fa, #263d63);
+  --border: light-dark(#9db7de, #4b586b);
+  /* The page dimmed behind a question that needs an answer, never text:
+     Ink (black when dark), laid on through color-mix at 40 %. */
+  --scrim: light-dark(#1c2430, #000000);
+  /* Text */
+  --text: light-dark(#1c2430, #f1f4f9);
+  --muted: light-dark(#4a5668, #b3bdca);
+  --accent: light-dark(#1f5fbf, #7fb0ff);
+  --danger: light-dark(#a51d13, #ff8a7a);
+  /* Text on the strong fills */
+  --on-accent: light-dark(#ffffff, #15191f);
+  --on-danger: light-dark(#ffffff, #15191f);
+  --sun: #ffb43a;
+  --on-sun: #1c2430;
+  /* The top bar, the same in both modes (R109): LeGaJ Blue, Mist tabs with
+     the current one white, and the mark reversed: white with an amber J,
+     and a white tile with a blue mark. The J is the one amber text. */
+  --bar: #1f5fbf;
+  --bar-tab: #e4edfb;
+  --bar-current: #ffffff;
+  --wordmark: #ffffff;
+  --wordmark-j: #ffb43a;
+  --tile: #ffffff;
+  --on-tile: #1f5fbf;
+  /* Stage fills, never text: Lead to Interviewing are Blue (Sky when dark)
+     at 40, 60, 80 and 100 %, with Night's first two lifted to show on its
+     lighter cards; Offer is Sun Amber; the closed stages are
+     muted (D68, for the user to confirm). */
+  --stage-lead: light-dark(#a5bfe5, #54709f);
+  --stage-ready: light-dark(#799fd9, #6385bb);
+  --stage-applied: light-dark(#4c7fcc, #6a92d2);
+  --stage-interviewing: light-dark(#1f5fbf, #7fb0ff);
+  --stage-offer: #ffb43a;
+  --stage-rejected: light-dark(#b8877f, #9a6a63);
+  --stage-withdrawn: light-dark(#8d97a5, #5f6978);
+  --stage-ghosted: light-dark(#c3cad3, #3a414c);
+
+  color-scheme: light;
+  accent-color: var(--accent);
   font-family: 'Segoe UI', system-ui, sans-serif;
   font-size: 15px;
   line-height: 1.45;
   color: var(--text);
   background: var(--bg);
 }
+:root[data-theme='system'] {
+  color-scheme: light dark;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #15191f;
-    --surface: #1c2129;
-    --text: #e6e9ee;
-    --muted: #9aa4b2;
-    --border: #2d343e;
-    --hover: #252c36;
-    --accent: #7fb0ff;
-    --accent-soft: #1f2d44;
-    --danger: #ff8a7a;
-  }
+/* Manrope ExtraBold for the wordmark and headings; text stays Segoe UI. */
+h1, h2, h3, .wordmark {
+  font-family: 'Manrope', 'Segoe UI', system-ui, sans-serif;
+  font-weight: 800;
+  letter-spacing: -0.01em;
 }
 
 * {
@@ -88,15 +133,17 @@ input[type='text'],
 input[type='email'],
 input[type='tel'],
 input[type='url'],
+input[type='search'],
 input[type='number'],
 input[type='password'],
+input[type='date'],
 select,
 textarea {
   font: inherit;
   padding: 0.45rem 0.6rem;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: var(--bg);
+  background: var(--surface);
   color: var(--text);
 }
 textarea {
@@ -111,17 +158,23 @@ button {
   border-radius: 6px;
   border: 1px solid var(--accent);
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   cursor: pointer;
+  transition:
+    background-color 120ms,
+    border-color 120ms,
+    color 120ms,
+    opacity 120ms;
 }
 button.secondary {
-  background: transparent;
+  background: var(--surface);
   color: var(--text);
   border-color: var(--border);
 }
 button.danger {
   background: var(--danger);
   border-color: var(--danger);
+  color: var(--on-danger);
 }
 button:disabled {
   opacity: 0.55;

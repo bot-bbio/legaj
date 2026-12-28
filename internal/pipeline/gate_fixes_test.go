@@ -10,26 +10,28 @@ import (
 	"github.com/bot-bbio/legaj/internal/store"
 )
 
-func TestR11_BulkReopen(t *testing.T) {
+// TestR49_BulkMoveFromAnyStage: one bulk move takes rows from Rejected,
+// Ghosted, Offer and Lead to Applied; none is refused (R49, R12).
+func TestR49_BulkMoveFromAnyStage(t *testing.T) {
 	sf := newSvc(t)
 	rejected := sf.add(t, "A", "r", "")
-	offer := sf.add(t, "B", "r", "")
-	lead := sf.add(t, "C", "r", "")
-	if _, err := sf.svc.SetStage(ctx, []int64{rejected}, store.StageRejected); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := sf.svc.SetStage(ctx, []int64{offer}, store.StageOffer); err != nil {
-		t.Fatal(err)
+	ghosted := sf.add(t, "B", "r", "")
+	offer := sf.add(t, "C", "r", "")
+	lead := sf.add(t, "D", "r", "")
+	for id, stage := range map[int64]store.Stage{rejected: store.StageRejected, ghosted: store.StageGhosted, offer: store.StageOffer} {
+		if _, err := sf.svc.SetStage(ctx, []int64{id}, stage); err != nil {
+			t.Fatal(err)
+		}
 	}
 
-	res, err := sf.svc.Reopen(ctx, []int64{offer, lead, rejected}, store.StageApplied)
+	res, err := sf.svc.SetStage(ctx, []int64{offer, lead, ghosted, rejected}, store.StageApplied)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !eq(res.Changed, []int64{rejected, offer}) || len(res.Skipped) != 1 || res.Skipped[0].ID != lead {
-		t.Fatalf("reopen = %+v; Lead can't be reopened forward", res)
+	if !eq(res.Changed, []int64{rejected, ghosted, offer, lead}) || len(res.Skipped) != 0 {
+		t.Fatalf("bulk move = %+v; want every row moved", res)
 	}
-	for _, id := range []int64{rejected, offer} {
+	for _, id := range []int64{rejected, ghosted, offer, lead} {
 		if a, _ := sf.svc.Get(ctx, id); a.Stage != store.StageApplied {
 			t.Fatalf("row %d is %s", id, a.Stage)
 		}

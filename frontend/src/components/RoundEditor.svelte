@@ -174,8 +174,11 @@
 </form>
 
 <style>
+  /* The column never grows for its content: a long company name is cut
+     inside the Application list instead (R116). */
   .editor {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.6rem;
     max-width: 56rem;
     margin-bottom: 1rem;

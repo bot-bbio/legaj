@@ -18,6 +18,9 @@ type Fake struct {
 	requests []ai.Request
 	// Respond, when set, answers any request the queue doesn't.
 	Respond func(req ai.Request) (string, error)
+	// Model names the model in each response; "fake" when empty. Set it
+	// before the calls it applies to.
+	Model string
 }
 
 type reply struct {
@@ -71,7 +74,11 @@ func (f *Fake) Generate(ctx context.Context, req ai.Request) (ai.Response, error
 	default:
 		r = reply{err: ErrNoReply}
 	}
+	model := f.Model
 	f.mu.Unlock()
+	if model == "" {
+		model = "fake"
+	}
 
 	if r.err != nil {
 		return ai.Response{}, r.err
@@ -81,5 +88,5 @@ func (f *Fake) Generate(ctx context.Context, req ai.Request) (ai.Response, error
 			return ai.Response{}, err
 		}
 	}
-	return ai.Response{Text: r.text, Model: "fake"}, nil
+	return ai.Response{Text: r.text, Model: model}, nil
 }

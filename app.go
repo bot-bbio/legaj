@@ -17,7 +17,7 @@ import (
 )
 
 // version is overridden at release time with -ldflags "-X main.version=…".
-var version = "2.0.0-dev"
+var version = "3.0.0-dev"
 
 // App is the object bound to the frontend. Its exported methods become the
 // generated TypeScript functions in frontend/wailsjs/go/main/App.
@@ -25,7 +25,7 @@ type App struct {
 	ctx    context.Context
 	booted chan struct{} // closed once startup has run
 	// pickFile shows the native open-file dialog; tests replace it.
-	pickFile func(ctx context.Context) (string, error)
+	pickFile func(ctx context.Context, d fileDialog) (string, error)
 	// updates asks GitHub for a newer release (R40); tests replace it, so
 	// no test ever reaches the network.
 	updates updateChecker
@@ -37,7 +37,7 @@ type App struct {
 
 // NewApp creates the bound app object.
 func NewApp() *App {
-	a := &App{booted: make(chan struct{}), pickFile: pickResumeFile}
+	a := &App{booted: make(chan struct{}), pickFile: openFileDialog}
 	a.updates = update.New(update.Config{Current: version, Enabled: a.updateEnabled})
 	return a
 }
@@ -173,13 +173,21 @@ func (a *App) public(op string, err error) error {
 	if err == nil {
 		return nil
 	}
-	level := slog.LevelInfo // the user's input or a state they can fix
-	switch apperr.CodeOf(err) {
-	case apperr.CodeInternal, apperr.CodeStorage, apperr.CodeAIUnavailable:
-		level = slog.LevelError
-	}
-	a.log().Log(context.Background(), level, "call failed", "op", op, "code", string(apperr.CodeOf(err)), "err", err)
+	code := apperr.CodeOf(err)
+	a.log().Log(context.Background(), failureLevel(code), "call failed", "op", op, "code", string(code), "err", err)
 	return apperr.Public(err)
+}
+
+// failureLevel is the log level of a failed call: Error for LeGaJ's own
+// faults and outages, which log triage looks for, including a request Gemini
+// refused for no reason it names (R63: most likely a LeGaJ bug); Info for the
+// user's input or a state they can fix.
+func failureLevel(code apperr.Code) slog.Level {
+	switch code {
+	case apperr.CodeInternal, apperr.CodeStorage, apperr.CodeAIUnavailable, apperr.CodeAIRequestRejected:
+		return slog.LevelError
+	}
+	return slog.LevelInfo
 }
 
 // apiTime is the one time format bound methods return: RFC 3339, UTC.

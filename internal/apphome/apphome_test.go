@@ -56,3 +56,22 @@ func TestR2_EnsureCreatesDir(t *testing.T) {
 		t.Fatalf("Ensure did not create %q: %v", dir, err)
 	}
 }
+
+// TestR54_DocumentsDir: $LEGAJ_DOCUMENTS wins, made absolute; otherwise
+// it's Windows' known Documents folder. Neither is created.
+func TestR54_DocumentsDir(t *testing.T) {
+	want := filepath.Join(t.TempDir(), "Docs")
+	t.Setenv(apphome.DocumentsEnvVar, "  "+want+"  ")
+	got, err := apphome.DocumentsDir()
+	if err != nil || got != want {
+		t.Fatalf("DocumentsDir = %q, %v; want %q", got, err, want)
+	}
+	if _, err := os.Stat(want); !os.IsNotExist(err) {
+		t.Fatalf("the folder was created: %v", err)
+	}
+	t.Setenv(apphome.DocumentsEnvVar, "")
+	known, err := apphome.DocumentsDir()
+	if err != nil || !filepath.IsAbs(known) || known != filepath.Clean(known) {
+		t.Fatalf("the known Documents folder: %q, %v", known, err)
+	}
+}

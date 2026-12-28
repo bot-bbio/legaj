@@ -1,0 +1,13 @@
+Dear Ms. Example,
+
+Northwind Traders delivers groceries to 200 towns, and the Operations Analyst opening is a chance to make those deliveries more reliable with the kind of reporting I build every week.
+
+In my role at Contoso Freight, I cut late deliveries by 18% in two quarters after rebuilding the carrier scorecard in SQL and Power BI, and I led root-cause reviews with three regional carriers to fix what the numbers showed.
+
+At Fabrikam Retail I automated stock reconciliation across 40 stores, which saved the finance team about 30 hours a month, and it taught me to explain data to people who do not live in spreadsheets and to keep a report simple enough that store managers really opened it every Monday morning before the first delivery of the week reached the loading dock.
+
+I would be glad to talk about how I could help the Operations team at Northwind Traders. Thank you for your time and consideration.
+
+Sincerely,
+
+Alex Rivera

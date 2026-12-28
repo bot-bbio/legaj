@@ -26,6 +26,22 @@ const (
 	CodeAIRateLimited   Code = "ai.rate_limited"
 	CodeAIUnavailable   Code = "ai.unavailable"
 	CodeAIInvalidOutput Code = "ai.invalid_output"
+	// CodeAIBilling: the provider refuses the free tier here (Gemini's
+	// FAILED_PRECONDITION); the key works once billing is on (R63).
+	CodeAIBilling Code = "ai.billing_required"
+	// CodeAIRequestRejected: the provider refused LeGaJ's request for a
+	// reason it doesn't name: most likely LeGaJ's bug, never assumed to be
+	// the user's file (R63).
+	CodeAIRequestRejected Code = "ai.request_rejected"
+	// CodeAIModelGone: the provider doesn't offer the model asked for (a
+	// 404); the fallback chain drops it and moves on (R68).
+	CodeAIModelGone Code = "ai.model_gone"
+	// CodeProfileIncomplete: the profile is too empty to write a letter or
+	// answers from; nothing was sent to the model (R66).
+	CodeProfileIncomplete Code = "profile.incomplete"
+	// CodeNoRecycleBin: the file's drive has no Recycle Bin, so nothing was
+	// deleted; the user is asked before a permanent delete (R57).
+	CodeNoRecycleBin Code = "files.no_recycle_bin"
 )
 
 // GenericMessage is shown for any error that isn't an *Error.

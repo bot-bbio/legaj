@@ -61,6 +61,14 @@ describe('R18 install page', () => {
     expect(await screen.findByText(/copied/i)).toBeInTheDocument();
   });
 
+  it('R100: the steps say the window saves the job and closes itself, with no Save click', async () => {
+    render(Bookmarklet);
+    await link();
+    const text = document.body.textContent.replace(/\s+/g, ' ');
+    expect(text).toContain('The window that opens saves the job and closes itself.');
+    expect(text).not.toMatch(/click Save/i);
+  });
+
   it('says so when the copy fails', async () => {
     api.copyText.mockRejectedValue('LeGaJ couldn’t copy to the clipboard.');
     render(Bookmarklet);
@@ -90,12 +98,12 @@ describe('R18 install page', () => {
     expect(await screen.findByText('LeGaJ couldn’t read its clipper settings.')).toBeInTheDocument();
   });
 
-  it('explains that LeGaJ must be running and points to Start with Windows', async () => {
+  it('R102: the clipper says LeGaJ has to be running', async () => {
     render(Bookmarklet);
     await link();
-    const page = document.body.textContent;
-    expect(page).toMatch(/has to be running/i);
-    expect(page).toMatch(/start legaj with windows/i);
+    const page = document.body.textContent.replace(/\s+/g, ' ');
+    expect(page).toContain('LeGaJ has to be running for the clipper to work.');
+    expect(page).not.toMatch(/with windows|sign in/i);
   });
 
   it('shows the bookmarks bar shortcut (R7)', async () => {
@@ -104,13 +112,14 @@ describe('R18 install page', () => {
     expect(document.body.textContent).toContain('Ctrl+Shift+B');
   });
 
-  // Saving a clip can send page text to Google with no further click (D31).
-  it('says when a clip reaches Gemini, and what it sends', async () => {
+  // What a clip can send Gemini (D31) is said in Help and PRIVACY.md now.
+  it('R102: the wizard shows the tip and not the Gemini sentence', async () => {
     render(Bookmarklet);
     await link();
     const page = document.body.textContent.replace(/\s+/g, ' ');
-    expect(page).toMatch(/missing its company or role/i);
-    expect(page).toMatch(/LeGaJ asks Gemini, sending the page’s title and the saved description/i);
+    expect(page).toContain('On an unfamiliar site, select the job description before you click the clipper.');
+    expect(page).not.toMatch(/Gemini/);
+    expect(page).not.toMatch(/missing its company or role/i);
   });
 
   it('says that selecting the description helps on unknown pages (R19)', async () => {

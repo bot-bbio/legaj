@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * The answer bank (R25): every approved answer, kept even after its
-   * application is deleted. A Pipeline sub-view, never a nav section (R1).
+   * application is deleted. A Profile section (R74), never a nav section (R1).
    */
   import { api } from '../lib/api';
   import { errorMessage } from '../lib/errors';
@@ -44,7 +44,7 @@
   {:else if $answerBankStore.status === 'error'}
     <p class="error">{$answerBankStore.message}</p>
   {:else if all.length === 0}
-    <p class="muted">No banked answers yet. Approve an answer in a row’s Answers panel and it’s saved here.</p>
+    <p class="muted">No banked answers yet. Approve an answer in a job’s Answers section and it’s saved here.</p>
   {:else if shown.length === 0}
     <p class="muted">No banked answer matches “{query}”.</p>
   {:else}

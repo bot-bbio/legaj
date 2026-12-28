@@ -1,6 +1,6 @@
-// Package profile stores the user's profile (R9): contact details, target
-// role, experience, education and skills. Letters and answers are grounded
-// in it (R21, R25).
+// Package profile stores the user's profile (R9): contact details, named
+// links (R59), target role, experience, education, projects, research
+// (R93), skills and extra sections (R60). Letters and answers are grounded in it (R21, R25).
 //
 // The profile is one JSON document, saved whole. V1 rebuilt it field by
 // field and by list position, which crashed on a changed experience count
@@ -35,13 +35,19 @@ type Profile struct {
 	Headline    string       `json:"headline"`
 	TargetRole  string       `json:"targetRole"`
 	Summary     string       `json:"summary"`
-	Links       []Link       `json:"links"`
+	LinkedIn    string       `json:"linkedIn"` // "" or http(s), like Links
+	GitHub      string       `json:"gitHub"`
+	Website     string       `json:"website"` // portfolio or personal site
+	Links       []Link       `json:"links"`   // every other link
 	Experiences []Experience `json:"experiences"`
 	Education   []Education  `json:"education"`
+	Projects    []Project    `json:"projects"`
+	Research    []Project    `json:"research"` // studies, theses, lab or field work: a project's fields (R93)
 	Skills      []SkillGroup `json:"skills"`
+	Sections    []Section    `json:"sections"` // certifications, awards and the like
 }
 
-// Link is a labelled URL (portfolio, LinkedIn, GitHub).
+// Link is a labelled URL other than the named ones.
 type Link struct {
 	Label string `json:"label"`
 	URL   string `json:"url"`
@@ -57,6 +63,7 @@ type Experience struct {
 	End      YearMonth `json:"end"`
 	Current  bool      `json:"current"` // End must be empty
 	Bullets  []string  `json:"bullets"`
+	Tags     []string  `json:"tags"` // kinds of job it shows (R92)
 }
 
 // Education is one school, degree or course.
@@ -68,7 +75,26 @@ type Education struct {
 	Location string    `json:"location"`
 	Start    YearMonth `json:"start"`
 	End      YearMonth `json:"end"`
+	GPA      string    `json:"gpa"` // as written: "3.9/4.0", "First"
 	Details  string    `json:"details"`
+}
+
+// Project is one project, side or professional.
+type Project struct {
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	Description  string   `json:"description"`
+	Technologies []string `json:"technologies"`
+	Link         string   `json:"link"` // "" or http(s)
+	Details      []string `json:"details"`
+	Tags         []string `json:"tags"` // set by hand only (R92)
+}
+
+// Section is an extra titled list: certifications, awards, languages.
+type Section struct {
+	ID    string   `json:"id"`
+	Title string   `json:"title"`
+	Items []string `json:"items"`
 }
 
 // SkillGroup is a named list of skills.
@@ -99,12 +125,12 @@ func (d YearMonth) String() string {
 	}
 }
 
-func (d YearMonth) before(o YearMonth) bool {
+// Before reports whether d is earlier than o. A year-only date covers the
+// whole year, so it is never before a month of the same year.
+func (d YearMonth) Before(o YearMonth) bool {
 	if d.Year != o.Year {
 		return d.Year < o.Year
 	}
-	// A year-only date sorts as the whole year, so it's never "before" a
-	// month in the same year.
 	return d.Month != 0 && o.Month != 0 && d.Month < o.Month
 }
 
@@ -157,12 +183,22 @@ func (s *Service) Get(ctx context.Context) (Profile, error) {
 	if err := json.Unmarshal([]byte(data), &p); err != nil {
 		return Profile{}, apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't read your profile.")
 	}
+	if savedByV2(data) {
+		upgradeLinks(&p)
+	}
 	return normalize(p), nil
 }
 
 // Save normalizes, validates and stores the whole profile, then emits a
-// profile change. It returns what was stored.
+// profile change. It returns what was stored. The baseline of the last
+// resume read is kept (R64).
 func (s *Service) Save(ctx context.Context, in Profile) (Profile, error) {
+	return s.save(ctx, in, nil)
+}
+
+// save is Save; with base set it also records base as the baseline of the
+// last resume read, in the same transaction.
+func (s *Service) save(ctx context.Context, in Profile, base *Baseline) (Profile, error) {
 	p := normalize(in)
 	if err := Validate(p); err != nil {
 		return Profile{}, err
@@ -172,10 +208,23 @@ func (s *Service) Save(ctx context.Context, in Profile) (Profile, error) {
 	if err != nil {
 		return Profile{}, apperr.Wrap(err, apperr.CodeInternal, apperr.GenericMessage)
 	}
+	var last []byte
+	if base != nil {
+		if last, err = json.Marshal(*base); err != nil {
+			return Profile{}, apperr.Wrap(err, apperr.CodeInternal, apperr.GenericMessage)
+		}
+	}
 	err = events.Mutate(ctx, s.db, s.bus, events.Change(events.EntityProfile), func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO profile (id, data, updated_at) VALUES (1, ?, ?)
-			ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`,
-			string(data), store.FormatTime(s.now()))
+		at := store.FormatTime(s.now())
+		if base == nil {
+			_, err := tx.ExecContext(ctx, `INSERT INTO profile (id, data, updated_at) VALUES (1, ?, ?)
+				ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`,
+				string(data), at)
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO profile (id, data, updated_at, last_read) VALUES (1, ?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, last_read = excluded.last_read`,
+			string(data), at, string(last))
 		return err
 	})
 	if err != nil {
@@ -201,6 +250,21 @@ func assignIDs(p *Profile) {
 	for i := range p.Education {
 		if p.Education[i].ID == "" {
 			p.Education[i].ID = newID()
+		}
+	}
+	for i := range p.Projects {
+		if p.Projects[i].ID == "" {
+			p.Projects[i].ID = newID()
+		}
+	}
+	for i := range p.Research {
+		if p.Research[i].ID == "" {
+			p.Research[i].ID = newID()
+		}
+	}
+	for i := range p.Sections {
+		if p.Sections[i].ID == "" {
+			p.Sections[i].ID = newID()
 		}
 	}
 }

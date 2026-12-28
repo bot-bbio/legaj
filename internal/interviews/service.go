@@ -1,5 +1,5 @@
 // Package interviews keeps interview rounds (R30), exports them to
-// calendars (R31) and drafts questions to ask (R32).
+// calendars (R31) and drafts an application's questions to ask (R32, R85).
 //
 // A round's start is stored as a UTC instant plus the IANA zone it was
 // entered in, so it stays right when the user travels or clocks change.
@@ -65,7 +65,7 @@ type Round struct {
 	Stage     string    `json:"stage"`    // the application's stage
 	StartsAt  time.Time `json:"startsAt"` // UTC
 	EndsAt    time.Time `json:"endsAt"`
-	Questions []string  `json:"questions"` // questions to ask (R32)
+	Questions []string  `json:"questions"` // the application's questions to ask (R85)
 	Created   time.Time `json:"created"`
 	Updated   time.Time `json:"updated"`
 }
@@ -82,7 +82,7 @@ type Config struct {
 	Bus     *events.Bus
 	Machine *pipeline.Machine
 	Now     func() time.Time
-	// AI, Profile and Model draft questions to ask (R32).
+	// AI, Profile and Model draft questions to ask (R32, R85).
 	AI      ai.Provider
 	Profile *profile.Service
 	Model   func(ctx context.Context) string
@@ -278,8 +278,10 @@ func (s *Service) Delete(ctx context.Context, id int64) error {
 	return nil
 }
 
+// roundColumns: a round shows its application's questions (R85), and
+// rounds.questions is left unused (D83).
 const roundColumns = `r.id, r.application_id, a.company, a.role, a.stage, r.starts_at, r.zone, r.duration_min, r.kind,
-	r.location, r.link, r.interviewers, r.prep_notes, r.post_notes, r.outcome, r.questions, r.created_at, r.updated_at`
+	r.location, r.link, r.interviewers, r.prep_notes, r.post_notes, r.outcome, a.questions, r.created_at, r.updated_at`
 
 func scan(row interface{ Scan(dest ...any) error }) (Round, error) {
 	var r Round

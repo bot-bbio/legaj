@@ -47,7 +47,7 @@
       <!-- Clicked here it would run on LeGaJ's own window, not on a job page. -->
       <a class="clipper" {href} onclick={(e) => e.preventDefault()}>Clip to LeGaJ</a>
     </li>
-    <li>On a job posting, click the new bookmark, then click <b>Save</b> in the window that opens.</li>
+    <li>On a job posting, click the new bookmark. The window that opens saves the job and closes itself.</li>
   </ol>
   <p class="muted">
     Can’t drag it? Copy it, add a new bookmark in your browser, and paste this as the bookmark’s address. If you already
@@ -57,15 +57,8 @@
     <button type="button" class="secondary" onclick={copy}>Copy the clipper</button>
     {#if copied}<span class="muted" role="status">Copied.</span>{/if}
   </p>
-  <p>
-    LeGaJ has to be running for the clipper to work. To have it ready whenever you sign in, turn on
-    <b>Start LeGaJ with Windows</b> in Settings.
-  </p>
-  <p class="muted">
-    On a site LeGaJ doesn’t know, select the job description first: it helps LeGaJ find the details. If a clip is still
-    missing its company or role and you have a Gemini key saved, LeGaJ asks Gemini, sending the page’s title and the
-    saved description, without your email or phone number.
-  </p>
+  <p>LeGaJ has to be running for the clipper to work.</p>
+  <p class="muted">On an unfamiliar site, select the job description before you click the clipper.</p>
 {/if}
 {#if failure}<p class="error" role="alert">{failure}</p>{/if}
 
@@ -91,7 +84,7 @@
     padding: 0.3rem 0.8rem;
     border-radius: 6px;
     background: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
     font-weight: 600;
     text-decoration: none;
     cursor: grab;
@@ -106,7 +99,7 @@
     padding: 0.45rem 0.9rem;
     border-radius: 6px;
     border: 1px solid var(--border);
-    background: transparent;
+    background: var(--surface);
     color: var(--text);
     cursor: pointer;
   }

@@ -17,3 +17,17 @@ export function formatYearMonth(d: YearMonth): string {
   const y = String(d.year).padStart(4, '0');
   return d.month === 0 ? y : `${y}-${String(d.month).padStart(2, '0')}`;
 }
+
+const monthName = new Intl.DateTimeFormat('en', { month: 'short', timeZone: 'UTC' });
+
+/** A date as it reads in a sentence: "Jan 2024", or "2024" with no month (or for years only). */
+export function readableYearMonth(d: YearMonth, yearsOnly = false): string {
+  if (d.year === 0) return '';
+  return d.month === 0 || yearsOnly ? String(d.year) : `${monthName.format(new Date(Date.UTC(2000, d.month - 1)))} ${d.year}`;
+}
+
+/** "Jan 2024 to now": whichever ends are known. */
+export function readableSpan(start: YearMonth, end: YearMonth, opts: { current?: boolean; yearsOnly?: boolean } = {}): string {
+  const last = opts.current ? 'now' : readableYearMonth(end, opts.yearsOnly);
+  return [readableYearMonth(start, opts.yearsOnly), last].filter((d) => d !== '').join(' to ');
+}

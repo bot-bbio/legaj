@@ -31,6 +31,9 @@ type ResumeImport struct {
 	File      ResumeFileView `json:"file"`
 	// Draft is the parsed profile for review; nil when parsing failed.
 	Draft *profile.Profile `json:"draft"`
+	// Issues lists the fields the read left blank and the entries it left
+	// out (R62); empty when the read failed or nothing was left out.
+	Issues []resume.Issue `json:"issues"`
 	// ParseError is a user-safe reason the parse failed (retry or fill in by hand).
 	ParseError string `json:"parseError"`
 }
@@ -39,12 +42,31 @@ func toFileView(f resume.FileInfo) ResumeFileView {
 	return ResumeFileView{ID: f.ID, FileName: f.FileName, SizeBytes: f.SizeBytes, UploadedAt: apiTime(f.UploadedAt)}
 }
 
-// pickResumeFile shows Windows' open-file dialog. The file is read in Go,
+// fileDialog is what an open-file dialog asks for; Folder asks for a
+// folder instead of a file.
+type fileDialog struct {
+	Title, Filter, Pattern string
+	Folder                 bool
+}
+
+// documentPattern is every document format LeGaJ reads (R8, R61, R71).
+const documentPattern = "*.pdf;*.docx;*.txt;*.md;*.markdown"
+
+var (
+	resumeDialog = fileDialog{Title: "Choose your resume", Filter: "Resume (PDF, Word, text or Markdown)", Pattern: documentPattern}
+	letterDialog = fileDialog{Title: "Choose a cover letter you wrote", Filter: "Cover letter (PDF, Word, text or Markdown)", Pattern: documentPattern}
+	folderDialog = fileDialog{Title: "Choose where LeGaJ saves your documents", Folder: true}
+)
+
+// openFileDialog shows Windows' open-file dialog. The file is read in Go,
 // so its bytes never cross the JavaScript bridge.
-func pickResumeFile(ctx context.Context) (string, error) {
+func openFileDialog(ctx context.Context, d fileDialog) (string, error) {
+	if d.Folder {
+		return runtime.OpenDirectoryDialog(ctx, runtime.OpenDialogOptions{Title: d.Title, CanCreateDirectories: true})
+	}
 	return runtime.OpenFileDialog(ctx, runtime.OpenDialogOptions{
-		Title:   "Choose your resume",
-		Filters: []runtime.FileFilter{{DisplayName: "Resume (PDF or Word)", Pattern: "*.pdf;*.docx"}},
+		Title:   d.Title,
+		Filters: []runtime.FileFilter{{DisplayName: d.Filter, Pattern: d.Pattern}},
 	})
 }
 
@@ -60,11 +82,14 @@ func (o *OnboardingAPI) OnboardingState() (onboarding.State, error) {
 
 // SaveKey tests and saves a pasted API key.
 func (o *OnboardingAPI) SaveKey(key string) (onboarding.KeyResult, error) {
-	_, svc, err := o.app.services()
+	c, svc, err := o.app.services()
 	if err != nil {
 		return onboarding.KeyResult{}, err
 	}
 	res, err := svc.Onboarding.SaveKey(o.app.ctx, key)
+	if err == nil {
+		c.KeyChanged(o.app.ctx) // the new key's own models (G3-S1A-4)
+	}
 	return res, o.app.public("OnboardingAPI.SaveKey", err)
 }
 
@@ -77,7 +102,7 @@ func (o *OnboardingAPI) UploadResume() (ResumeImport, error) {
 	}
 	info, cancelled, err := o.app.pickAndStoreResume(svc.Resume)
 	if err != nil || cancelled {
-		return ResumeImport{Cancelled: cancelled}, o.app.public("OnboardingAPI.UploadResume", err)
+		return ResumeImport{Cancelled: cancelled, Issues: []resume.Issue{}}, o.app.public("OnboardingAPI.UploadResume", err)
 	}
 	return o.parse(svc.Resume, info)
 }
@@ -96,14 +121,14 @@ func (o *OnboardingAPI) ParseResume(fileID int64) (ResumeImport, error) {
 }
 
 func (o *OnboardingAPI) parse(r *resume.Service, info resume.FileInfo) (ResumeImport, error) {
-	out := ResumeImport{File: toFileView(info)}
+	out := ResumeImport{File: toFileView(info), Issues: []resume.Issue{}}
 	draft, err := r.Parse(o.app.ctx, info.ID)
 	if err != nil {
 		o.app.log().Warn("resume parse failed", "err", err)
 		out.ParseError = apperr.UserMessage(err)
 		return out, nil
 	}
-	out.Draft = &draft
+	out.Draft, out.Issues = &draft.Profile, draft.Issues
 	return out, nil
 }
 
@@ -114,4 +139,14 @@ func (o *OnboardingAPI) FinishOnboarding() error {
 		return err
 	}
 	return o.app.public("OnboardingAPI.FinishOnboarding", svc.Onboarding.Finish(o.app.ctx))
+}
+
+// FillInByHand records that the user chose to fill in the profile by hand,
+// which completes the setup's resume step without a read (R65).
+func (o *OnboardingAPI) FillInByHand() error {
+	_, svc, err := o.app.services()
+	if err != nil {
+		return err
+	}
+	return o.app.public("OnboardingAPI.FillInByHand", svc.Onboarding.FillInByHand(o.app.ctx))
 }

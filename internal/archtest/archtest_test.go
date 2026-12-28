@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -199,6 +200,180 @@ func TestR6_NoProcessSpawnOutsideProc(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
+// R34/R69: Gemini's raw error message stays inside the live suite
+// ---------------------------------------------------------------------------
+
+// unsafeMessageAllowed says where gemini.APIError.UnsafeMessage may appear:
+// its definition, the gemini package's own tests, the live suite (synthetic
+// data only) and this check.
+func unsafeMessageAllowed(rel string) bool {
+	switch {
+	case rel == "internal/ai/gemini/gemini.go",
+		rel == "internal/archtest/archtest_test.go",
+		strings.HasPrefix(rel, "internal/ai/gemini/") && strings.HasSuffix(rel, "_test.go"),
+		strings.HasPrefix(rel, "internal/live/"):
+		return true
+	}
+	return false
+}
+
+func TestR34_UnsafeMessageOnlyInLiveSuite(t *testing.T) {
+	root := repoRoot(t)
+	var violations []string
+	walkFiles(t, root, func(rel, abs string) {
+		if !strings.HasSuffix(rel, ".go") || unsafeMessageAllowed(rel) {
+			return
+		}
+		src, err := os.ReadFile(abs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(src), "UnsafeMessage") {
+			violations = append(violations, rel)
+		}
+	})
+	if len(violations) > 0 {
+		t.Fatalf("Gemini's raw error message can echo request content; only the live suite may read it:\n%s", strings.Join(violations, "\n"))
+	}
+}
+
+// ---------------------------------------------------------------------------
+// R67: no model ID is built into the app outside the seed
+// ---------------------------------------------------------------------------
+
+// modelID matches a model ID such as gemini-3.1-flash-lite, an alias such as
+// gemini-flash-latest (which can move to a preview), or another Google family
+// (gemma-3-27b-it), however it's quoted or prefixed ("models/gemini-…", a
+// comment). "gemini" alone, the package and API name, doesn't match, nor
+// does a name like the key's Credential Manager entry "gemini-api-key".
+var modelID = regexp.MustCompile(`\bgemini-([0-9]|(flash|pro|ultra|nano|exp|live|embedding)\b)|\bgemma-[0-9]`)
+
+// seedDeclaration is the one line allowed to name a model: the seed.
+var seedDeclaration = regexp.MustCompile(`^\s*DefaultModel\s*=\s*"gemini-[0-9][^"]*"\s*$`)
+
+// appCode reports whether rel is app code the R67 rule covers: Go outside
+// tests, and the frontend's sources outside tests and the e2e harness.
+func appCode(rel string) bool {
+	switch {
+	case strings.HasSuffix(rel, "_test.go"), strings.HasSuffix(rel, ".test.ts"), strings.HasSuffix(rel, ".e2e.ts"),
+		strings.HasPrefix(rel, "frontend/e2e/"):
+		return false
+	case strings.HasSuffix(rel, ".go"):
+		return true
+	case strings.HasPrefix(rel, "frontend/"):
+		for _, ext := range []string{".ts", ".svelte", ".js", ".mjs", ".html"} {
+			if strings.HasSuffix(rel, ext) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// modelIDViolations lists the lines of src that name a model ID. In
+// gemini.go only the seed's declaration may (R67, D42).
+func modelIDViolations(rel string, src []byte) []string {
+	var out []string
+	for i, line := range strings.Split(string(src), "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		if !modelID.MatchString(line) {
+			continue
+		}
+		if rel == "internal/ai/gemini/gemini.go" && seedDeclaration.MatchString(line) {
+			continue
+		}
+		out = append(out, rel+":"+strconv.Itoa(i+1)+": "+strings.TrimSpace(line))
+	}
+	return out
+}
+
+// TestR67_DetectorCatchesModelIDs: the rule sees IDs in every form app code
+// can hold them, and exempts only the seed (gate V3-1 F6).
+func TestR67_DetectorCatchesModelIDs(t *testing.T) {
+	for _, c := range []struct {
+		rel, src string
+		want     int
+	}{
+		{"frontend/src/views/Settings.svelte", `<option value='gemini-2.5-flash'>Flash</option>`, 1},
+		{"frontend/src/lib/models.ts", "export const fallback = `gemini-3.1-flash`;", 1},
+		{"internal/ai/chain.go", `const next = "models/gemini-3.1-flash"`, 1},
+		{"internal/core/core.go", "// falls back to gemini-2.5-flash", 1},
+		// Aliases and other families are model IDs too (gate V3-1 r2 C2-3).
+		{"internal/ai/chain.go", `fallback := "gemini-flash-latest"`, 1},
+		{"internal/ai/chain.go", `fallback := "gemini-flash-lite-latest"`, 1},
+		{"frontend/src/lib/models.ts", "const local = 'gemma-3-27b-it';", 1},
+		{"internal/ai/gemini/gemini.go", "package gemini // talks to the gemini API", 0},
+		{"internal/secrets/secrets.go", `keyringUser = "gemini-api-key"`, 0},
+		{"internal/ai/gemini/gemini.go", "const (\n\tDefaultModel = \"gemini-3.1-flash-lite\"\n)", 0},
+		{"internal/ai/gemini/gemini.go", "\tDefaultModel = \"gemini-3.1-flash-lite\"\n\tsecond = \"gemini-2.5-flash\"", 1},
+		{"internal/ai/gemini/gemini.go", "\tDefaultModel = \"gemini-3.1-flash-lite\" // or gemini-2.5-flash", 1},
+	} {
+		if got := len(modelIDViolations(c.rel, []byte(c.src))); got != c.want {
+			t.Errorf("%s %q: %d violations, want %d", c.rel, c.src, got, c.want)
+		}
+	}
+	for rel, want := range map[string]bool{
+		"internal/ai/gemini/models.go":        true,
+		"internal/ai/gemini/models_test.go":   false,
+		"frontend/src/views/Settings.svelte":  true,
+		"frontend/src/lib/api.ts":             true,
+		"frontend/src/views/Settings.test.ts": false,
+		"frontend/e2e/fixtures.ts":            false,
+		"scripts/live.ps1":                    false,
+		"README.md":                           false,
+	} {
+		if got := appCode(rel); got != want {
+			t.Errorf("appCode(%s) = %v, want %v", rel, got, want)
+		}
+	}
+}
+
+func TestR67_NoModelIDOutsideTheSeed(t *testing.T) {
+	root := repoRoot(t)
+	var violations []string
+	walkFiles(t, root, func(rel, abs string) {
+		if !appCode(rel) {
+			return
+		}
+		src, err := os.ReadFile(abs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		violations = append(violations, modelIDViolations(rel, src)...)
+	})
+	if len(violations) > 0 {
+		t.Fatalf("model IDs belong only in the seed (gemini.DefaultModel); everything else comes from the live listing (R67, D42):\n%s", strings.Join(violations, "\n"))
+	}
+}
+
+// ---------------------------------------------------------------------------
+// R50: the one allowed side-by-side split is the Files tab's details pane
+// ---------------------------------------------------------------------------
+
+// TestR50_AllowedSplitOnlyInFiles: the layout suite's side-column check
+// exempts anything under data-allowed-split, so the attribute may appear
+// only in the Files view (R58), never on another screen (gate V3-1 F2).
+func TestR50_AllowedSplitOnlyInFiles(t *testing.T) {
+	root := repoRoot(t)
+	var violations []string
+	walkFiles(t, root, func(rel, abs string) {
+		if !strings.HasPrefix(rel, "frontend/src/") || !appCode(rel) || rel == "frontend/src/views/Files.svelte" {
+			return
+		}
+		src, err := os.ReadFile(abs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(src, []byte("data-allowed-split")) {
+			violations = append(violations, rel)
+		}
+	})
+	if len(violations) > 0 {
+		t.Fatalf("data-allowed-split exempts a screen from R50's no-side-column check; only views/Files.svelte may use it:\n%s", strings.Join(violations, "\n"))
+	}
+}
+
+// ---------------------------------------------------------------------------
 // R36: every test binary runs behind the real-data guard
 // ---------------------------------------------------------------------------
 
@@ -362,5 +537,55 @@ func TestR10_NoTailorReferences(t *testing.T) {
 	})
 	if len(hits) > 0 {
 		t.Fatalf("D12: tailoring is out of scope forever, but %d line(s) mention it:\n%s", len(hits), strings.Join(hits, "\n"))
+	}
+}
+
+// ---------------------------------------------------------------------------
+// R58: the timing check runs without the race detector (D73)
+// ---------------------------------------------------------------------------
+
+// TestR58_TimingCheckRunsWithoutRace: the race detector slows code several
+// times over, so R58's "1,000 files in 200 ms" bar is checked in a build
+// without it, like the app users run. The test lives in a `!race` file, which
+// `go test -race` leaves out, so verify must run it in a step of its own and
+// insist that it passed: otherwise it would silently run nowhere. The race
+// run gets a 20-minute budget, since a busy PC takes the slowest packages
+// past go test's default 10 minutes (D73).
+func TestR58_TimingCheckRunsWithoutRace(t *testing.T) {
+	root := repoRoot(t)
+	timing, err := os.ReadFile(filepath.Join(root, "internal", "files", "list_timing_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(timing, []byte("//go:build !race")) {
+		t.Error("internal/files/list_timing_test.go must start with //go:build !race")
+	}
+	if !bytes.Contains(timing, []byte("func TestR58_AThousandFilesListQuickly(")) {
+		t.Error("internal/files/list_timing_test.go must hold TestR58_AThousandFilesListQuickly")
+	}
+
+	verify, err := os.ReadFile(filepath.Join(root, "scripts", "verify.ps1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"& $go test -race -count=1 -timeout 20m ./...",
+		"--- PASS: TestR58_AThousandFilesListQuickly",
+	} {
+		if !bytes.Contains(verify, []byte(want)) {
+			t.Errorf("scripts/verify.ps1 lacks %q", want)
+		}
+	}
+	runs := 0
+	for _, line := range strings.Split(string(verify), "\n") {
+		if strings.Contains(line, "-run '^TestR58_AThousandFilesListQuickly$' ./internal/files/") {
+			runs++
+			if strings.Contains(line, "-race") {
+				t.Errorf("scripts/verify.ps1 runs the timing check under -race: %s", strings.TrimSpace(line))
+			}
+		}
+	}
+	if runs != 1 {
+		t.Errorf("scripts/verify.ps1 runs TestR58_AThousandFilesListQuickly on its own %d times, want 1", runs)
 	}
 }

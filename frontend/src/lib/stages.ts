@@ -1,6 +1,6 @@
 import type { Stage } from './api';
 
-/** Pipeline stages in display order (R11). */
+/** Pipeline stages in display order (R11, R49). */
 export const STAGES: readonly { id: Stage; label: string }[] = [
   { id: 'lead', label: 'Lead' },
   { id: 'ready', label: 'Ready' },
@@ -9,6 +9,7 @@ export const STAGES: readonly { id: Stage; label: string }[] = [
   { id: 'offer', label: 'Offer' },
   { id: 'rejected', label: 'Rejected' },
   { id: 'withdrawn', label: 'Withdrawn' },
+  { id: 'ghosted', label: 'Ghosted' },
 ];
 
 export function stageLabel(id: string): string {

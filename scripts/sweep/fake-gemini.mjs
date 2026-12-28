@@ -1,8 +1,9 @@
 // A stand-in for the Gemini API, for the release sweep only. The runner's
 // hosts file points generativelanguage.googleapis.com here, and the sweep
 // trusts this server's certificate, so the installed app talks to it exactly
-// as it would to Google. Replies are fixed, schema-valid text built from
-// made-up sentinel values; no real key or personal data is involved.
+// as it would to Google. Replies are fixed text built from made-up sentinel
+// values, schema-valid where a schema is sent (a letter is plain text, as
+// V1's prompt asks: R91); no real key or personal data is involved.
 //
 // Usage: node fake-gemini.mjs <config.json>
 // config: { pfx, passphrase, key, log, profile: { name, email, phone, line } }
@@ -18,8 +19,12 @@ const note = (entry) => appendFileSync(cfg.log, JSON.stringify({ at: new Date().
 // Words without names, so no validator sees another company in them.
 const filler = 'I enjoy turning a messy question into a plan that a team can act on, and I write down what I learn so the next person starts ahead. In my last role I took on work nobody owned, made it measurable, and handed it over in better shape than I found it. I am at my best when the goal is clear, the feedback is honest, and the people around me care about doing the job well. I would bring the same steady habits here: listen first, ship small improvements often, and keep everyone informed about what changed and why it matters to them.';
 
+// A letter's prompt is V1's: its first line names the role and the company
+// in escaped double quotes (R90).
+const letterTask = 'Write a professional 4-paragraph cover letter';
+
 function companyOf(prompt) {
-  const m = /role at "((?:[^"\\]|\\.)*)"/.exec(prompt);
+  const m = /for the role of "(?:[^"\\]|\\.)*" at "((?:[^"\\]|\\.)*)"/.exec(prompt);
   if (!m) return '';
   try {
     return JSON.parse(`"${m[1]}"`);
@@ -28,9 +33,25 @@ function companyOf(prompt) {
   }
 }
 
+// letter is a plain-text letter in V1's shape: a greeting, four paragraphs
+// and the sign-off with the name after it, which LeGaJ drops (R91).
+function letter(prompt) {
+  const company = companyOf(prompt) || 'your team';
+  const [first, ...rest] = filler.split('. ');
+  return [
+    'Dear Hiring Team,',
+    `I am writing to apply for this role at ${company}, because the work it describes is the work I do best.`,
+    `${first}.`,
+    rest.join('. '),
+    'Thank you for your time. I would welcome the chance to talk about how I could help.',
+    'Kind regards,',
+    p.name,
+  ].join('\n\n');
+}
+
 function reply(schema, prompt) {
   const props = schema?.properties ?? {};
-  if (!schema) return 'OK';
+  if (!schema) return prompt.startsWith(letterTask) ? letter(prompt) : 'OK';
   if ('fullName' in props) {
     return {
       fullName: p.name, email: p.email, phone: p.phone, location: 'Gdansk, Poland',
@@ -40,28 +61,20 @@ function reply(schema, prompt) {
         company: 'Sentinel Works', title: 'Operations Analyst', location: 'Gdansk, Poland',
         start: '2021-03', end: '', current: true,
         bullets: [p.line, 'Cut the weekly reporting time from two days to two hours.'],
+        tags: ['Operations', 'Analytics'],
       }],
-      education: [{ school: 'Sentinel University', degree: 'BSc', field: 'Economics', location: 'Gdansk', start: '2015', end: '2019', details: '' }],
+      education: [{ school: 'Sentinel University', degree: 'BSc', field: 'Economics', location: 'Gdansk', start: '2015', end: '2019', gpa: '', details: '' }],
+      // Every field the schema requires must be here: the reader refuses a
+      // reply with one missing (R62's shape check), and the sweep stops at
+      // the resume step.
+      projects: [],
+      research: [{ name: 'Shift handover study', description: 'How handover notes change error rates.', technologies: ['R'], link: '', details: ['Thesis, Sentinel University.'] }],
       skills: [{ category: 'Tools', items: ['SQL', 'Excel', 'Python'] }],
-    };
-  }
-  if ('whyOptions' in props) {
-    const company = companyOf(prompt) || 'your team';
-    return {
-      salutation: 'Dear Hiring Team,',
-      opening: `I am writing to apply for this role at ${company}, because the work it describes is the work I do best.`,
-      whyOptions: [
-        `${company} builds things people rely on, and I want my analysis to matter to that many people.`,
-        `What I have read about how ${company} works, in small teams with clear goals, matches how I work best.`,
-        `The problems ${company} is solving are the ones I have been preparing for in every role so far.`,
-      ],
-      body: [filler],
-      closing: 'Thank you for your time. I would welcome the chance to talk about how I could help.',
-      signOff: 'Kind regards,',
+      sections: [],
     };
   }
   if ('paragraph' in props) return { paragraph: `${filler} I keep my promises small and keep them often.` };
-  if ('answers' in props) return { answers: [filler, `${filler} That is the habit I want to keep.`, `${filler} It is also why this role appeals to me.`] };
+  if ('answer' in props) return { answer: filler };
   if ('questions' in props) {
     return {
       questions: [
@@ -115,11 +128,12 @@ const server = createServer({ pfx: readFileSync(cfg.pfx), passphrase: cfg.passph
       note({ ...entry, status: 500, why: 'unknown task' });
       return send(500, { error: { code: 500, message: 'Internal error', status: 'INTERNAL' } });
     }
-    const task = !schema ? 'key-test' : Object.keys(schema.properties ?? {}).slice(0, 2).join(',');
+    const isLetter = !schema && prompt.startsWith(letterTask);
+    const task = isLetter ? 'letter' : !schema ? 'key-test' : Object.keys(schema.properties ?? {}).slice(0, 2).join(',');
     note({ ...entry, status: 200, task });
     // Letters take a while, as Gemini's do, so the focus check (R6) has
     // time to watch the generation.
-    const delay = 'whyOptions' in (schema?.properties ?? {}) ? 1500 : 0;
+    const delay = isLetter ? 1500 : 0;
     setTimeout(() => send(200, {
       candidates: [{ content: { role: 'model', parts: [{ text: typeof out === 'string' ? out : JSON.stringify(out) }] }, finishReason: 'STOP' }],
       modelVersion: 'sweep-fake',

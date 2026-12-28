@@ -27,9 +27,8 @@ func newClipApp(t *testing.T) (*App, *core.Services, *events.Recorder) {
 	emitted := &events.Recorder{}
 	c, st, err := core.Boot(context.Background(), core.Options{
 		Dir: testenv.Isolate(t), Now: time.Now, Emitter: emitted,
-		Secrets: secrets.NewMemory(), Autostart: noAutostart{}, AI: &aitest.Fake{},
+		Secrets: secrets.NewMemory(), AI: &aitest.Fake{},
 		KeyTester:       func(context.Context, string) error { return nil },
-		Exe:             func() (string, error) { return `C:\LeGaJ\legaj.exe`, nil },
 		Launcher:        &launches{},
 		StartClipServer: true,
 	})
@@ -165,6 +164,28 @@ func TestR18_ARealClipProvesTheBookmarklet(t *testing.T) {
 	}
 	if n := settingsChanges(emitted) - before; n != 1 {
 		t.Fatalf("%d settings changes after the second clip, want 1", n)
+	}
+}
+
+// The clipper step is done once the wizard is finished (R102), but only a
+// clip that reached this port clears the reinstall banner (D34).
+func TestR18_PortBannerStillClearsOnTheFirstClip(t *testing.T) {
+	app, svc, _ := newClipApp(t)
+	ctx := context.Background()
+	if err := svc.DB.SetMeta(ctx, clip.BookmarkletPortKey, strconv.Itoa(clip.PortLow-1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Onboarding.Finish(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := app.ClipStatus(); err != nil || !st.NeedsReinstall {
+		t.Fatalf("finishing the wizard cleared the banner: %+v %v", st, err)
+	}
+	if code := clipOnPort(t, svc.ClipPort.Port, jobPage("https://example.com/jobs/1")); code != http.StatusOK {
+		t.Fatalf("clip: %d", code)
+	}
+	if st, err := app.ClipStatus(); err != nil || st.NeedsReinstall {
+		t.Fatalf("after the first clip: %+v %v", st, err)
 	}
 }
 

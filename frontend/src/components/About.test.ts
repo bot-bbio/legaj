@@ -11,19 +11,20 @@ vi.mock('../lib/api', () => ({ api }));
 const { default: About } = await import('./About.svelte');
 
 describe('R41 about line', () => {
-  it('shows the version, the license and the author credit', async () => {
-    const user = userEvent.setup();
+  it('shows the version, the license and the author', async () => {
     render(About);
     expect(await screen.findByText(/legaj 2\.0\.0/i)).toBeInTheDocument();
     expect(screen.getByText(/mit license/i)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /roberto montero/i }));
-    expect(api.openURL).toHaveBeenCalledWith('https://linkedin.com/in/alvvays');
+    expect(screen.getByText(/made by roberto montero/i)).toBeInTheDocument();
   });
 
-  it('credits the author on GitHub as bot-bbio (R75)', async () => {
+  it('R114: the credits link GitHub and LinkedIn by name', async () => {
     const user = userEvent.setup();
-    render(About);
-    await user.click(screen.getByRole('button', { name: 'bot-bbio' }));
+    const { container } = render(About);
+    await user.click(screen.getByRole('button', { name: 'GitHub' }));
     expect(api.openURL).toHaveBeenLastCalledWith('https://github.com/bot-bbio');
+    await user.click(screen.getByRole('button', { name: 'LinkedIn' }));
+    expect(api.openURL).toHaveBeenLastCalledWith('https://linkedin.com/in/alvvays');
+    expect(container).not.toHaveTextContent('bot-bbio');
   });
 });

@@ -1,9 +1,10 @@
-import { render, screen } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { get } from 'svelte/store';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = {
+  version: vi.fn<() => Promise<string>>(() => Promise.resolve('3.0.0')),
   openURL: vi.fn<(url: string) => Promise<void>>(() => Promise.resolve()),
 };
 vi.mock('../lib/api', () => ({ api }));
@@ -11,80 +12,138 @@ vi.mock('../lib/api', () => ({ api }));
 const { default: Help } = await import('./Help.svelte');
 const { route } = await import('../lib/stores/route');
 const { AI_DISCLAIMER } = await import('../lib/disclaimer');
+const { STAGES } = await import('../lib/stages');
+const { settingsIntent } = await import('../lib/stores/settingsIntent');
 
-const SECTIONS = [
-  'Getting started',
-  'The clipper',
-  'Your files',
-  'Troubleshooting and file locations',
-  'Privacy and security',
-  'AI disclaimer',
-  'License',
-  'Credits',
-];
+const TOPICS = ['Getting started', 'Stages', 'The clipper', 'Your files', 'Fixing problems', 'Privacy and AI', 'About'];
 
-const section = (name: string): HTMLDetailsElement => {
-  const summary = screen.getByText(name, { selector: 'summary' });
-  const d = summary.closest('details');
-  if (!(d instanceof HTMLDetailsElement)) throw new Error(`${name} is not a collapsible section`);
-  return d;
-};
+const topicTab = (name: string): HTMLElement => screen.getByRole('tab', { name });
+const panel = (): HTMLElement => screen.getByRole('tabpanel');
+
+/** Shows a topic, and returns its panel. */
+async function openTopic(name: string): Promise<HTMLElement> {
+  await userEvent.click(topicTab(name));
+  return screen.getByRole('tabpanel', { name });
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
 });
 
-describe('R75 Help', () => {
-  it('has its sections, in order, each one opening and closing', async () => {
+describe('R114 Help in topics', () => {
+  it('R114: seven topics in order, one at a time, nothing collapsible', async () => {
     render(Help);
-    const summaries = Array.from(document.querySelectorAll('details > summary')).map((s) => s.textContent.trim());
-    expect(summaries).toEqual(SECTIONS);
-    expect(section('Getting started').open).toBe(true);
-    expect(section('Credits').open).toBe(false);
-    await userEvent.click(screen.getByText('Credits', { selector: 'summary' }));
-    expect(section('Credits').open).toBe(true);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(TOPICS);
+    expect(topicTab('Getting started')).toHaveAttribute('aria-selected', 'true');
+
+    const seen = new Set<string>();
+    for (const name of TOPICS) {
+      const p = await openTopic(name);
+      expect(screen.getAllByRole('tab', { selected: true })).toEqual([topicTab(name)]);
+      expect(screen.getAllByRole('tabpanel')).toHaveLength(1);
+      expect(within(p).getAllByRole('heading', { level: 2 }).length).toBeGreaterThan(0);
+      seen.add(p.textContent);
+    }
+    expect(seen.size).toBe(TOPICS.length);
+    expect(document.querySelector('details')).toBeNull();
   });
 
+  it('R114: getting started leads with the routine, then what you need, then where to look', () => {
+    render(Help);
+    const headings = within(panel()).getAllByRole('heading', { level: 2 });
+    expect(headings.map((h) => h.textContent)).toEqual(['Your routine', 'Before you start', 'If something goes wrong']);
+    const steps = within(panel()).getAllByRole('listitem');
+    expect(steps.map((s) => s.querySelector('strong')?.textContent)).toEqual(['Clip', 'Generate', 'Apply', 'Follow up']);
+  });
+
+  it('R114: getting started leads to Fixing problems, and the focus goes with it', async () => {
+    render(Help);
+    await userEvent.click(within(panel()).getByRole('button', { name: 'Fixing problems' }));
+    expect(screen.getByRole('tabpanel', { name: 'Fixing problems' })).toBeInTheDocument();
+    expect(topicTab('Fixing problems')).toHaveFocus();
+  });
+
+  it('R114: the credits link GitHub and LinkedIn by name', async () => {
+    render(Help);
+    const about = await openTopic('About');
+    expect(about).toHaveTextContent('Made by Roberto Montero');
+    expect(about).not.toHaveTextContent('bot-bbio');
+    await userEvent.click(within(about).getByRole('button', { name: 'GitHub' }));
+    expect(api.openURL).toHaveBeenLastCalledWith('https://github.com/bot-bbio');
+    await userEvent.click(within(about).getByRole('button', { name: 'LinkedIn' }));
+    expect(api.openURL).toHaveBeenLastCalledWith('https://linkedin.com/in/alvvays');
+  });
+
+  it('R114: About shows the version and links the MIT license', async () => {
+    render(Help);
+    const about = await openTopic('About');
+    await waitFor(() => expect(about).toHaveTextContent('LeGaJ 3.0.0'));
+    expect(about).toHaveTextContent('MIT License');
+    await userEvent.click(within(about).getByRole('button', { name: 'Read the license' }));
+    expect(api.openURL).toHaveBeenLastCalledWith('https://github.com/bot-bbio/legaj/blob/master/LICENSE');
+  });
+
+  it('R114: About stays readable when the version can’t be read', async () => {
+    api.version.mockRejectedValueOnce(new Error('no'));
+    render(Help);
+    const about = await openTopic('About');
+    expect(about).toHaveTextContent('Made by Roberto Montero');
+    expect(about).not.toHaveTextContent('undefined');
+  });
+});
+
+describe('R115 the stage guide', () => {
+  it('R115: eight stages in pipeline order, two marked Automatic', async () => {
+    render(Help);
+    const stages = await openTopic('Stages');
+    const rows = within(stages).getAllByRole('row').slice(1);
+    expect(rows.map((r) => within(r).getByRole('rowheader').textContent.trim())).toEqual(STAGES.map((s) => s.label));
+    // Each has its own colour, what it means and how a job gets there.
+    rows.forEach((r, i) => {
+      expect(r.querySelector(`.stage-${STAGES[i]?.id ?? ''}`)).not.toBeNull();
+      const cells = within(r).getAllByRole('cell');
+      expect(cells).toHaveLength(2);
+      for (const c of cells) expect(c.textContent.trim()).not.toBe('');
+    });
+
+    const automatic = rows.filter((r) => within(r).queryByText('Automatic') !== null);
+    expect(automatic).toHaveLength(2);
+    expect(automatic[0]).toHaveTextContent(/Ready.*Automatic.*when everything you chose for a Lead is approved/);
+    expect(automatic[1]).toHaveTextContent(/Interviewing.*Automatic.*when you add the first interview round/);
+  });
+});
+
+describe('R75 the facts Help keeps', () => {
   it('getting started walks through applying in batches', () => {
     render(Help);
-    const s = section('Getting started');
-    expect(s).toHaveTextContent(/Run setup/);
-    expect(s).toHaveTextContent(/select the jobs to apply to and choose Generate letters/);
-    expect(s).toHaveTextContent(/choose Approve letter/);
+    expect(panel()).toHaveTextContent(/Generate letters for the jobs you select/);
+    expect(panel()).toHaveTextContent(/choose Approve letter/);
+    expect(panel()).toHaveTextContent(/Setup asks for each one, and you can run it again/);
   });
 
-  it('shows the AI disclaimer the setup Welcome step shows', () => {
+  it('privacy shows the AI disclaimer the setup Welcome step shows', async () => {
     render(Help);
-    const s = section('AI disclaimer');
+    const s = await openTopic('Privacy and AI');
     for (const line of AI_DISCLAIMER) expect(s).toHaveTextContent(line);
   });
 
-  it('privacy says data stays local, nothing is submitted for you, and how Gemini uses what it gets', () => {
+  it('privacy says data stays local, nothing is submitted for you, and how Gemini uses what it gets', async () => {
     render(Help);
-    const s = section('Privacy and security');
+    const s = await openTopic('Privacy and AI');
     expect(s).toHaveTextContent(/stays on your computer/);
     expect(s).toHaveTextContent(/never sends an email or submits an application for you/);
     expect(s).toHaveTextContent(/Free tier/);
     expect(s).toHaveTextContent(/Paid tier/);
     expect(s).toHaveTextContent(/which models your key can use/);
+    await userEvent.click(within(s).getByRole('button', { name: 'Read the full privacy notice' }));
+    expect(api.openURL).toHaveBeenLastCalledWith('https://github.com/bot-bbio/legaj/blob/master/PRIVACY.md');
   });
 
-  it('the clipper section leads to Settings', async () => {
+  it('the clipper topic leads to its part of Settings', async () => {
     render(Help);
-    await userEvent.click(screen.getByText('The clipper', { selector: 'summary' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Settings › Browser clipper' }));
+    const s = await openTopic('The clipper');
+    await userEvent.click(within(s).getByRole('button', { name: 'Settings › Browser clipper' }));
     expect(get(route)).toBe('settings');
-  });
-
-  it('the license and credits link the MIT license, GitHub bot-bbio and LinkedIn', async () => {
-    render(Help);
-    await userEvent.click(screen.getByText('License', { selector: 'summary' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Read the license' }));
-    expect(api.openURL).toHaveBeenLastCalledWith('https://github.com/bot-bbio/legaj/blob/master/LICENSE');
-    await userEvent.click(screen.getByText('Credits', { selector: 'summary' }));
-    await userEvent.click(screen.getByRole('button', { name: 'bot-bbio' }));
-    expect(api.openURL).toHaveBeenLastCalledWith('https://github.com/bot-bbio');
-    await userEvent.click(screen.getByRole('button', { name: 'Roberto Montero' }));
-    expect(api.openURL).toHaveBeenLastCalledWith('https://linkedin.com/in/alvvays');
+    expect(get(settingsIntent)).toBe('clipper');
   });
 });

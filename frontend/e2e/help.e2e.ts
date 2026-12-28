@@ -16,23 +16,37 @@ for (const viewport of VIEWPORTS) {
     test.describe(`Help at ${viewport.width}×${viewport.height} ${scheme}`, () => {
       test.use({ viewport, colorScheme: scheme });
 
-      test('R75: every section opens, with no overflow and no side panel', async ({ page }) => {
+      test('R114: every topic fits the window, with no side panel', async ({ page }) => {
         await openHelp(page);
-        const summaries = page.locator('details > summary');
-        await expect(summaries).toHaveCount(8);
-        // Getting started is open already; open the rest.
-        for (const s of await summaries.all()) {
-          const open = await s.evaluate((el) => el.parentElement instanceof HTMLDetailsElement && el.parentElement.open);
-          if (!open) await s.click();
-        }
-        await expect(page.locator('details:not([open])')).toHaveCount(0);
-        await expect(page.getByRole('button', { name: 'bot-bbio' })).toBeVisible();
+        const topics = page.getByRole('tablist', { name: 'Help topics' }).getByRole('tab');
+        await expect(topics).toHaveCount(7);
+        // The topics sit on one line.
+        const tops = await topics.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+        expect(new Set(tops).size).toBe(1);
 
-        expect(await horizontalOverflow(page)).toEqual([]);
-        expect(await sideColumns(page)).toEqual([]);
-        expect(await unstyledFields(page)).toEqual([]);
-        await snapshot(page, 'help', scheme);
+        for (const topic of await topics.all()) {
+          await topic.click();
+          const name = (await topic.textContent()) ?? '';
+          await expect(page.getByRole('tabpanel', { name })).toBeVisible();
+          expect(await horizontalOverflow(page), name).toEqual([]);
+          expect(await sideColumns(page), name).toEqual([]);
+          expect(await unstyledFields(page), name).toEqual([]);
+          await snapshot(page, `help-${name.toLowerCase().replaceAll(' ', '-')}`, scheme);
+        }
+        await expect(page.getByRole('button', { name: 'LinkedIn' })).toBeVisible();
         await expectAllHandled(page);
+      });
+
+      test('R115: each stage keeps to one line, with its own colour', async ({ page }) => {
+        await openHelp(page);
+        await page.getByRole('tab', { name: 'Stages' }).click();
+        const rows = page.getByRole('tabpanel', { name: 'Stages' }).locator('tbody tr');
+        await expect(rows).toHaveCount(8);
+        const heights = await rows.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
+        expect(Math.max(...heights) - Math.min(...heights)).toBeLessThan(8);
+        const dots = await rows.locator('th').evaluateAll((els) => els.map((el) => getComputedStyle(el, '::before').backgroundColor));
+        expect(new Set(dots).size).toBe(8);
+        expect(dots).not.toContain('rgba(0, 0, 0, 0)');
       });
     });
   }

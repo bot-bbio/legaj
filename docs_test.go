@@ -82,6 +82,7 @@ func TestR75_DocsAgree(t *testing.T) {
 		{"Paid tier", helpAndPrivacy},
 		{"human reviewers", helpAndPrivacy},
 		{"which models your key can use", helpAndPrivacy},
+		{"saves the job and closes itself", []string{help, "README.md"}}, // the clipper (R100)
 	}
 	for _, s := range shared {
 		for _, name := range s.in {

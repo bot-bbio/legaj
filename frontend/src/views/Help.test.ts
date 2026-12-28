@@ -146,6 +146,13 @@ describe('R75 the facts Help keeps', () => {
     expect(api.openURL).toHaveBeenLastCalledWith('https://github.com/bot-bbio/legaj/blob/master/PRIVACY.md');
   });
 
+  it('R100: the clipper topic says its window saves the job and closes itself', async () => {
+    render(Help);
+    const text = (await openTopic('The clipper')).textContent.replace(/\s+/g, ' ');
+    expect(text).toContain('closes itself');
+    expect(text).not.toMatch(/click Save/i);
+  });
+
   it('the clipper topic leads to its part of Settings', async () => {
     render(Help);
     const s = await openTopic('The clipper');

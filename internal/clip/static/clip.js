@@ -1,13 +1,17 @@
 'use strict';
 
-// The LeGaJ clip popup (R18). The bookmarklet opened this window from a job
-// page, and that page sends its snapshot here with postMessage (D15, D33).
-// The user checks it and clicks Save, and the snapshot goes to LeGaJ on this
-// computer. Everything the page sends is untrusted: it's checked, and only
-// ever shown as text.
+// The LeGaJ clip popup (R18, R100). The bookmarklet opened this window from
+// a job page, and that page sends its snapshot here with postMessage (D15,
+// D33). A snapshot that passes the checks goes to LeGaJ on this computer at
+// once: clicking the bookmarklet is the user's choice (D77). A new job closes
+// the window a second later; anything else stays on screen (D103).
+// Everything the page sends is untrusted: it's checked, and only ever shown
+// as text.
 (() => {
   const $ = (id) => document.getElementById(id);
   const session = document.querySelector('meta[name="legaj-session"]').content;
+  // How long a saved job's result shows before the window closes (D110 (a)).
+  const CLOSE_AFTER_MS = 1000;
   let page = null;
 
   function setStatus(text, kind) {
@@ -64,9 +68,7 @@
     $('page-title').textContent = String(p.h1[0] || p.title || 'Untitled page').slice(0, 200);
     $('page-host').textContent = hostOf(p.url);
     $('preview').hidden = false;
-    $('save').hidden = false;
-    $('save').focus();
-    setStatus('Save this job to LeGaJ?');
+    save();
   }
 
   function describe(r) {
@@ -81,8 +83,10 @@
     return 'Saved to LeGaJ: ' + job + '.';
   }
 
-  $('save').addEventListener('click', async () => {
-    $('save').disabled = true;
+  // save posts the snapshot with this window's single-use session. A retry
+  // posts the same one: the server keeps it after a 429 or a 5xx (R18).
+  async function save() {
+    $('retry').hidden = true;
     setStatus('Saving…');
     try {
       const res = await fetch('/api/clips', {
@@ -93,19 +97,26 @@
       const body = await res.json().catch(() => ({}));
       if (res.ok && body.ok && body.result) {
         setStatus(describe(body.result), 'good');
-        $('save').hidden = true;
+        // Only a new job closes the window. "Already in your pipeline" stays,
+        // so the user sees nothing new was added.
+        if (body.result.created) {
+          setTimeout(() => window.close(), CLOSE_AFTER_MS);
+        }
         return;
       }
       setStatus(typeof body.message === 'string' && body.message !== '' ? body.message : "LeGaJ couldn't save this clip.", 'bad');
       // Too many clips, or a problem on LeGaJ's side: this window can try
       // again. Anything else needs a fresh click on the bookmarklet.
       if (res.status === 429 || res.status >= 500) {
-        $('save').disabled = false;
+        $('retry').hidden = false;
+        $('retry').focus();
       }
     } catch {
       setStatus("LeGaJ isn't answering. Make sure it's running, then click the bookmarklet again.", 'bad');
     }
-  });
+  }
+
+  $('retry').addEventListener('click', save);
 
   if (!window.opener) {
     // The job page cut the link to this window (Cross-Origin-Opener-Policy, C43).

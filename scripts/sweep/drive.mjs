@@ -280,21 +280,7 @@ const findPopup = (port) => async () => {
   return targetInfos.find((t) => t.type === 'page' && t.url.startsWith(`http://127.0.0.1:${port}/clip`));
 };
 
-async function clickIn(cdp, sessionId, re) {
-  const box = await until(`a control ${re}`, () => evaluate(cdp, `(() => {
-    const re = new RegExp(${JSON.stringify(re.source)}, ${JSON.stringify(re.flags)});
-    const el = [...document.querySelectorAll('button, a')].find((e) => re.test(e.innerText.trim()) && !e.disabled && e.offsetParent !== null);
-    if (!el) return null;
-    const r = el.getBoundingClientRect();
-    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-  })()`, sessionId), 15000, 200);
-  const m = { x: box.x, y: box.y, button: 'left', clickCount: 1 };
-  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: box.y }, sessionId);
-  await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...m }, sessionId);
-  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...m }, sessionId);
-}
-
-/** Clicks the favorite on the current page, saves in the popup, and returns what the popup said. */
+/** Clicks the favorite on the current page and returns what the popup said once it saved by itself (R100). */
 async function clipCurrentPage(label, port) {
   // What the tab reports around the click (a blocked script, a refused
   // popup), so a missing popup can be explained.
@@ -331,23 +317,23 @@ async function clipCurrentPage(label, port) {
   } finally {
     edge.cdp.listeners.delete(listen);
   }
-  const { sessionId } = await edge.cdp.send('Target.attachToTarget', { targetId: popup.targetId, flatten: true });
-  await edge.cdp.send('Runtime.enable', {}, sessionId);
-  const state = () => evaluate(edge.cdp, `({ status: document.getElementById('status')?.textContent ?? '', kind: document.getElementById('status')?.className ?? '', save: !document.getElementById('save')?.hidden && !document.getElementById('save')?.disabled })`, sessionId);
-  const first = await until('the popup to get the page', async () => {
-    const s = await state();
-    return s.save || /bad/.test(s.kind) ? s : null;
-  }, 15000, 200);
-  let final = first;
-  if (first.save) {
-    await clickIn(edge.cdp, sessionId, /^Save to LeGaJ$/);
-    final = await until('the save to finish', async () => {
-      const s = await state();
-      return /good|bad/.test(s.kind) ? s : null;
+  // The popup saves with no click and closes itself a second after a new job
+  // is saved (R100), so it can be gone before it's read. Only a new job closes
+  // it; every caller also checks the row.
+  const closed = { status: 'saved, and the popup closed itself', kind: 'good closed' };
+  let final = closed;
+  const attached = await edge.cdp.send('Target.attachToTarget', { targetId: popup.targetId, flatten: true }).catch(() => null);
+  if (attached) {
+    const { sessionId } = attached;
+    await edge.cdp.send('Runtime.enable', {}, sessionId).catch(() => {});
+    const state = () => evaluate(edge.cdp, `({ status: document.getElementById('status')?.textContent ?? '', kind: document.getElementById('status')?.className ?? '' })`, sessionId);
+    final = await until('the popup to save the page', async () => {
+      const s = await state().catch(async () => ((await findPopup(port)()) ? null : closed));
+      return s && /good|bad/.test(s.kind) ? s : null;
     }, 30000, 200);
+    const { data } = await edge.cdp.send('Page.captureScreenshot', { format: 'png' }, sessionId).catch(() => ({ data: null }));
+    if (data) writeFileSync(join(shots, `${String(++shotCount).padStart(2, '0')}-popup-${label}.png`), Buffer.from(data, 'base64'));
   }
-  const { data } = await edge.cdp.send('Page.captureScreenshot', { format: 'png' }, sessionId).catch(() => ({ data: null }));
-  if (data) writeFileSync(join(shots, `${String(++shotCount).padStart(2, '0')}-popup-${label}.png`), Buffer.from(data, 'base64'));
   const prompts = await edgeUi('*').catch(() => []);
   const lna = prompts.some((e) => /local network|devices on your/i.test(e.name));
   await edge.cdp.send('Target.closeTarget', { targetId: popup.targetId }).catch(() => {});
@@ -747,7 +733,7 @@ async function mainPhase() {
 
   // ---- First clip (R18)
   let port = clipPort();
-  await check('R18', 'A real favorite click on a job page, then Save: the job is in Pipeline at once and "Install the clipper" leaves the checklist', async () => {
+  await check('R18', 'A real favorite click on a job page saves it with no click (R100): the job is in Pipeline at once and "Install the clipper" leaves the checklist', async () => {
     if (!bookmarkInstalled) return skip('no favorite to click');
     const before = /Install the clipper/.test(await appText());
     await navigate(localJob(1, 'Data Analyst', 'Babbage and Co'));

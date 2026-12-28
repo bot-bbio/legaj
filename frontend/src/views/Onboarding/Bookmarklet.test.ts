@@ -61,6 +61,14 @@ describe('R18 install page', () => {
     expect(await screen.findByText(/copied/i)).toBeInTheDocument();
   });
 
+  it('R100: the steps say the window saves the job and closes itself, with no Save click', async () => {
+    render(Bookmarklet);
+    await link();
+    const text = document.body.textContent.replace(/\s+/g, ' ');
+    expect(text).toContain('The window that opens saves the job and closes itself.');
+    expect(text).not.toMatch(/click Save/i);
+  });
+
   it('says so when the copy fails', async () => {
     api.copyText.mockRejectedValue('LeGaJ couldn’t copy to the clipboard.');
     render(Bookmarklet);

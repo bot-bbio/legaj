@@ -5,8 +5,9 @@ import popupScript from '../../../internal/clip/static/clip.js?raw';
 import { bookmarkletURL } from './bookmarklet';
 
 /**
- * The popup's real page and script (R18, D33), run in jsdom, alone and then
- * together with the real built bookmarklet. Go serves these same two files.
+ * The popup's real page and script (R18, R100, D33), run in jsdom, alone and
+ * then together with the real built bookmarklet. Go serves these same two
+ * files.
  */
 
 const PORT = 47123;
@@ -20,7 +21,7 @@ const $ = <T extends HTMLElement>(id: string): T => {
   return el as T;
 };
 const status = (): string => $('status').textContent;
-const saveButton = (): HTMLButtonElement => $<HTMLButtonElement>('save');
+const retryButton = (): HTMLButtonElement => $<HTMLButtonElement>('retry');
 
 const snapshot = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
   type: 'legaj-clip',
@@ -35,8 +36,11 @@ const snapshot = (over: Record<string, unknown> = {}): Record<string, unknown> =
   ...over,
 });
 
+const newJob = { created: true, role: 'Data Analyst', company: 'Contoso' };
+
 let opener: { postMessage: ReturnType<typeof vi.fn> };
 let fetchMock: ReturnType<typeof vi.fn>;
+let closeMock: ReturnType<typeof vi.fn>;
 let addListener: ReturnType<typeof vi.spyOn>;
 
 /** Loads the popup's page and runs its script, as a window opened by `from`. */
@@ -54,12 +58,18 @@ function send(data: unknown, source: unknown = opener, origin = JOB_ORIGIN): voi
 }
 
 function reply(httpStatus: number, body: unknown): void {
-  fetchMock.mockResolvedValue(new Response(JSON.stringify(body), { status: httpStatus }));
+  fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(body), { status: httpStatus }));
 }
 
-async function save(): Promise<void> {
-  saveButton().click();
-  await vi.waitFor(() => expect(status()).not.toBe('Saving…'));
+/** Waits for the save in flight to finish, without moving the clock. */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 100 && status() === 'Saving…'; i++) await vi.advanceTimersByTimeAsync(0);
+  expect(status()).not.toBe('Saving…');
+}
+
+/** The posted bodies, in order. */
+function posted(): { session: string; page: Record<string, unknown> }[] {
+  return fetchMock.mock.calls.map(([, init]) => JSON.parse((init as RequestInit).body as string) as { session: string; page: Record<string, unknown> });
 }
 
 beforeAll(() => {
@@ -73,9 +83,15 @@ beforeAll(() => {
 
 beforeEach(() => {
   opener = { postMessage: vi.fn() };
-  fetchMock = vi.fn();
+  // A save nobody answers, unless the test gives a reply.
+  fetchMock = vi.fn(() => new Promise<Response>(() => {}));
   vi.stubGlobal('fetch', fetchMock);
+  closeMock = vi.fn();
+  vi.stubGlobal('close', closeMock);
   addListener = vi.spyOn(window, 'addEventListener');
+  // Every test runs on a fake clock for the popup's timers (promises still
+  // run), so a window one test saved can't close itself during the next.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 });
 
 afterEach(() => {
@@ -98,24 +114,13 @@ describe('R18 popup', () => {
     openPopup(null);
     expect(status()).toMatch(/doesn't let LeGaJ read it/);
     expect(status()).toMatch(/Paste job/);
-    expect(saveButton().hidden).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('says so when the job page never answers', () => {
-    vi.useFakeTimers();
     openPopup(opener);
     vi.advanceTimersByTime(8000);
     expect(status()).toMatch(/didn't answer/);
-  });
-
-  it('shows the job and waits for a click on Save', () => {
-    openPopup(opener);
-    send(snapshot());
-    expect(status()).toMatch(/^Save this job/);
-    expect($('page-title').textContent).toBe('Data Analyst');
-    expect($('page-host').textContent).toBe('jobs.example.com');
-    expect(saveButton().hidden).toBe(false);
-    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('shows hostile page text as text', () => {
@@ -129,7 +134,7 @@ describe('R18 popup', () => {
     openPopup(opener);
     send(snapshot(), { other: true });
     expect(status()).toMatch(/^Waiting/);
-    expect(saveButton().hidden).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('takes only the first snapshot', () => {
@@ -137,23 +142,24 @@ describe('R18 popup', () => {
     send(snapshot());
     send(snapshot({ h1: ['Something else'] }));
     expect($('page-title').textContent).toBe('Data Analyst');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   // The preview and the stored row show this address, and any site can open
   // this window and claim to be LinkedIn. Only the browser's word counts.
-  it('refuses a snapshot claiming to come from another site', () => {
+  it('refuses a snapshot claiming to come from another site, and posts nothing', () => {
     openPopup(opener);
     send(snapshot({ url: 'https://www.linkedin.com/jobs/view/123' }), opener, 'https://evil.example');
     expect(status()).toMatch(/can't read/);
-    expect(saveButton().hidden).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   // A sandboxed page's origin is 'null', and so is that of a made-up scheme.
-  it('refuses a sandboxed page posing behind a made-up scheme', () => {
+  it('refuses a sandboxed page posing behind a made-up scheme, and posts nothing', () => {
     openPopup(opener);
     send(snapshot({ url: 'foo://www.linkedin.com/jobs/view/1' }), opener, 'null');
     expect(status()).toMatch(/can't read/);
-    expect(saveButton().hidden).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -167,26 +173,26 @@ describe('R18 popup', () => {
     ['a heading list that is not a list', { h1: 'Data Analyst' }],
     ['meta that is not a map', { meta: ['x'] }],
     ['a meta value that is not text', { meta: { 'og:title': 7 } }],
-  ])('refuses %s', (_, over) => {
+  ])('refuses %s, and posts nothing', (_, over) => {
     openPopup(opener);
     send(snapshot(over));
     expect(status()).toMatch(/can't read/);
-    expect(saveButton().hidden).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('posts the session and only the fields LeGaJ reads', async () => {
-    reply(200, { ok: true, result: { created: true, role: 'Data Analyst', company: 'Contoso' } });
+    reply(200, { ok: true, result: newJob });
     openPopup(opener);
     send(snapshot({ cookies: 'whatever the page added' }));
-    await save();
+    await settle();
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('/api/clips');
     expect(init.method).toBe('POST');
     expect(init.headers).toEqual({ 'Content-Type': 'application/json' });
-    const body = JSON.parse(init.body as string) as { session: string; page: Record<string, unknown> };
-    expect(body.session).toBe(SESSION);
-    expect(body.page).toEqual(snapshot());
+    const [body] = posted();
+    expect(body?.session).toBe(SESSION);
+    expect(body?.page).toEqual(snapshot());
   });
 
   it.each([
@@ -199,47 +205,154 @@ describe('R18 popup', () => {
     reply(200, { ok: true, result });
     openPopup(opener);
     send(snapshot());
-    await save();
+    await settle();
     expect(status()).toBe(text);
-    expect(saveButton().hidden).toBe(true);
+    expect(retryButton().hidden).toBe(true);
+  });
+
+  it('says so when LeGaJ stops answering', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    openPopup(opener);
+    send(snapshot());
+    await settle();
+    expect(status()).toMatch(/isn't answering/);
+  });
+});
+
+describe('R100 the popup saves and closes by itself', () => {
+  it('R100: there is no Save button', () => {
+    openPopup(opener);
+    expect(document.getElementById('save')).toBeNull();
+    expect([...document.querySelectorAll('button')].every((b) => b.hidden)).toBe(true);
+    expect(document.body.textContent).not.toMatch(/Save to LeGaJ/);
+  });
+
+  it('R100: a valid snapshot is saved with no click', () => {
+    openPopup(opener);
+    send(snapshot());
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(status()).toBe('Saving…');
+    expect($('page-title').textContent).toBe('Data Analyst');
+    expect($('page-host').textContent).toBe('jobs.example.com');
+    expect($('preview').hidden).toBe(false);
+  });
+
+  it.each([
+    ['a new job', newJob],
+    ['a job whose company LeGaJ is looking up', { created: true, role: 'Analyst', company: '', needsCompany: true, enriching: true }],
+  ])('R100: success closes the window after 1 second: %s', async (_, result) => {
+    reply(200, { ok: true, result });
+    openPopup(opener);
+    send(snapshot());
+    await settle();
+    expect(status()).toMatch(/^Saved/);
+    vi.advanceTimersByTime(999);
+    expect(closeMock).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(closeMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('R100: a duplicate stays open', async () => {
+    reply(200, { ok: true, result: { created: false, role: 'Analyst', company: 'Contoso' } });
+    openPopup(opener);
+    send(snapshot());
+    await settle();
+    expect(status()).toBe('Already in your pipeline: Analyst at Contoso.');
+    vi.advanceTimersByTime(60_000);
+    expect(closeMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [403, 'This clip window has expired. Click the bookmarklet again.'],
+    [409, 'This job is already being saved.'],
+    [413, 'This page is too large to clip.'],
+    [422, 'LeGaJ found nothing to save on this page.'],
+  ])('R100: a refusal (%i) stays open, with no Try again', async (code, message) => {
+    reply(code, { ok: false, message });
+    openPopup(opener);
+    send(snapshot());
+    await settle();
+    expect(status()).toBe(message);
+    expect(retryButton().hidden).toBe(true);
+    vi.advanceTimersByTime(60_000);
+    expect(closeMock).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it.each([
     [429, 'Wait a moment and try again.'],
     [500, 'LeGaJ couldn’t save this. Try again.'],
-  ])('lets the user try again after a %i', async (code, message) => {
+    [503, 'LeGaJ couldn’t save this. Try again.'],
+  ])('R100: a %i offers Try again, and the retry posts the same session', async (code, message) => {
     reply(code, { ok: false, message });
     openPopup(opener);
     send(snapshot());
-    await save();
+    await settle();
     expect(status()).toBe(message);
-    expect(saveButton().disabled).toBe(false);
+    expect(retryButton().hidden).toBe(false);
+    expect(retryButton().textContent).toBe('Try again');
+    vi.advanceTimersByTime(60_000);
+    expect(closeMock).not.toHaveBeenCalled();
+
+    reply(200, { ok: true, result: newJob });
+    retryButton().click();
+    expect(retryButton().hidden).toBe(true);
+    await settle();
+    expect(status()).toBe('Saved to LeGaJ: Data Analyst at Contoso.');
+    const [first, second] = posted();
+    expect(second).toEqual(first);
+    expect(second?.session).toBe(SESSION);
+    vi.advanceTimersByTime(1000);
+    expect(closeMock).toHaveBeenCalledTimes(1);
   });
 
-  it.each([
-    [403, 'This clip window has expired. Click the bookmarklet again.'],
-    [413, 'This page is too large to clip.'],
-    [422, 'LeGaJ found nothing to save on this page.'],
-  ])('offers no retry after a %i, which needs a new click on the bookmarklet', async (code, message) => {
-    reply(code, { ok: false, message });
+  it('R100: Try again can fail again and still be offered', async () => {
+    reply(429, { ok: false, message: 'Wait a moment and try again.' });
+    reply(429, { ok: false, message: 'Wait a moment and try again.' });
     openPopup(opener);
     send(snapshot());
-    await save();
-    expect(status()).toBe(message);
-    expect(saveButton().disabled).toBe(true);
+    await settle();
+    retryButton().click();
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(retryButton().hidden).toBe(false);
   });
 
-  it('says so when LeGaJ stops answering', async () => {
-    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+  it('R100: no snapshot in 8 seconds stays open', () => {
+    openPopup(opener);
+    vi.advanceTimersByTime(60_000);
+    expect(status()).toMatch(/didn't answer/);
+    expect(closeMock).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('R100: a page that cut the link stays open', () => {
+    openPopup(null);
+    vi.advanceTimersByTime(60_000);
+    expect(closeMock).not.toHaveBeenCalled();
+  });
+
+  it('R100: a refused snapshot stays open', () => {
+    openPopup(opener);
+    send(snapshot({ url: 'https://www.linkedin.com/jobs/view/123' }), opener, 'https://evil.example');
+    vi.advanceTimersByTime(60_000);
+    expect(closeMock).not.toHaveBeenCalled();
+  });
+
+  it('R100: LeGaJ not answering stays open, with no Try again', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
     openPopup(opener);
     send(snapshot());
-    await save();
+    await settle();
     expect(status()).toMatch(/isn't answering/);
+    expect(retryButton().hidden).toBe(true);
+    vi.advanceTimersByTime(60_000);
+    expect(closeMock).not.toHaveBeenCalled();
   });
 });
 
 describe('R18 bookmarklet and popup together', () => {
-  it('hands a real snapshot from the job page to the server', async () => {
+  it('hands a real snapshot from the job page to the server, with no click', async () => {
     document.title = 'Data Analyst | Contoso';
     document.body.innerHTML = '<main><h1>Data Analyst</h1><p>The posting</p></main>';
     history.replaceState(null, '', '/jobs/42');
@@ -260,21 +373,18 @@ describe('R18 bookmarklet and popup together', () => {
     vi.stubGlobal('open', vi.fn(() => popup));
     vi.stubGlobal('alert', vi.fn());
 
+    reply(200, { ok: true, result: newJob });
     const script = decodeURIComponent(bookmarkletURL(PORT).slice('javascript:'.length));
     const run = eval;
     run(script);
     openPopup(page);
 
-    expect(status()).toMatch(/^Save this job/);
     expect($('page-title').textContent).toBe('Data Analyst');
-
-    reply(200, { ok: true, result: { created: true, role: 'Data Analyst', company: 'Contoso' } });
-    await save();
-    const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
-    const body = JSON.parse(init.body as string) as { session: string; page: Record<string, unknown> };
-    expect(body.session).toBe(SESSION);
-    expect(body.page).toMatchObject({ type: 'legaj-clip', v: 1, url: jobURL, title: 'Data Analyst | Contoso', h1: ['Data Analyst'] });
-    expect(body.page['text']).toContain('The posting');
+    await settle();
+    const [body] = posted();
+    expect(body?.session).toBe(SESSION);
+    expect(body?.page).toMatchObject({ type: 'legaj-clip', v: 1, url: jobURL, title: 'Data Analyst | Contoso', h1: ['Data Analyst'] });
+    expect(body?.page['text']).toContain('The posting');
     expect(status()).toBe('Saved to LeGaJ: Data Analyst at Contoso.');
   });
 });

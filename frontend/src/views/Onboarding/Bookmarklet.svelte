@@ -47,7 +47,7 @@
       <!-- Clicked here it would run on LeGaJ's own window, not on a job page. -->
       <a class="clipper" {href} onclick={(e) => e.preventDefault()}>Clip to LeGaJ</a>
     </li>
-    <li>On a job posting, click the new bookmark, then click <b>Save</b> in the window that opens.</li>
+    <li>On a job posting, click the new bookmark. The window that opens saves the job and closes itself.</li>
   </ol>
   <p class="muted">
     Can’t drag it? Copy it, add a new bookmark in your browser, and paste this as the bookmark’s address. If you already

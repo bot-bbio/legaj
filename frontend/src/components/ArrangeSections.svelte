@@ -14,7 +14,11 @@
   let busy = $state(false);
   let failure = $state('');
 
-  /** Saves the groups; false when Go refused them (the message shows). */
+  /**
+   * Saves the groups; false when Go refused them (the message shows). The
+   * list stays off until the store has read them back: the next change is
+   * built from the store, so it must hold this one first.
+   */
   async function save(groups: ResumeGroup[]): Promise<boolean> {
     busy = true;
     failure = '';
@@ -25,8 +29,8 @@
       failure = errorMessage(err);
       return false;
     } finally {
+      await resumeLayoutStore.refresh();
       busy = false;
-      void resumeLayoutStore.refresh();
     }
   }
 

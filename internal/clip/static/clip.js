@@ -12,7 +12,38 @@
   const session = document.querySelector('meta[name="legaj-session"]').content;
   // How long a saved job's result shows before the window closes (D110 (a)).
   const CLOSE_AFTER_MS = 1000;
+  // One automatic save per window, so one click on a page is one row (D103,
+  // D139). A page can load /clip into the window it opened again and again:
+  // the mark is set before a save is sent, and a load that finds it asks,
+  // and only the user can answer. A save that made no row (a duplicate, a
+  // refusal, an error) takes the mark off, so the user's next click in this
+  // window saves by itself. Storage it can't read counts as marked.
+  const SAVED_MARK = 'legaj-saved';
   let page = null;
+
+  function savedHere() {
+    try {
+      return sessionStorage.getItem(SAVED_MARK) !== null;
+    } catch {
+      return true;
+    }
+  }
+
+  function markSaved() {
+    try {
+      sessionStorage.setItem(SAVED_MARK, '1');
+    } catch {
+      // savedHere reads unusable storage as marked already.
+    }
+  }
+
+  function unmark() {
+    try {
+      sessionStorage.removeItem(SAVED_MARK);
+    } catch {
+      // As above.
+    }
+  }
 
   function setStatus(text, kind) {
     const el = $('status');
@@ -68,6 +99,12 @@
     $('page-title').textContent = String(p.h1[0] || p.title || 'Untitled page').slice(0, 200);
     $('page-host').textContent = hostOf(p.url);
     $('preview').hidden = false;
+    if (savedHere()) {
+      setStatus('Save this job to LeGaJ?');
+      $('confirm').hidden = false;
+      $('confirm').focus();
+      return;
+    }
     save();
   }
 
@@ -87,6 +124,7 @@
   // posts the same one: the server keeps it after a 429 or a 5xx (R18).
   async function save() {
     $('retry').hidden = true;
+    markSaved();
     setStatus('Saving…');
     try {
       const res = await fetch('/api/clips', {
@@ -101,9 +139,12 @@
         // so the user sees nothing new was added.
         if (body.result.created) {
           setTimeout(() => window.close(), CLOSE_AFTER_MS);
+        } else {
+          unmark();
         }
         return;
       }
+      unmark();
       setStatus(typeof body.message === 'string' && body.message !== '' ? body.message : "LeGaJ couldn't save this clip.", 'bad');
       // Too many clips, or a problem on LeGaJ's side: this window can try
       // again. Anything else needs a fresh click on the bookmarklet.
@@ -112,11 +153,16 @@
         $('retry').focus();
       }
     } catch {
+      unmark();
       setStatus("LeGaJ isn't answering. Make sure it's running, then click the bookmarklet again.", 'bad');
     }
   }
 
   $('retry').addEventListener('click', save);
+  $('confirm').addEventListener('click', () => {
+    $('confirm').hidden = true;
+    save();
+  });
 
   if (!window.opener) {
     // The job page cut the link to this window (Cross-Origin-Opener-Policy, C43).

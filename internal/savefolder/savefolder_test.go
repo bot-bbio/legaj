@@ -307,6 +307,33 @@ func TestR54_ChangingFoldersMovesLeGaJsFilesOnly(t *testing.T) {
 	}
 }
 
+// TestR55_MadeCurrentAgainPutsBackADeletedCopy: the same resume stored
+// again (uploaded again, or exported again as the current one) gets back
+// the copy in Resumes the user deleted. A folder move still leaves a
+// deleted copy alone (TestR54_ChangingFoldersMovesLeGaJsFilesOnly).
+func TestR55_MadeCurrentAgainPutsBackADeletedCopy(t *testing.T) {
+	f := newFixture(t)
+	a := filepath.Join(t.TempDir(), "A")
+	f.upload(t, "Ada CV.pdf", cv)
+	if _, err := f.svc.Choose(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	copied := filepath.Join(a, "Resumes", "Ada CV.pdf")
+	if err := os.Remove(copied); err != nil {
+		t.Fatal(err)
+	}
+	f.upload(t, "Ada CV.pdf", cv)
+	if err := f.svc.NewResume(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !exists(copied) || read(t, copied) != cv {
+		t.Fatal("the deleted copy didn't come back")
+	}
+	if p := f.savedPaths(t); len(p) != 1 || p[0] != filepath.Join("Resumes", "Ada CV.pdf") {
+		t.Fatalf("saved paths = %v", p)
+	}
+}
+
 // TestR54_AFileThatWontMoveStopsTheChange: if one file can't be moved
 // (open in another program), the ones already moved go back and the
 // folder stays as it was.

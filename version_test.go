@@ -28,12 +28,18 @@ func productVersion(t *testing.T) string {
 	return w.Info.ProductVersion
 }
 
-// TestR103_VersionsAgree: a dev build says 3.0.0-dev and wails.json 3.0.0,
-// so the About line and the Windows file info name the same release.
+// TestR103_VersionsAgree: app.go's dev version and wails.json's product
+// version have the same major version, so the About line and the Windows
+// file info name the same release line. A patch release that raises
+// wails.json alone (the release workflow checks the tag against it) still
+// passes.
 func TestR103_VersionsAgree(t *testing.T) {
 	product := productVersion(t)
-	if product != "3.0.0" || version != product+"-dev" {
-		t.Fatalf("app.go says %q and wails.json %q; want 3.0.0-dev and 3.0.0", version, product)
+	if !strings.HasSuffix(version, "-dev") {
+		t.Fatalf("app.go says %q; a source build is a -dev version (the release stamps its own, R39)", version)
+	}
+	if _, err := update.Compare(product, version); err != nil {
+		t.Fatalf("wails.json's %q or app.go's %q isn't a version: %v", product, version, err)
 	}
 	major := func(v string) string { m, _, _ := strings.Cut(v, "."); return m }
 	if major(version) != major(product) {

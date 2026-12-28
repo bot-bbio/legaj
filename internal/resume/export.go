@@ -65,7 +65,9 @@ func (s *Service) Export(ctx context.Context, p profile.Profile, l settings.Resu
 
 // exportAsCurrent stores the PDF as an upload is stored; the save folder's
 // hook then files the old copy in Old Docs and copies this one into
-// Resumes (R55), which is where the user finds it.
+// Resumes (R55), which is where the user finds it. The hook's failure is
+// only logged, so the copy is looked for: the export never names a file
+// that isn't there (D140).
 func (s *Service) exportAsCurrent(ctx context.Context, fileName string, data []byte, saveFolder string) (Exported, error) {
 	info, err := s.Store(ctx, fileName, data)
 	if err != nil {
@@ -76,11 +78,18 @@ func (s *Service) exportAsCurrent(ctx context.Context, fileName string, data []b
 		return Exported{}, apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't read your resume's record.")
 	}
 	dir, _, _ := strings.Cut(filepath.Clean(saved.String), string(filepath.Separator))
-	if !saved.Valid || !filepath.IsLocal(saved.String) || !strings.EqualFold(dir, savefolder.Resumes) {
+	path := filepath.Join(saveFolder, saved.String)
+	if !saved.Valid || !filepath.IsLocal(saved.String) || !strings.EqualFold(dir, savefolder.Resumes) || !isFile(path) {
 		return Exported{}, apperr.New(apperr.CodeStorage,
 			"Your new resume is now the current one, but LeGaJ couldn't copy it into your Resumes folder. If a file there is open in another program, close it and choose the save folder again.")
 	}
-	return Exported{Path: filepath.Join(saveFolder, saved.String), Current: true}, nil
+	return Exported{Path: path, Current: true}, nil
+}
+
+// isFile reports whether a regular file is at path.
+func isFile(path string) bool {
+	fi, err := os.Lstat(path)
+	return err == nil && fi.Mode().IsRegular()
 }
 
 // layoutOf sets the profile out as the reference resume is (PLAN item 82):

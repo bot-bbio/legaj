@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/bot-bbio/legaj/internal/apperr"
@@ -247,8 +248,31 @@ func take(p *Profile, read Profile, id SectionID) {
 	case SectionSkills:
 		p.Skills = read.Skills
 	case SectionExtra:
-		p.Sections = read.Sections
+		p.Sections = keepSectionIDs(p.Sections, read.Sections)
 	}
+}
+
+// keepSectionIDs gives a read section the ID of a saved section with the
+// same title (case and spacing aside): the saved ones' IDs in their order,
+// each once. What names a section by its ID, the resume's groups (R121),
+// still finds it after a re-read. Any other section gets a new ID when the
+// profile is saved.
+func keepSectionIDs(have, read []Section) []Section {
+	ids := map[string][]string{}
+	for _, s := range have {
+		if s.ID != "" {
+			k := key(s.Title)
+			ids[k] = append(ids[k], s.ID)
+		}
+	}
+	out := slices.Clone(read)
+	for i := range out {
+		k := key(out[i].Title)
+		if q := ids[k]; out[i].ID == "" && len(q) > 0 {
+			out[i].ID, ids[k] = q[0], q[1:]
+		}
+	}
+	return out
 }
 
 // key normalizes text for matching entries: case and spacing don't count.

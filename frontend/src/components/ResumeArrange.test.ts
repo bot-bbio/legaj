@@ -77,6 +77,29 @@ describe('R121 Arrange sections', () => {
     expect(api.saveResumeLayout).toHaveBeenLastCalledWith({ groups: [{ heading: 'Education and Published Research', parts: ['education', 'section:pub'] }] });
   });
 
+  it('R121: the list stays off until the saved groups are read back, so a quick second change keeps the first', async () => {
+    render(ResumeArrange);
+    await open();
+    let readBack = (): void => {};
+    api.resumeLayout.mockImplementationOnce(
+      () =>
+        new Promise<ResumeArrangement>((done) => {
+          readBack = () => done(saved);
+        }),
+    );
+    await userEvent.selectOptions(where('Published Research'), 'Under Education');
+    await waitFor(() => expect(api.resumeLayout).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 20));
+    // Saved, and not yet read back: nothing here can be changed.
+    expect(where('Conference Presentations')).toBeDisabled();
+    readBack();
+    await waitFor(() => expect(where('Conference Presentations')).toBeEnabled());
+    await userEvent.selectOptions(where('Conference Presentations'), 'Under Education');
+    expect(api.saveResumeLayout).toHaveBeenLastCalledWith({
+      groups: [{ heading: 'Education and Published Research', parts: ['education', 'section:pub', 'section:talks'] }],
+    });
+  });
+
   it('R121: the heading’s wording saves, and a refused one goes back', async () => {
     saved = { parts, groups: [{ heading: 'Education and Published Research', parts: ['education', 'section:pub'] }] };
     render(ResumeArrange);

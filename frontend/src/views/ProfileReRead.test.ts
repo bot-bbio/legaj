@@ -1,5 +1,6 @@
 import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { get } from 'svelte/store';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
@@ -105,10 +106,14 @@ const api = {
   letterTemplate: vi.fn<() => Promise<LetterTemplate>>(() =>
     Promise.resolve({ source: 'builtin', text: 'Dear [Hiring Manager],' }),
   ),
+  exportResume: vi.fn<() => Promise<unknown>>(),
+  saveFolder: vi.fn(() => Promise.resolve({ chosen: false, path: '' })),
 };
 vi.mock('../lib/api', () => ({ api }));
 
 const { default: ProfileView } = await import('./Profile.svelte');
+const { route } = await import('../lib/stores/route');
+const { settingsIntent } = await import('../lib/stores/settingsIntent');
 
 async function startReRead(user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> {
   render(ProfileView);
@@ -355,6 +360,18 @@ describe('R64 Re-read my resume', () => {
     await user.type(name, ' King');
     expect(button).toBeDisabled();
     expect(within(card).getByText('Save your profile changes first to export them.')).toBeInTheDocument();
+  });
+
+  it('R104: a refused export’s Choose a save folder opens Settings on the save folder', async () => {
+    const user = userEvent.setup();
+    api.exportResume.mockRejectedValueOnce('Choose a save folder first.');
+    render(ProfileView);
+    await screen.findByDisplayValue('Ada Lovelace');
+    const card = screen.getByRole('region', { name: 'Resume' });
+    await user.click(within(card).getByRole('button', { name: 'Export resume (PDF)' }));
+    await user.click(await within(card).findByRole('button', { name: 'Choose a save folder' }));
+    expect(get(route)).toBe('settings');
+    expect(get(settingsIntent)).toBe('folder');
   });
 
   it('R113: Export resume and Arrange sections sit under Resume and on no other tab', async () => {

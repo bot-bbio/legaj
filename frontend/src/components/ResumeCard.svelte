@@ -12,7 +12,7 @@
   import { api } from '../lib/api';
   import { errorMessage } from '../lib/errors';
   import { resumeStore } from '../lib/stores/resume';
-  import { navigate } from '../lib/stores/route';
+  import { openSettings } from '../lib/stores/settingsIntent';
   import ResumeArrange from './ResumeArrange.svelte';
   import ResumeExport from './ResumeExport.svelte';
 
@@ -82,7 +82,7 @@
       <button type="button" disabled={busy} onclick={upload}>Upload your resume</button>
     </p>
   {/if}
-  <ResumeExport {unsaved} onfolder={() => navigate('settings')} />
+  <ResumeExport {unsaved} onfolder={() => openSettings('folder')} />
   <ResumeArrange />
   {#if note}<p class="muted" role="status">{note}</p>{/if}
   {#if uploaded && onreread}

@@ -309,3 +309,55 @@ func TestR64_BothOverALimitRefused(t *testing.T) {
 		t.Fatalf("err = %v, want invalid naming Projects", err)
 	}
 }
+
+// TestR121_ReReadKeepsAnExtraSectionsID: taking the new read's extra
+// sections keeps the ID of a saved section with the same title (case and
+// spacing aside), so what names a section by its ID, the resume's groups,
+// still finds it. A section the read adds gets a new ID on Save.
+func TestR121_ReReadKeepsAnExtraSectionsID(t *testing.T) {
+	now := profile.Profile{FullName: "Ada Quill", Sections: []profile.Section{
+		{ID: "s-pub", Title: "Published Research", Items: []string{"Old paper"}},
+		{ID: "s-talks", Title: "Talks", Items: []string{"A talk"}},
+	}}
+	read := profile.Profile{FullName: "Ada Quill", Sections: []profile.Section{
+		{Title: "published  research", Items: []string{"Old paper", "New paper"}},
+		{Title: "Awards", Items: []string{"A prize"}},
+		{Title: "Talks", Items: []string{"A talk"}},
+		{Title: "Talks", Items: []string{"Another talk"}},
+	}}
+	out, _, err := profile.Merge(now, read, map[profile.SectionID]profile.Choice{profile.SectionExtra: profile.ChoiceNew})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := make([]string, len(out.Sections))
+	for i, s := range out.Sections {
+		ids[i] = s.ID
+	}
+	// Each saved ID goes to one section only: the second "Talks" is new.
+	if !reflect.DeepEqual(ids, []string{"s-pub", "", "s-talks", ""}) {
+		t.Fatalf("section IDs: %q", ids)
+	}
+	if got := out.Sections[0].Items; len(got) != 2 || got[1] != "New paper" {
+		t.Fatalf("the read's items didn't come: %+v", got)
+	}
+}
+
+// TestR121_ReReadKeepsTwoSameTitledSectionsIDs: two saved sections with one
+// title keep their IDs, in order, when the read brings both back.
+func TestR121_ReReadKeepsTwoSameTitledSectionsIDs(t *testing.T) {
+	now := profile.Profile{FullName: "Ada Quill", Sections: []profile.Section{
+		{ID: "s1", Title: "Talks", Items: []string{"A talk"}},
+		{ID: "s2", Title: "Talks", Items: []string{"Another talk"}},
+	}}
+	read := profile.Profile{FullName: "Ada Quill", Sections: []profile.Section{
+		{Title: "Talks", Items: []string{"A talk"}},
+		{Title: "TALKS", Items: []string{"Another talk"}},
+	}}
+	out, _, err := profile.Merge(now, read, map[profile.SectionID]profile.Choice{profile.SectionExtra: profile.ChoiceNew})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Sections) != 2 || out.Sections[0].ID != "s1" || out.Sections[1].ID != "s2" {
+		t.Fatalf("sections: %+v", out.Sections)
+	}
+}

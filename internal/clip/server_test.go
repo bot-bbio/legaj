@@ -548,3 +548,40 @@ func TestR18_OnlyKnownRoutes(t *testing.T) {
 		}
 	}
 }
+
+// TestD139_PopupServedOnlyAt127: the bookmarklet opens the popup at
+// 127.0.0.1. Asked for under localhost, it is sent there, so a window has
+// one origin's session storage and the popup's one-save mark holds (D139,
+// gate S F2). No session is issued under localhost.
+func TestD139_PopupServedOnlyAt127(t *testing.T) {
+	s := startServer(t, &fakeSaver{})
+	port := strings.Split(s.host, ":")[1]
+	req, _ := http.NewRequest(http.MethodGet, s.base+"/clip", nil)
+	req.Host = "localhost:" + port
+	noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := noFollow.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusTemporaryRedirect || res.Header.Get("Location") != "http://127.0.0.1:"+port+"/clip" {
+		t.Fatalf("/clip under localhost: %d to %q", res.StatusCode, res.Header.Get("Location"))
+	}
+	if sessionMeta.Match(body) {
+		t.Fatal("a session was issued under localhost")
+	}
+	// At 127.0.0.1 it is served as before.
+	if _, body := s.do(t, mustGet(t, s.base+"/clip")); !sessionMeta.MatchString(body) {
+		t.Fatal("no session at 127.0.0.1")
+	}
+}
+
+func mustGet(t *testing.T, url string) *http.Request {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return req
+}

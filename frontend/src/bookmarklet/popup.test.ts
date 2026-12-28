@@ -22,6 +22,7 @@ const $ = <T extends HTMLElement>(id: string): T => {
 };
 const status = (): string => $('status').textContent;
 const retryButton = (): HTMLButtonElement => $<HTMLButtonElement>('retry');
+const confirmButton = (): HTMLButtonElement => $<HTMLButtonElement>('confirm');
 
 const snapshot = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
   type: 'legaj-clip',
@@ -89,6 +90,8 @@ beforeEach(() => {
   closeMock = vi.fn();
   vi.stubGlobal('close', closeMock);
   addListener = vi.spyOn(window, 'addEventListener');
+  // Each test is a new popup window, with nothing in its session storage.
+  sessionStorage.clear();
   // Every test runs on a fake clock for the popup's timers (promises still
   // run), so a window one test saved can't close itself during the next.
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -348,6 +351,85 @@ describe('R100 the popup saves and closes by itself', () => {
     expect(retryButton().hidden).toBe(true);
     vi.advanceTimersByTime(60_000);
     expect(closeMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('D103 one save per click: one automatic save per window', () => {
+  it('D103: the window loaded again asks before saving, so a page that reloads it gets one row', async () => {
+    reply(200, { ok: true, result: newJob });
+    openPopup(opener);
+    send(snapshot());
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // The job page sets the popup's location to /clip again: the same window.
+    openPopup(opener);
+    send(snapshot({ url: `${JOB_ORIGIN}/jobs/43` }));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(status()).toBe('Save this job to LeGaJ?');
+    expect(confirmButton().hidden).toBe(false);
+    expect(confirmButton().textContent).toBe('Save this job');
+    expect(document.activeElement).toBe(confirmButton());
+    expect($('page-title').textContent).toBe('Data Analyst');
+    vi.advanceTimersByTime(60_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    reply(200, { ok: true, result: newJob });
+    confirmButton().click();
+    expect(confirmButton().hidden).toBe(true);
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(posted()[1]?.page.url).toBe(`${JOB_ORIGIN}/jobs/43`);
+    expect(status()).toBe('Saved to LeGaJ: Data Analyst at Contoso.');
+  });
+
+  it('D103: a load while a save is still on its way asks too', () => {
+    // The page doesn't wait for the answer: it reloads at once.
+    openPopup(opener);
+    send(snapshot());
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    openPopup(opener);
+    send(snapshot({ url: `${JOB_ORIGIN}/jobs/43` }));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(confirmButton().hidden).toBe(false);
+    expect(retryButton().hidden).toBe(true);
+  });
+
+  it.each([
+    ['a duplicate', 200, { ok: true, result: { created: false, role: 'Analyst', company: 'Contoso' } }],
+    ['a refusal', 422, { ok: false, message: 'LeGaJ found nothing to save on this page.' }],
+    ['a 429', 429, { ok: false, message: 'Wait a moment and try again.' }],
+    ['a 500', 500, { ok: false, message: 'LeGaJ couldn’t save this. Try again.' }],
+  ])('D103: after %s, which made no row, the next click in the same window saves by itself', async (_, code, body) => {
+    reply(code, body);
+    openPopup(opener);
+    send(snapshot());
+    await settle();
+    // The user clicks the bookmarklet on the next job: the same named window.
+    openPopup(opener);
+    send(snapshot({ url: `${JOB_ORIGIN}/jobs/43` }));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(confirmButton().hidden).toBe(true);
+  });
+
+  it('D103: after LeGaJ didn’t answer, the next click saves by itself', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    openPopup(opener);
+    send(snapshot());
+    await settle();
+    openPopup(opener);
+    send(snapshot());
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('D103: a window that can’t keep the mark asks before saving too', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('storage is off');
+    });
+    openPopup(opener);
+    send(snapshot());
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(confirmButton().hidden).toBe(false);
   });
 });
 

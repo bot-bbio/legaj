@@ -367,7 +367,7 @@ func (s *Service) Choose(ctx context.Context, path string) (Folder, error) {
 				return err
 			}
 		}
-		if err := s.copyResume(ctx, tx, c.Path, &done); err != nil {
+		if err := s.copyResume(ctx, tx, c.Path, false, &done); err != nil {
 			return err
 		}
 		value, err := json.Marshal(stored{Path: c.Path})
@@ -440,8 +440,10 @@ func (s *Service) move(ctx context.Context, tx *sql.Tx, from, to string, done *u
 }
 
 // copyResume puts the current resume into Resumes unless it already has a
-// copy in the save folder.
-func (s *Service) copyResume(ctx context.Context, tx *sql.Tx, folder string, done *undo) error {
+// copy in the save folder. With restore, a copy the user deleted counts as
+// none: the resume was just made current again (uploaded or exported again),
+// so the copy comes back. A folder move leaves a deleted copy alone.
+func (s *Service) copyResume(ctx context.Context, tx *sql.Tx, folder string, restore bool, done *undo) error {
 	if s.cfg.Resume == nil {
 		return nil
 	}
@@ -453,8 +455,13 @@ func (s *Service) copyResume(ctx context.Context, tx *sql.Tx, folder string, don
 	if err := tx.QueryRowContext(ctx, `SELECT saved_path FROM resume_files WHERE id = ?`, id).Scan(&have); err != nil {
 		return apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't read your resume's record.")
 	}
-	if have.Valid && inResumes(have.String) {
+	if have.Valid && inResumes(have.String) && !(restore && missing(filepath.Join(folder, have.String))) {
 		return nil
+	}
+	// Resumes may be gone with the copy. Only it is made again: a missing
+	// save folder fails the copy, as it should.
+	if err := os.Mkdir(filepath.Join(folder, Resumes), 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't copy your resume into the Resumes folder.")
 	}
 	rel, err := files.FreeName(folder, filepath.Join(Resumes, files.SafeName(name)), func(dst string) error { return files.CopyNew(src, dst) })
 	if err != nil {
@@ -466,6 +473,13 @@ func (s *Service) copyResume(ctx context.Context, tx *sql.Tx, folder string, don
 		return apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't record your resume's copy.")
 	}
 	return nil
+}
+
+// missing reports whether nothing is at path. Any other error counts as
+// there: copyResume then leaves the record as it is.
+func missing(path string) bool {
+	_, err := os.Lstat(path)
+	return errors.Is(err, fs.ErrNotExist)
 }
 
 // inResumes reports whether a tracked path is in the Resumes folder.
@@ -537,7 +551,7 @@ func (s *Service) NewResume(ctx context.Context) error {
 				return apperr.Wrap(err, apperr.CodeStorage, "LeGaJ couldn't record where your old resume went.")
 			}
 		}
-		return s.copyResume(ctx, tx, folder, &done)
+		return s.copyResume(ctx, tx, folder, true, &done)
 	})
 	if err != nil {
 		done.revert()

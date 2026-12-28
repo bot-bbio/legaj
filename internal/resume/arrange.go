@@ -87,8 +87,9 @@ func partsOf(p profile.Profile) []part {
 }
 
 // activeGroups keeps of each group the parts that print, in the group's
-// order. A group without its first part, or left with fewer than two, is
-// no group: its parts print under their own headings.
+// order: a part deleted or emptied drops out, the first included, and the
+// next one leads (R121). A group left with fewer than two is no group: its
+// part prints under its own heading.
 func activeGroups(parts []part, l settings.ResumeLayout) []settings.ResumeGroup {
 	printed := map[string]bool{}
 	for _, pt := range parts {
@@ -98,9 +99,6 @@ func activeGroups(parts []part, l settings.ResumeLayout) []settings.ResumeGroup 
 	}
 	out := []settings.ResumeGroup{}
 	for _, g := range l.Groups {
-		if len(g.Parts) == 0 || !printed[g.Parts[0]] {
-			continue
-		}
 		var kept []string
 		for _, key := range g.Parts {
 			if printed[key] {

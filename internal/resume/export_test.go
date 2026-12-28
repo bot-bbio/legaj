@@ -30,6 +30,9 @@ type exporter struct {
 	svc    *resume.Service
 	folder string
 	db     *store.DB
+	// filingFails lets the save folder's filing fail without failing the
+	// test: the core only logs it, and the export must say so itself.
+	filingFails bool
 }
 
 func newExporter(t *testing.T) *exporter {
@@ -47,12 +50,13 @@ func newExporter(t *testing.T) *exporter {
 	if err != nil {
 		t.Fatal(err)
 	}
+	e := &exporter{svc: svc, folder: got.Path, db: db}
 	svc.AfterStore(func(c context.Context) {
-		if err := sf.NewResume(c); err != nil {
+		if err := sf.NewResume(c); err != nil && !e.filingFails {
 			t.Errorf("filing the resume: %v", err)
 		}
 	})
-	return &exporter{svc: svc, folder: got.Path, db: db}
+	return e
 }
 
 func ym(y, m int) profile.YearMonth { return profile.YearMonth{Year: y, Month: m} }
@@ -136,6 +140,58 @@ func (e *exporter) exportWith(t *testing.T, p profile.Profile, l settings.Resume
 		t.Fatal(err)
 	}
 	return got
+}
+
+// TestR104_ExportedAgainAfterResumesWasDeleted: the same, after the user
+// deleted the whole Resumes folder: it's made again (gate S, round 2).
+func TestR104_ExportedAgainAfterResumesWasDeleted(t *testing.T) {
+	e := newExporter(t)
+	first := e.export(t, fullProfile(), true)
+	if err := os.RemoveAll(filepath.Dir(first.Path)); err != nil {
+		t.Fatal(err)
+	}
+	again := e.export(t, fullProfile(), true)
+	if _, err := os.Stat(again.Path); err != nil {
+		t.Fatalf("the export names %s, which isn't there: %v", again.Path, err)
+	}
+}
+
+// TestR104_ExportedAgainWhenNoCopyCanBeMadeSaysSo: when the copy can't come
+// back (here a file sits where the Resumes folder was), the export says so
+// rather than naming a file that isn't there.
+func TestR104_ExportedAgainWhenNoCopyCanBeMadeSaysSo(t *testing.T) {
+	e := newExporter(t)
+	first := e.export(t, fullProfile(), true)
+	resumes := filepath.Dir(first.Path)
+	if err := os.RemoveAll(resumes); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(resumes, []byte("not a folder"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.filingFails = true
+	got, err := e.svc.Export(ctx, fullProfile(), settings.ResumeLayout{}, e.folder, true)
+	if apperr.CodeOf(err) != apperr.CodeStorage || !strings.Contains(apperr.UserMessage(err), "couldn't copy it into your Resumes folder") {
+		t.Fatalf("Export = %+v, %v; want the Resumes refusal", got, err)
+	}
+}
+
+// TestR104_ExportedAgainAfterItsCopyWasDeleted: the same resume exported
+// again as the current one, after the user deleted its copy, is copied back:
+// the path the export names is there (gate S, CR1).
+func TestR104_ExportedAgainAfterItsCopyWasDeleted(t *testing.T) {
+	e := newExporter(t)
+	first := e.export(t, fullProfile(), true)
+	if err := os.Remove(first.Path); err != nil {
+		t.Fatal(err)
+	}
+	again := e.export(t, fullProfile(), true)
+	if again.Path != first.Path || !again.Current {
+		t.Fatalf("exported again: %+v, first %+v", again, first)
+	}
+	if _, err := os.Stat(again.Path); err != nil {
+		t.Fatalf("the export names %s, which isn't there: %v", again.Path, err)
+	}
 }
 
 func TestR104_EverySectionPrintsWhenFilled(t *testing.T) {

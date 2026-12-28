@@ -74,8 +74,10 @@ type Server struct {
 	cfg     ServerConfig
 	hosts   map[string]bool
 	origins map[string]bool
-	mux     *http.ServeMux
-	http    *http.Server
+	// popupHost is where the popup is served: the bookmarklet's 127.0.0.1.
+	popupHost string
+	mux       *http.ServeMux
+	http      *http.Server
 
 	mu       sync.Mutex
 	sessions map[string]time.Time // session → issued at
@@ -92,10 +94,11 @@ func NewServer(cfg ServerConfig) *Server {
 	}
 	port := strconv.Itoa(cfg.Port)
 	s := &Server{
-		cfg:      cfg,
-		hosts:    map[string]bool{"127.0.0.1:" + port: true, "localhost:" + port: true},
-		origins:  map[string]bool{"http://127.0.0.1:" + port: true, "http://localhost:" + port: true},
-		sessions: map[string]time.Time{},
+		cfg:       cfg,
+		popupHost: "127.0.0.1:" + port,
+		hosts:     map[string]bool{"127.0.0.1:" + port: true, "localhost:" + port: true},
+		origins:   map[string]bool{"http://127.0.0.1:" + port: true, "http://localhost:" + port: true},
+		sessions:  map[string]time.Time{},
 	}
 	s.mux = http.NewServeMux()
 	s.mux.HandleFunc("GET /clip", s.popup)
@@ -144,7 +147,14 @@ func (s *Server) Shutdown(ctx context.Context) error { return s.http.Shutdown(ct
 // popup serves the page the bookmarklet opens, with a fresh session. It
 // sends no Cross-Origin-Opener-Policy: that would cut the popup's link to
 // the job page, which the handoff needs.
-func (s *Server) popup(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) popup(w http.ResponseWriter, r *http.Request) {
+	// The bookmarklet opens the popup at 127.0.0.1. Under localhost it goes
+	// there, so a window has one origin's session storage and the popup's
+	// one-save mark holds (D139).
+	if r.Host != s.popupHost {
+		http.Redirect(w, r, "http://"+s.popupHost+"/clip", http.StatusTemporaryRedirect)
+		return
+	}
 	session, err := s.issue()
 	if err != nil {
 		s.cfg.Log.Error("clip session", "err", err)

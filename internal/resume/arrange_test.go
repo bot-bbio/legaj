@@ -140,14 +140,14 @@ func TestR121_DeletedSectionDropsOut(t *testing.T) {
 	}
 }
 
-// TestR121_LoneGroupPrintsAsUsual: a group left with one section, or
-// without its first, isn't a group: its sections print under their own
-// headings.
+// TestR121_LoneGroupPrintsAsUsual: a group left with one section isn't a
+// group, whichever of its sections went: what's left prints under its own
+// heading.
 func TestR121_LoneGroupPrintsAsUsual(t *testing.T) {
 	e := newExporter(t)
 	p := grouped()
 	p.Research = nil
-	l := layout(group("Education and Research", "education", "research"), group("Old", "section:gone", "skills", "projects"))
+	l := layout(group("Education and Research", "education", "research"), group("Old", "section:gone", "skills"))
 	text := textOf(t, e.exportWith(t, p, l, false).Path)
 	if strings.Contains(text, "EDUCATIONANDRESEARCH") || strings.Contains(text, "OLD") {
 		t.Errorf("a group of one printed its heading: %s", text)
@@ -155,6 +155,23 @@ func TestR121_LoneGroupPrintsAsUsual(t *testing.T) {
 	inOrder(t, text, "EDUCATION", "Springfield State University", "PROJECTS", "SKILLS", "Analysis:")
 	if got := resume.Arrange(p, l); len(got.Groups) != 0 {
 		t.Errorf("arranged: %+v, want no groups", got.Groups)
+	}
+}
+
+// TestR121_GroupWithoutItsFirstKeepsTheRest: the first section deleted
+// drops out like any other (R121); with two left, the group stays, led by
+// the next one, and prints where that one would.
+func TestR121_GroupWithoutItsFirstKeepsTheRest(t *testing.T) {
+	e := newExporter(t)
+	l := layout(group("Background", "section:gone", "skills", "projects"))
+	text := textOf(t, e.exportWith(t, grouped(), l, false).Path)
+	inOrder(t, text, "EDUCATION", "BACKGROUND", "Analysis:", "Projects", "CERTIFICATIONS")
+	if strings.Contains(text, "PROJECTS") || strings.Contains(text, "SKILLS") {
+		t.Errorf("a grouped section printed its own heading: %s", text)
+	}
+	got := resume.Arrange(grouped(), l)
+	if len(got.Groups) != 1 || got.Groups[0].Heading != "Background" || !slices.Equal(got.Groups[0].Parts, []string{"skills", "projects"}) {
+		t.Errorf("arranged: %+v", got.Groups)
 	}
 }
 

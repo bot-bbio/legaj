@@ -17,7 +17,7 @@ import (
 )
 
 // version is overridden at release time with -ldflags "-X main.version=…".
-var version = "2.0.0-dev"
+var version = "3.0.0-dev"
 
 // App is the object bound to the frontend. Its exported methods become the
 // generated TypeScript functions in frontend/wailsjs/go/main/App.

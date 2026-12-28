@@ -247,6 +247,14 @@ describe('R26 the materials choice is on Details (D69)', () => {
     expect(get(pendingLeave)).toBeNull();
   });
 
+  it('R103: the Materials line', async () => {
+    render(Details, props());
+    await screen.findByLabelText('Company');
+    const line = screen.getByText('Materials', { selector: '.materials-label' }).parentElement;
+    expect(line).toHaveTextContent('A Lead moves to Ready when these are approved.');
+    expect(line).not.toHaveTextContent(/what must be approved/i);
+  });
+
   it('a failed save puts the stored choice back and says why', async () => {
     api.setMaterials.mockRejectedValue('Choose at least one of letter or answers.');
     const onerror = vi.fn<(m: string) => void>();

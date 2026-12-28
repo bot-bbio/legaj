@@ -214,7 +214,7 @@
   <div class="materials">
     <span class="materials-label">Materials</span>
     <MaterialsChoice {row} {onerror} />
-    <span class="muted">What must be approved before a Lead moves to Ready. Saved as soon as you choose.</span>
+    <span class="muted">A Lead moves to Ready when these are approved.</span>
   </div>
   <form
     class="details"

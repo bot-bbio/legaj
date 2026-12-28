@@ -2,9 +2,12 @@ package pdf_test
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
 	"io"
 	"math"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -181,11 +184,199 @@ func lineStart(t *testing.T, p page, y float64) float64 {
 
 func near(a, b, tol float64) bool { return math.Abs(a-b) <= tol }
 
+// tinosOnly sets the resume in LeGaJ's own Tinos for one test, whatever
+// fonts the machine has (D137), so the measurements don't depend on it.
+func tinosOnly(t *testing.T) { pdf.UseFontDir(t, t.TempDir()) }
+
+// timesStandIn is a fonts folder holding LeGaJ's Tinos under Times New
+// Roman's file names, less skip: Windows' Fonts folder, in a test.
+func timesStandIn(t *testing.T, skip string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for file, src := range map[string]string{"times.ttf": "Tinos-Regular.ttf", "timesbd.ttf": "Tinos-Bold.ttf", "timesi.ttf": "Tinos-Italic.ttf"} {
+		if file == skip {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join("fonts", src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, file), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// setFsType rewrites a font file's embedding permissions (OS/2 fsType).
+func setFsType(t *testing.T, path string, fsType uint16) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := int(binary.BigEndian.Uint16(data[4:6]))
+	for i := 0; i < n; i++ {
+		rec := data[12+16*i:]
+		if string(rec[:4]) == "OS/2" {
+			off := binary.BigEndian.Uint32(rec[8:12])
+			binary.BigEndian.PutUint16(data[off+8:], fsType)
+			if err := os.WriteFile(path, data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+	}
+	t.Fatal("no OS/2 table")
+}
+
+// fontsUsed lists the fonts a PDF's text is drawn in.
+func fontsUsed(t *testing.T, data []byte) []string {
+	t.Helper()
+	seen := map[string]bool{}
+	var out []string
+	for _, p := range pages(t, data) {
+		for _, g := range p.text {
+			if !seen[g.Font] {
+				seen[g.Font] = true
+				out = append(out, g.Font)
+			}
+		}
+	}
+	return out
+}
+
+// setIn reports whether the PDF is set in Times New Roman's three faces
+// alone, or in Tinos's alone; anything else fails the test.
+func setIn(t *testing.T, data []byte) string {
+	t.Helper()
+	fonts := fontsUsed(t, data)
+	has := func(names ...string) bool {
+		for _, want := range names {
+			found := false
+			for _, f := range fonts {
+				found = found || strings.HasSuffix(f, want)
+			}
+			if !found {
+				return false
+			}
+		}
+		return len(fonts) == len(names)
+	}
+	switch {
+	case has("TimesNewRomanPSMT", "TimesNewRomanPS-BoldMT", "TimesNewRomanPS-ItalicMT"):
+		return "Times New Roman"
+	case has("Tinos", "Tinos-Bold", "Tinos-Italic"):
+		return "Tinos"
+	}
+	t.Fatalf("set in %v: neither Times New Roman's three faces nor Tinos's", fonts)
+	return ""
+}
+
+// TestD137_SetInTimesNewRomanWhenWindowsHasIt: the reference resume's font,
+// read from Windows' Fonts folder, named as Word names it.
+func TestD137_SetInTimesNewRomanWhenWindowsHasIt(t *testing.T) {
+	pdf.UseFontDir(t, timesStandIn(t, ""))
+	data, err := pdf.RenderResume(sampleResume(2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := setIn(t, data); got != "Times New Roman" {
+		t.Fatalf("set in %s, want Times New Roman", got)
+	}
+}
+
+// TestD137_ReadsWindowsOwnFontsFolder: by default the fonts come from
+// %WINDIR%\Fonts.
+func TestD137_ReadsWindowsOwnFontsFolder(t *testing.T) {
+	if _, err := os.Stat(filepath.Join(os.Getenv("WINDIR"), "Fonts", "timesi.ttf")); err != nil {
+		t.Skip("this machine has no Times New Roman")
+	}
+	data, err := pdf.RenderResume(sampleResume(2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := setIn(t, data); got != "Times New Roman" {
+		t.Fatalf("set in %s, want Windows' Times New Roman", got)
+	}
+}
+
+// TestD137_TinosWhenAFaceIsMissing: all three faces or none, so a resume is
+// never set in two fonts.
+func TestD137_TinosWhenAFaceIsMissing(t *testing.T) {
+	for _, gone := range []string{"times.ttf", "timesbd.ttf", "timesi.ttf"} {
+		pdf.UseFontDir(t, timesStandIn(t, gone))
+		data, err := pdf.RenderResume(sampleResume(2))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := setIn(t, data); got != "Tinos" {
+			t.Errorf("without %s: set in %s, want Tinos", gone, got)
+		}
+	}
+}
+
+// TestD137_TinosWhenAFaceForbidsEmbedding: a face whose licence bars it
+// from a document (restricted), from a subset or from outlines stays out.
+func TestD137_TinosWhenAFaceForbidsEmbedding(t *testing.T) {
+	for _, c := range []struct {
+		fsType uint16
+		want   string
+	}{
+		{0x0000, "Times New Roman"}, // installable
+		{0x0004, "Times New Roman"}, // preview and print
+		{0x0008, "Times New Roman"}, // editable: Windows' own
+		{0x0006, "Times New Roman"}, // restricted, but print allowed too
+		{0x0002, "Tinos"},           // restricted licence
+		{0x0108, "Tinos"},           // no subsetting
+		{0x0208, "Tinos"},           // bitmaps only
+	} {
+		dir := timesStandIn(t, "")
+		setFsType(t, filepath.Join(dir, "timesbd.ttf"), c.fsType)
+		pdf.UseFontDir(t, dir)
+		data, err := pdf.RenderResume(sampleResume(2))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := setIn(t, data); got != c.want {
+			t.Errorf("fsType %#04x: set in %s, want %s", c.fsType, got, c.want)
+		}
+	}
+}
+
+// TestD137_TinosWhenAFaceIsntAFont: a damaged or stray file is passed over.
+func TestD137_TinosWhenAFaceIsntAFont(t *testing.T) {
+	for name, garble := range map[string]func([]byte) []byte{
+		"not a font": func([]byte) []byte { return bytes.Repeat([]byte("not a font "), 400) },
+		"cut short":  func(b []byte) []byte { return b[:len(b)/3] },
+		"empty":      func([]byte) []byte { return nil },
+	} {
+		dir := timesStandIn(t, "")
+		path := filepath.Join(dir, "timesi.ttf")
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, garble(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		pdf.UseFontDir(t, dir)
+		out, err := pdf.RenderResume(sampleResume(2))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := setIn(t, out); got != "Tinos" {
+			t.Errorf("%s: set in %s, want Tinos", name, got)
+		}
+	}
+}
+
 // TestR104_LayoutFollowsTheReference pins the measurements read from the
 // author's own resume (PLAN item 82): Letter paper, half-inch margins, the
 // name and headings centred, right-aligned places and dates, the rule under
 // each heading, bullets at 0.75 in with their text at 1 in.
 func TestR104_LayoutFollowsTheReference(t *testing.T) {
+	tinosOnly(t)
 	data, err := pdf.RenderResume(sampleResume(2))
 	if err != nil {
 		t.Fatal(err)
@@ -274,17 +465,53 @@ func TestR104_LayoutFollowsTheReference(t *testing.T) {
 	}
 }
 
-// TestR104_FlowsOntoAPageTwoNothingDropped: a long resume continues on a
-// second page with the same margins, and every line is there.
-func TestR104_FlowsOntoAPageTwoNothingDropped(t *testing.T) {
-	r := sampleResume(60)
+// filler is the sample with n more one-line entries, to fill the page a
+// line at a time.
+func filler(n int) pdf.Resume { return fillerWith(0, n) }
+
+// fillerWith puts b short bullets before the n lines. A bullet sits 0.9 pt
+// lower than a line, so b moves where the lines fall by 0.9 pt steps.
+func fillerWith(b, n int) pdf.Resume {
+	r := sampleResume(2)
+	var entries []pdf.ResumeEntry
+	for i := 1; i <= b; i++ {
+		entries = append(entries, pdf.ResumeEntry{Lines: []pdf.ResumeLine{{Kind: pdf.LineBullet, Runs: []pdf.Run{{Text: fmt.Sprintf("Prize %02d", i)}}}}})
+	}
+	for i := 1; i <= n; i++ {
+		entries = append(entries, pdf.ResumeEntry{Lines: []pdf.ResumeLine{{Kind: pdf.LineText, Runs: []pdf.Run{{Text: fmt.Sprintf("Award %02d", i)}}}}})
+	}
+	r.Sections = append(r.Sections, pdf.ResumeSection{Title: "Awards", Entries: entries})
+	return r
+}
+
+// fullPage is the most filler lines that still fit on one page.
+func fullPage(t *testing.T) int { return fullPageWith(t, 0) }
+
+// fullPageWith is the most lines that fit after b bullets.
+func fullPageWith(t *testing.T, b int) int {
+	t.Helper()
+	for n := 0; n < 80; n++ {
+		if _, err := pdf.RenderResume(fillerWith(b, n+1)); err != nil {
+			return n
+		}
+	}
+	t.Fatal("80 more lines still fit on one page")
+	return 0
+}
+
+// TestD137_ExactlyOnePagePrints: a resume that fills the page prints on one
+// page, inside the margins, its last line just above the bottom margin.
+func TestD137_ExactlyOnePagePrints(t *testing.T) {
+	tinosOnly(t)
+	n := fullPage(t)
+	r := filler(n)
 	data, err := pdf.RenderResume(r)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ps := pages(t, data)
-	if len(ps) < 2 {
-		t.Fatalf("%d page(s), want at least 2", len(ps))
+	if len(ps) != 1 {
+		t.Fatalf("%d pages, want 1", len(ps))
 	}
 	got := squash(allText(t, data))
 	for _, s := range r.Sections {
@@ -298,75 +525,68 @@ func TestR104_FlowsOntoAPageTwoNothingDropped(t *testing.T) {
 			}
 		}
 	}
-	for i, p := range ps {
-		top, bottom := 0.0, 792.0
-		for _, s := range strs(p) {
-			if end := s.x + width(t, s.font, s.size, s.s); s.x < 35.5 || end > 576.5 {
-				t.Errorf("page %d: %q at x=%.1f..%.1f, outside the margins", i+1, s.s, s.x, end)
-			}
-			top, bottom = math.Max(top, s.y), math.Min(bottom, s.y)
+	for _, s := range strs(ps[0]) {
+		if end := s.x + width(t, s.font, s.size, s.s); s.x < 35.5 || end > 576.5 {
+			t.Errorf("%q at x=%.1f..%.1f, outside the margins", s.s, s.x, end)
 		}
-		if bottom < 36 {
-			t.Errorf("page %d: text at y=%.1f, inside the bottom margin", i+1, bottom)
-		}
-		if i > 0 && !near(top, 792-36-0.891*11, 0.5) && !near(top, 792-36-0.891*12, 0.5) {
-			t.Errorf("page %d starts at y=%.1f, not at the top margin", i+1, top)
-		}
+	}
+	last := find(t, ps[0], fmt.Sprintf("Award %02d", n))
+	if bottom := last.y - 0.216*11; bottom < 36-0.05 || bottom >= 36+12.6 {
+		t.Errorf("the last line's bottom is at y=%.2f, want within a line above the 36 pt margin", bottom)
 	}
 }
 
-// lines groups a page's glyphs into lines, top to bottom, keeping each
-// line's size.
-func lines(p page) []struct {
-	y, size float64
-	s       string
-} {
-	var out []struct {
-		y, size float64
-		s       string
-	}
-	for _, g := range p.text {
-		if n := len(out); n > 0 && out[n-1].y == g.Y {
-			out[n-1].s += g.S
-			continue
-		}
-		out = append(out, struct {
-			y, size float64
-			s       string
-		}{g.Y, g.FontSize, g.S})
-	}
-	return out
-}
-
-// TestR104_HeadingsAndJobHeadersStayWithTheirText: however long the list, a
-// page never ends on a section heading or on a job's two header lines.
-func TestR104_HeadingsAndJobHeadersStayWithTheirText(t *testing.T) {
-	for n := 30; n <= 52; n++ {
-		data, err := pdf.RenderResume(sampleResume(n))
+// TestD137_ThePageFillsToTheBottomMargin: wherever the lines fall, the page
+// takes lines down to the 36 pt margin and no further: the last line's
+// bottom is within a line of it, for each 0.9 pt step across a line.
+func TestD137_ThePageFillsToTheBottomMargin(t *testing.T) {
+	tinosOnly(t)
+	for b := 0; b <= 14; b++ {
+		n := fullPageWith(t, b)
+		data, err := pdf.RenderResume(fillerWith(b, n))
 		if err != nil {
 			t.Fatal(err)
 		}
-		for i, p := range pages(t, data) {
-			ls := lines(p)
-			if len(ls) == 0 {
-				t.Fatalf("%d bullets: page %d is empty", n, i+1)
-			}
-			last := ls[len(ls)-1]
-			if last.size > 11.5 {
-				t.Errorf("%d bullets: page %d ends on the heading %q", n, i+1, last.s)
-			}
-			for _, header := range []string{"Contoso Ltd", "Analyst", "Springfield State University", "Research"} {
-				if strings.HasPrefix(last.s, header) {
-					t.Errorf("%d bullets: page %d ends on %q, apart from what follows it", n, i+1, last.s)
-				}
-			}
+		p := pages(t, data)[0]
+		lowest := math.Inf(1)
+		for _, s := range strs(p) {
+			lowest = math.Min(lowest, s.y)
 		}
+		if bottom := lowest - 0.216*11; bottom < 36-0.05 || bottom >= 36+12.6 {
+			t.Errorf("%d bullets, %d lines: the last line's bottom is at y=%.2f, want within a line above the 36 pt margin", b, n, bottom)
+		}
+	}
+}
+
+// TestD137_RefusedPastOnePageSaysHowMuch: one page is a hard cap. A resume
+// past it isn't printed, and the message says by about how many lines.
+func TestD137_RefusedPastOnePageSaysHowMuch(t *testing.T) {
+	tinosOnly(t)
+	n := fullPage(t)
+	for _, c := range []struct {
+		more int
+		want string
+	}{
+		{1, "Your resume runs about 1 line past one page."},
+		{3, "Your resume runs about 3 lines past one page."},
+	} {
+		data, err := pdf.RenderResume(filler(n + c.more))
+		if apperr.CodeOf(err) != apperr.CodeInvalid || !strings.HasPrefix(apperr.UserMessage(err), c.want) || data != nil {
+			t.Errorf("%d lines over: err = %v, %d bytes; want %q", c.more, err, len(data), c.want)
+		}
+		if msg := apperr.UserMessage(err); !strings.Contains(msg, "Arrange sections") {
+			t.Errorf("the message doesn't say how to fit it: %q", msg)
+		}
+	}
+	if _, err := pdf.RenderResume(sampleResume(60)); apperr.CodeOf(err) != apperr.CodeInvalid {
+		t.Errorf("60 bullets: err = %v, want refused", err)
 	}
 }
 
 // TestR104_SameProfileSamePDF: no AI and no clock, so the same input gives
 // the same bytes.
 func TestR104_SameProfileSamePDF(t *testing.T) {
+	tinosOnly(t)
 	a, err := pdf.RenderResume(sampleResume(5))
 	if err != nil {
 		t.Fatal(err)
@@ -383,6 +603,7 @@ func TestR104_SameProfileSamePDF(t *testing.T) {
 // TestR104_CharactersTheFontCantPrintAreNamed: as for letters (R24), a
 // character the font lacks is named, not silently left out.
 func TestR104_CharactersTheFontCantPrintAreNamed(t *testing.T) {
+	tinosOnly(t)
 	r := sampleResume(1)
 	r.Name = "Ada 名 Quill"
 	_, err := pdf.RenderResume(r)

@@ -18,6 +18,7 @@ import (
 	"github.com/bot-bbio/legaj/internal/profile"
 	"github.com/bot-bbio/legaj/internal/resume"
 	"github.com/bot-bbio/legaj/internal/savefolder"
+	"github.com/bot-bbio/legaj/internal/settings"
 	"github.com/bot-bbio/legaj/internal/store"
 	"github.com/bot-bbio/legaj/internal/testenv"
 )
@@ -86,7 +87,7 @@ func fullProfile() profile.Profile {
 				Details: []string{"Presented to the regional board."}, Tags: []string{"zebrataggamma"}},
 		},
 		Skills:   []profile.SkillGroup{{Category: "Analysis", Items: []string{"Forecasting", "SQL"}}, {Category: "Tools", Items: []string{"Excel"}}},
-		Sections: []profile.Section{{Title: "Certifications", Items: []string{"Certified Supply Analyst"}}},
+		Sections: []profile.Section{{ID: "s-cert", Title: "Certifications", Items: []string{"Certified Supply Analyst"}}},
 	}
 }
 
@@ -124,7 +125,13 @@ func textOf(t *testing.T, path string) string {
 
 func (e *exporter) export(t *testing.T, p profile.Profile, useAsCurrent bool) resume.Exported {
 	t.Helper()
-	got, err := e.svc.Export(ctx, p, e.folder, useAsCurrent)
+	return e.exportWith(t, p, settings.ResumeLayout{}, useAsCurrent)
+}
+
+// exportWith exports with section groups (R121).
+func (e *exporter) exportWith(t *testing.T, p profile.Profile, l settings.ResumeLayout, useAsCurrent bool) resume.Exported {
+	t.Helper()
+	got, err := e.svc.Export(ctx, p, l, e.folder, useAsCurrent)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,16 +144,15 @@ func TestR104_EverySectionPrintsWhenFilled(t *testing.T) {
 	text := textOf(t, got.Path)
 	for _, want := range []string{
 		"Ada Quill", "(555) 010-0199", "ada.quill@example.com", "Springfield, IL",
-		"linkedin.com/in/adaquill", "github.com/adaquill", "adaquill.example", "portfolio.example/ada",
 		"SUMMARY", "Four years turning depot data into forecasts planners trust.",
 		"PROFESSIONAL EXPERIENCE", "Northwind Traders", "Senior Analyst", "September 2023 – Present",
 		"Cut the monthly close by two days.", "Built the depot demand model.",
 		"Contoso Ltd", "Shelbyville, IL", "June 2019 – August 2023", "Wrote the weekly stock report.",
 		"Fabrikam", "Intern", "2017 – 2018",
-		"EDUCATION AND RESEARCH", "Springfield State University", "May 2019", "Bachelor of Science", "Economics",
+		"EDUCATION", "Springfield State University", "May 2019", "Bachelor of Science", "Economics",
 		"GPA: 3.8/4.0", "Dean's list every term.", "Night School", "Certificate", "January 2021",
-		"Research", "Weather and orders", "A two-year study of how weather moves orders.", "Presented to the regional board.",
-		"PROJECTS", "Depot Planner", "A planning tool for depot managers.", "Go, SQLite", "example.com/planner", "Used by six depots.",
+		"RESEARCH", "Weather and orders", "A two-year study of how weather moves orders.", "Presented to the regional board.",
+		"PROJECTS", "Depot Planner", "A planning tool for depot managers.", "Go, SQLite", "Used by six depots.",
 		"SKILLS", "Analysis:", "Forecasting, SQL", "Tools:", "Excel",
 		"CERTIFICATIONS", "Certified Supply Analyst",
 	} {
@@ -154,8 +160,9 @@ func TestR104_EverySectionPrintsWhenFilled(t *testing.T) {
 			t.Errorf("the resume lacks %q", want)
 		}
 	}
-	// The order follows the reference: experience, then education and research.
-	order := []string{"SUMMARY", "PROFESSIONALEXPERIENCE", "EDUCATIONANDRESEARCH", "PROJECTS", "SKILLS", "CERTIFICATIONS"}
+	// The order follows the reference: experience, then education and
+	// research (each under its own heading, ungrouped: R121).
+	order := []string{"SUMMARY", "PROFESSIONALEXPERIENCE", "EDUCATION", "RESEARCH", "PROJECTS", "SKILLS", "CERTIFICATIONS"}
 	last := -1
 	for _, h := range order {
 		i := strings.Index(text, h)
@@ -164,6 +171,42 @@ func TestR104_EverySectionPrintsWhenFilled(t *testing.T) {
 		}
 		last = i
 	}
+}
+
+// TestD137_NoLinksPrint: the contact line is phone, email and place; no
+// profile link prints, a project's and a study's included. A web address
+// the user wrote into a text is theirs, and stays.
+func TestD137_NoLinksPrint(t *testing.T) {
+	e := newExporter(t)
+	p := fullProfile()
+	p.Research[0].Link = "https://journal.example/weather"
+	p.Sections = append(p.Sections, profile.Section{Title: "Published", Items: []string{"Quill, A. (2019). Weather and orders. Retrieved from https://papers.example/quill"}})
+	text := textOf(t, e.export(t, p, false).Path)
+	for _, gone := range []string{"linkedin", "github", "adaquill.example", "portfolio.example", "example.com/planner", "journal.example"} {
+		if strings.Contains(strings.ToLower(text), gone) {
+			t.Errorf("a link printed: %q", gone)
+		}
+	}
+	if want := squash("(555) 010-0199 | ada.quill@example.com | Springfield, IL"); !strings.Contains(text, want+"SUMMARY") {
+		t.Errorf("the contact line isn't phone, email and place alone: %s", text)
+	}
+	if !strings.Contains(text, "papers.example/quill") {
+		t.Error("an address the user wrote into an item was dropped")
+	}
+}
+
+// TestD137_TooLongIsRefusedAndSavesNothing: past one page, nothing is made.
+func TestD137_TooLongIsRefusedAndSavesNothing(t *testing.T) {
+	e := newExporter(t)
+	p := fullProfile()
+	for i := 0; i < 40; i++ {
+		p.Experiences[0].Bullets = append(p.Experiences[0].Bullets, "Reconciled the depot ledgers each month and kept the close on time.")
+	}
+	_, err := e.svc.Export(ctx, p, settings.ResumeLayout{}, e.folder, true)
+	if apperr.CodeOf(err) != apperr.CodeInvalid || !strings.Contains(apperr.UserMessage(err), "past one page") {
+		t.Fatalf("err = %v", err)
+	}
+	e.nothingCreated(t)
 }
 
 func TestR104_EmptySectionsLeftOut(t *testing.T) {
@@ -280,7 +323,7 @@ func (e *exporter) nothingCreated(t *testing.T) {
 
 func TestR104_NoSaveFolderAsksFirst(t *testing.T) {
 	e := newExporter(t)
-	_, err := e.svc.Export(ctx, fullProfile(), "", false)
+	_, err := e.svc.Export(ctx, fullProfile(), settings.ResumeLayout{}, "", false)
 	if apperr.CodeOf(err) != apperr.CodeInvalid || apperr.UserMessage(err) != "Choose a save folder first." {
 		t.Fatalf("err = %v", err)
 	}
@@ -291,7 +334,7 @@ func TestR104_NameRequired(t *testing.T) {
 	e := newExporter(t)
 	p := fullProfile()
 	p.FullName = "  "
-	_, err := e.svc.Export(ctx, p, e.folder, true)
+	_, err := e.svc.Export(ctx, p, settings.ResumeLayout{}, e.folder, true)
 	if apperr.CodeOf(err) != apperr.CodeInvalid || apperr.UserMessage(err) != "Add your name first." {
 		t.Fatalf("err = %v", err)
 	}

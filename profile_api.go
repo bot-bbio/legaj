@@ -7,6 +7,7 @@ import (
 	"github.com/bot-bbio/legaj/internal/apperr"
 	"github.com/bot-bbio/legaj/internal/profile"
 	"github.com/bot-bbio/legaj/internal/resume"
+	"github.com/bot-bbio/legaj/internal/settings"
 )
 
 // ProfileAPI is the Profile screen's binding (R9, R10).
@@ -87,14 +88,19 @@ func (p *ProfileAPI) OpenCurrentResume() error {
 }
 
 // ExportResume builds a PDF resume from the saved profile, not from the
-// screen's unsaved edits, into the save folder's Resumes (R104). It becomes
-// the current resume when useAsCurrent or when there is none yet.
+// screen's unsaved edits, into the save folder's Resumes (R104), laid out
+// with the saved section groups (R121). It becomes the current resume when
+// useAsCurrent or when there is none yet.
 func (p *ProfileAPI) ExportResume(useAsCurrent bool) (resume.Exported, error) {
 	c, svc, err := p.app.services()
 	if err != nil {
 		return resume.Exported{}, err
 	}
 	saved, err := svc.Profile.Get(p.app.ctx)
+	if err != nil {
+		return resume.Exported{}, p.app.public("ProfileAPI.ExportResume", err)
+	}
+	layout, err := svc.Settings.ResumeLayout(p.app.ctx)
 	if err != nil {
 		return resume.Exported{}, p.app.public("ProfileAPI.ExportResume", err)
 	}
@@ -105,8 +111,39 @@ func (p *ProfileAPI) ExportResume(useAsCurrent bool) (resume.Exported, error) {
 	if !chosen {
 		folder = ""
 	}
-	out, err := svc.Resume.Export(p.app.ctx, saved, folder, useAsCurrent)
+	out, err := svc.Resume.Export(p.app.ctx, saved, layout, folder, useAsCurrent)
 	return out, p.app.public("ProfileAPI.ExportResume", err)
+}
+
+// ResumeLayout is Arrange sections (R121): the sections the saved profile
+// prints under a heading, and the saved groups among them.
+func (p *ProfileAPI) ResumeLayout() (resume.Arrangement, error) {
+	_, svc, err := p.app.services()
+	if err != nil {
+		return resume.Arrangement{}, err
+	}
+	saved, err := svc.Profile.Get(p.app.ctx)
+	if err != nil {
+		return resume.Arrangement{}, p.app.public("ProfileAPI.ResumeLayout", err)
+	}
+	layout, err := svc.Settings.ResumeLayout(p.app.ctx)
+	if err != nil {
+		return resume.Arrangement{}, p.app.public("ProfileAPI.ResumeLayout", err)
+	}
+	return resume.Arrange(saved, layout), nil
+}
+
+// SaveResumeLayout saves Arrange sections' groups at once (R121), with no
+// profile Save, and returns Arrange sections as it now stands.
+func (p *ProfileAPI) SaveResumeLayout(l settings.ResumeLayout) (resume.Arrangement, error) {
+	_, svc, err := p.app.services()
+	if err != nil {
+		return resume.Arrangement{}, err
+	}
+	if _, err := svc.Settings.SaveResumeLayout(p.app.ctx, l); err != nil {
+		return resume.Arrangement{}, p.app.public("ProfileAPI.SaveResumeLayout", err)
+	}
+	return p.ResumeLayout()
 }
 
 // pickAndStoreResume shows the file dialog, reads the chosen file in Go

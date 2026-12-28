@@ -14,6 +14,7 @@ import (
 	"github.com/bot-bbio/legaj/internal/pdf"
 	"github.com/bot-bbio/legaj/internal/profile"
 	"github.com/bot-bbio/legaj/internal/savefolder"
+	"github.com/bot-bbio/legaj/internal/settings"
 )
 
 // Exported is a resume built from the profile and saved (R104).
@@ -24,10 +25,11 @@ type Exported struct {
 
 // Export builds a PDF resume from the profile, with no AI, and saves it in
 // saveFolder's Resumes as "<name> - Resume.pdf", never over a file (R55).
-// It becomes the current resume when useAsCurrent, or when there is none;
-// otherwise it's a file in Resumes only. saveFolder is "" when none is
-// chosen: then, as without a name, nothing is made.
-func (s *Service) Export(ctx context.Context, p profile.Profile, saveFolder string, useAsCurrent bool) (Exported, error) {
+// It's laid out with the user's section groups, l (R121). It becomes the
+// current resume when useAsCurrent, or when there is none; otherwise it's a
+// file in Resumes only. saveFolder is "" when none is chosen: then, as
+// without a name, nothing is made.
+func (s *Service) Export(ctx context.Context, p profile.Profile, l settings.ResumeLayout, saveFolder string, useAsCurrent bool) (Exported, error) {
 	name := oneLine(p.FullName)
 	if name == "" {
 		return Exported{}, apperr.New(apperr.CodeInvalid, "Add your name first.")
@@ -35,7 +37,7 @@ func (s *Service) Export(ctx context.Context, p profile.Profile, saveFolder stri
 	if saveFolder == "" {
 		return Exported{}, apperr.New(apperr.CodeInvalid, "Choose a save folder first.")
 	}
-	data, err := pdf.RenderResume(layoutOf(p))
+	data, err := pdf.RenderResume(layoutOf(p, l))
 	if err != nil {
 		return Exported{}, err
 	}
@@ -82,11 +84,14 @@ func (s *Service) exportAsCurrent(ctx context.Context, fileName string, data []b
 }
 
 // layoutOf sets the profile out as the reference resume is (PLAN item 82):
-// the header, a summary, experience, education and research, projects,
-// skills, then the extra sections. Empty parts are left out. The headline
-// and the target role are for LeGaJ, and tags (R92) are for sorting: none
-// of them print.
-func layoutOf(p profile.Profile) pdf.Resume {
+// the header, a summary, then experience, education, research, projects,
+// skills and the extra sections, with the user's groups (R121): a group
+// prints where its first section would, under its heading, the others
+// following under their sub-headings in the profile's order. Empty parts
+// are left out. The headline and the target role are for LeGaJ, and tags
+// (R92) are for sorting: none of them print. Nor do links (D137): the
+// reference prints none.
+func layoutOf(p profile.Profile, l settings.ResumeLayout) pdf.Resume {
 	out := pdf.Resume{Name: oneLine(p.FullName), Contact: contactItems(p)}
 	add := func(title string, entries []pdf.ResumeEntry) {
 		if len(entries) > 0 {
@@ -96,32 +101,35 @@ func layoutOf(p profile.Profile) pdf.Resume {
 	if summary := oneLine(p.Summary); summary != "" {
 		add("Summary", []pdf.ResumeEntry{{Lines: []pdf.ResumeLine{text(run(summary, pdf.FaceRegular))}}})
 	}
-	add("Professional Experience", experience(p.Experiences))
-
-	schools, studies := education(p.Education), research(p.Research)
-	switch {
-	case len(schools) > 0 && len(studies) > 0:
-		studies[0].Lines = append([]pdf.ResumeLine{{Kind: pdf.LineSub, Runs: []pdf.Run{run("Research", pdf.FaceBold)}}}, studies[0].Lines...)
-		add("Education and Research", append(schools, studies...))
-	case len(schools) > 0:
-		add("Education", schools)
-	default:
-		add("Research", studies)
+	parts := partsOf(p)
+	leads := map[string]settings.ResumeGroup{}
+	member := map[string]bool{}
+	for _, g := range activeGroups(parts, l) {
+		leads[g.Parts[0]] = g
+		for _, key := range g.Parts[1:] {
+			member[key] = true
+		}
 	}
-	add("Projects", projects(p.Projects))
-	add("Skills", skills(p.Skills))
-	for _, sec := range p.Sections {
-		var items []pdf.ResumeEntry
-		for _, item := range sec.Items {
-			if item = oneLine(item); item != "" {
-				items = append(items, pdf.ResumeEntry{Lines: []pdf.ResumeLine{bullet(item)}})
+	for _, pt := range parts {
+		g, lead := leads[pt.ID]
+		switch {
+		case member[pt.ID]:
+			continue
+		case lead:
+			in := map[string]bool{}
+			for _, key := range g.Parts[1:] {
+				in[key] = true
 			}
+			entries := append([]pdf.ResumeEntry(nil), pt.entries...)
+			for _, m := range parts {
+				if in[m.ID] {
+					entries = append(entries, under(m)...)
+				}
+			}
+			add(g.Heading, entries)
+		default:
+			add(pt.Title, pt.entries)
 		}
-		title := oneLine(sec.Title)
-		if title == "" {
-			title = "Additional"
-		}
-		add(title, items)
 	}
 	return out
 }
@@ -199,14 +207,11 @@ func research(studies []profile.Project) []pdf.ResumeEntry {
 		if name := oneLine(r.Name); name != "" {
 			cite = append(cite, run(name, pdf.FaceBold))
 		}
-		for _, part := range []string{oneLine(r.Description), bareLink(r.Link)} {
-			if part == "" {
-				continue
-			}
+		if desc := oneLine(r.Description); desc != "" {
 			if len(cite) > 0 {
-				part = " " + part
+				desc = " " + desc
 			}
-			cite = append(cite, run(part, pdf.FaceRegular))
+			cite = append(cite, run(desc, pdf.FaceRegular))
 		}
 		if len(cite) > 0 {
 			e.Lines = append(e.Lines, pdf.ResumeLine{Kind: pdf.LineHanging, Runs: cite})
@@ -224,8 +229,8 @@ func projects(list []profile.Project) []pdf.ResumeEntry {
 	var out []pdf.ResumeEntry
 	for _, p := range list {
 		var e pdf.ResumeEntry
-		if name, link := oneLine(p.Name), bareLink(p.Link); name != "" || link != "" {
-			e.Lines = append(e.Lines, split(run(name, pdf.FaceBold), run(link, pdf.FaceRegular)))
+		if name := oneLine(p.Name); name != "" {
+			e.Lines = append(e.Lines, text(run(name, pdf.FaceBold)))
 		}
 		if desc := oneLine(p.Description); desc != "" {
 			e.Lines = append(e.Lines, text(run(desc, pdf.FaceItalic)))
@@ -264,32 +269,15 @@ func technologies(list []string) []pdf.ResumeLine {
 	return []pdf.ResumeLine{{Kind: pdf.LineText, Runs: []pdf.Run{run("Technologies: ", pdf.FaceBold), run(items, pdf.FaceRegular)}}}
 }
 
-// contactItems are the header's second line: phone, email, place, then links.
+// contactItems are the header's second line: phone, email, then place.
 func contactItems(p profile.Profile) []string {
 	var out []string
-	for _, item := range []string{oneLine(p.Phone), oneLine(p.Email), oneLine(p.Location), bareLink(p.LinkedIn), bareLink(p.GitHub), bareLink(p.Website)} {
+	for _, item := range []string{oneLine(p.Phone), oneLine(p.Email), oneLine(p.Location)} {
 		if item != "" {
 			out = append(out, item)
 		}
 	}
-	for _, l := range p.Links {
-		if link := bareLink(l.URL); link != "" {
-			out = append(out, link)
-		}
-	}
 	return out
-}
-
-// bareLink prints a link as people write it on a resume: no scheme, no
-// "www.", no trailing slash.
-func bareLink(u string) string {
-	u = oneLine(u)
-	for _, prefix := range []string{"https://", "http://", "www."} {
-		if len(u) >= len(prefix) && strings.EqualFold(u[:len(prefix)], prefix) {
-			u = u[len(prefix):]
-		}
-	}
-	return strings.TrimRight(u, "/")
 }
 
 // dateRange is "September 2023 – Present", "June 2019 – August 2023" or

@@ -3,8 +3,8 @@ package pdf
 import (
 	_ "embed"
 	"fmt"
+	"math"
 	"strings"
-	"sync"
 	"unicode"
 
 	"github.com/signintech/gopdf"
@@ -61,8 +61,6 @@ const (
 	FaceBold
 	FaceItalic
 )
-
-var faceFamily = [...]string{FaceRegular: "Tinos", FaceBold: "Tinos-Bold", FaceItalic: "Tinos-Italic"}
 
 // Run is text in one face. Text is plain: nothing in it is markup.
 type Run struct {
@@ -124,10 +122,9 @@ type mark struct {
 
 // row is one printed line.
 type row struct {
-	gap   float64 // below the previous row's baseline on the same page
-	first float64 // the baseline when the row starts a page, if not the top margin
+	gap   float64 // below the previous row's baseline
+	first float64 // the baseline when the row is the page's first, if not the top margin
 	size  float64 // the largest type on the row
-	keep  bool    // the page never ends after this row
 	marks []mark
 }
 
@@ -137,43 +134,45 @@ type seg struct {
 	text string
 }
 
-// metrics are Tinos's ascent and descent, per point of type size: the
-// font's own line metrics, which Word sets lines by, so a page's first
-// line sits where the reference's would.
-var metrics = sync.OnceValues(func() ([2]float64, error) {
+// metrics are the regular face's ascent and descent, per point of type
+// size: the font's own line metrics, which Word sets lines by, so the
+// page's first line sits where the reference's would. Tinos and Times New
+// Roman share them.
+func metrics(regular []byte) (ascent, descent float64, err error) {
 	var p core.TTFParser
-	if err := p.ParseFontData(regularTTF); err != nil {
-		return [2]float64{}, err
+	if err := p.ParseFontData(regular); err != nil {
+		return 0, 0, err
 	}
 	em := float64(p.UnitsPerEm())
-	return [2]float64{float64(p.Ascender()) / em, -float64(p.Descender()) / em}, nil
-})
+	return float64(p.Ascender()) / em, -float64(p.Descender()) / em, nil
+}
 
-// resumeDoc builds the resume's pages.
+// resumeDoc builds the resume's page.
 type resumeDoc struct {
 	gp      *gopdf.GoPdf
+	fonts   fontSet
 	face    Face
 	size    float64
 	fontSet bool
 }
 
-func newResumeDoc() (*resumeDoc, error) {
+func newResumeDoc(fonts fontSet) (*resumeDoc, error) {
 	gp := &gopdf.GoPdf{}
 	gp.Start(gopdf.Config{PageSize: *gopdf.PageSizeLetter})
 	gp.SetInfo(gopdf.PdfInfo{Creator: "LeGaJ", Producer: "LeGaJ"})
-	for f, data := range [][]byte{regularTTF, boldTTF, italicTTF} {
-		if err := gp.AddTTFFontData(faceFamily[f], data); err != nil {
-			return nil, fmt.Errorf("pdf: load %s: %w", faceFamily[f], err)
+	for f, data := range fonts.faces {
+		if err := gp.AddTTFFontData(fonts.names[f], data); err != nil {
+			return nil, fmt.Errorf("pdf: load %s: %w", fonts.names[f], err)
 		}
 	}
-	return &resumeDoc{gp: gp}, nil
+	return &resumeDoc{gp: gp, fonts: fonts}, nil
 }
 
 func (d *resumeDoc) font(f Face, size float64) error {
 	if d.fontSet && d.face == f && d.size == size {
 		return nil
 	}
-	if err := d.gp.SetFont(faceFamily[f], "", size); err != nil {
+	if err := d.gp.SetFont(d.fonts.names[f], "", size); err != nil {
 		return err
 	}
 	d.face, d.size, d.fontSet = f, size, true
@@ -311,7 +310,7 @@ type layout struct {
 func (l *layout) add(r row) { l.rows = append(l.rows, r) }
 
 // centred adds text centred on the page, wrapped, in one face.
-func (l *layout) centred(runs []Run, size, firstGap, linePitch float64, keep bool) error {
+func (l *layout) centred(runs []Run, size, firstGap, linePitch float64) error {
 	lines, err := l.d.wrap(words(runs), size, func(int) float64 { return textWidth })
 	if err != nil {
 		return err
@@ -329,7 +328,7 @@ func (l *layout) centred(runs []Run, size, firstGap, linePitch float64, keep boo
 		if i == 0 {
 			gap = firstGap
 		}
-		l.add(row{gap: gap, size: size, keep: keep, marks: marks})
+		l.add(row{gap: gap, size: size, marks: marks})
 	}
 	return nil
 }
@@ -360,7 +359,7 @@ func (l *layout) contact(items []string, firstGap float64) error {
 			gap = firstGap
 		}
 		// An item wider than the page still wraps, centred.
-		if err := l.centred([]Run{{Text: ln}}, bodySize, gap, pitch, false); err != nil {
+		if err := l.centred([]Run{{Text: ln}}, bodySize, gap, pitch); err != nil {
 			return err
 		}
 	}
@@ -370,7 +369,7 @@ func (l *layout) contact(items []string, firstGap float64) error {
 // heading adds a section heading and its rule.
 func (l *layout) heading(title string) error {
 	start := len(l.rows)
-	if err := l.centred([]Run{{Text: strings.ToUpper(title), Face: FaceBold}}, headingSize, headingGap, headingSize*1.15, true); err != nil {
+	if err := l.centred([]Run{{Text: strings.ToUpper(title), Face: FaceBold}}, headingSize, headingGap, headingSize*1.15); err != nil {
 		return err
 	}
 	if start == len(l.rows) {
@@ -417,9 +416,8 @@ func (l *layout) line(ln ResumeLine, underHeading bool) error {
 	}
 }
 
-// flow wraps runs from the left edge each line starts at. Its lines stay
-// on one page together; an underlined sub-heading also stays with what
-// follows it.
+// flow wraps runs from the left edge each line starts at, underlining
+// each line of a sub-heading.
 func (l *layout) flow(runs []Run, gap float64, underline bool, left func(line int) float64) error {
 	lines, err := l.d.wrap(words(runs), bodySize, func(i int) float64 { return textRight - left(i) })
 	if err != nil {
@@ -437,14 +435,14 @@ func (l *layout) flow(runs []Run, gap float64, underline bool, left func(line in
 		if i == 0 {
 			g = gap
 		}
-		l.add(row{gap: g, size: bodySize, keep: underline || i < len(lines)-1, marks: marks})
+		l.add(row{gap: g, size: bodySize, marks: marks})
 	}
 	return nil
 }
 
 // split sets the left runs with the right one aligned to the right margin
 // on the first line. The left side wraps short of it; a right side too wide
-// to share the line gets its own. An entry's header stays with what follows.
+// to share the line gets its own.
 func (l *layout) split(ln ResumeLine, gap float64) error {
 	right := strings.Join(strings.Fields(ln.Right.Text), " ")
 	rw := 0.0
@@ -481,85 +479,70 @@ func (l *layout) split(ln ResumeLine, gap float64) error {
 		if i == 0 {
 			g = gap
 		}
-		l.add(row{gap: g, size: bodySize, keep: true, marks: marks})
+		l.add(row{gap: g, size: bodySize, marks: marks})
 	}
 	if right != "" && !shared {
-		l.add(row{gap: pitch, size: bodySize, keep: true, marks: []mark{{text: right, face: ln.Right.Face, size: bodySize, x: textRight - rw}}})
+		l.add(row{gap: pitch, size: bodySize, marks: []mark{{text: right, face: ln.Right.Face, size: bodySize, x: textRight - rw}}})
 	}
 	return nil
 }
 
-// placed is a row on a page, at its baseline.
+// placed is a row on the page, at its baseline.
 type placed struct {
 	row *row
 	y   float64
 }
 
-// paginate puts the rows on pages. A run of rows marked keep moves to a new
-// page with the row after it rather than end a page; only a run longer
-// than a whole page is broken.
-func paginate(rows []row, ascent, descent float64) [][]placed {
-	at := func(r *row, top bool, prev float64) float64 {
+// onPage sets the rows down one page. over is how far the lowest row
+// reaches past the bottom margin: 0 when they all fit.
+func onPage(rows []row, ascent, descent float64) (out []placed, over float64) {
+	y := 0.0
+	for i := range rows {
+		r := &rows[i]
 		switch {
-		case top && r.first > 0:
-			return r.first
-		case top:
-			return resumeMargin + ascent*r.size
+		case i == 0 && r.first > 0:
+			y = r.first
+		case i == 0:
+			y = resumeMargin + ascent*r.size
+		default:
+			y += r.gap
 		}
-		return prev + r.gap
+		out = append(out, placed{row: r, y: y})
+		over = math.Max(over, y+descent*r.size-(pageH-resumeMargin))
 	}
-	fits := func(r *row, y float64) bool { return y+descent*r.size <= pageH-resumeMargin }
-
-	pages := [][]placed{nil}
-	prev := 0.0
-	for i := 0; i < len(rows); {
-		end := i
-		for end < len(rows)-1 && rows[end].keep {
-			end++
-		}
-		cur := len(pages) - 1
-		y, ok := prev, true
-		for k := i; k <= end; k++ {
-			y = at(&rows[k], k == i && len(pages[cur]) == 0, y)
-			if !fits(&rows[k], y) {
-				ok = false
-				break
-			}
-		}
-		if !ok && len(pages[cur]) > 0 {
-			pages = append(pages, nil)
-			continue
-		}
-		// It fits, or no page could hold it whole: set it row by row.
-		for k := i; k <= end; k++ {
-			cur = len(pages) - 1
-			top := len(pages[cur]) == 0
-			y := at(&rows[k], top, prev)
-			if !top && !fits(&rows[k], y) {
-				pages = append(pages, nil)
-				cur++
-				y = at(&rows[k], true, prev)
-			}
-			pages[cur] = append(pages[cur], placed{row: &rows[k], y: y})
-			prev = y
-		}
-		i = end + 1
-	}
-	return pages
+	return out, over
 }
 
-// RenderResume lays the resume out on as many Letter pages as it needs and
-// returns the PDF. The same resume always gives the same bytes: no clock,
-// no AI. A character the fonts can't print is refused, named.
-func RenderResume(r Resume) ([]byte, error) {
-	if err := checkResumePrintable(r); err != nil {
-		return nil, err
+// tooLong refuses a resume past one page (D137), saying by about how many
+// body lines.
+func tooLong(over float64) error {
+	n := int(math.Ceil(over / pitch))
+	lines := "lines"
+	if n == 1 {
+		lines = "line"
 	}
-	m, err := metrics()
+	return apperr.New(apperr.CodeInvalid, fmt.Sprintf(
+		"Your resume runs about %d %s past one page. Shorten your profile, or put sections under one heading in Arrange sections, and export again.", n, lines))
+}
+
+// RenderResume lays the resume out on one Letter page and returns the PDF.
+// One page is a hard cap (D137): a resume past it is refused, with about
+// how many lines it runs over, and nothing is drawn. The same resume on the
+// same fonts always gives the same bytes: no clock, no AI. A character the
+// fonts can't print is refused, named.
+func RenderResume(r Resume) ([]byte, error) {
+	fonts, cov, err := resumeFonts()
 	if err != nil {
 		return nil, apperr.Wrap(err, apperr.CodeInternal, apperr.GenericMessage)
 	}
-	d, err := newResumeDoc()
+	if err := checkResumePrintable(r, cov); err != nil {
+		return nil, err
+	}
+	ascent, descent, err := metrics(fonts.faces[FaceRegular])
+	if err != nil {
+		return nil, apperr.Wrap(err, apperr.CodeInternal, apperr.GenericMessage)
+	}
+	d, err := newResumeDoc(fonts)
 	if err != nil {
 		return nil, apperr.Wrap(err, apperr.CodeInternal, apperr.GenericMessage)
 	}
@@ -567,22 +550,23 @@ func RenderResume(r Resume) ([]byte, error) {
 	if err := l.build(r); err != nil {
 		return nil, apperr.Wrap(err, apperr.CodeInternal, "LeGaJ couldn't lay out the resume.")
 	}
-	for _, page := range paginate(l.rows, m[0], m[1]) {
-		d.gp.AddPage()
-		d.fontSet = false
-		for _, p := range page {
-			for _, mk := range p.row.marks {
-				if mk.text == "" {
-					d.gp.RectFromUpperLeftWithStyle(mk.x, p.y+mk.drop, mk.w, mk.h, "F")
-					continue
-				}
-				if err := d.font(mk.face, mk.size); err != nil {
-					return nil, apperr.Wrap(err, apperr.CodeInternal, "LeGaJ couldn't draw the resume.")
-				}
-				d.gp.SetXY(mk.x, p.y)
-				if err := d.gp.Text(mk.text); err != nil {
-					return nil, apperr.Wrap(err, apperr.CodeInternal, "LeGaJ couldn't draw the resume.")
-				}
+	page, over := onPage(l.rows, ascent, descent)
+	if over > 1e-6 {
+		return nil, tooLong(over)
+	}
+	d.gp.AddPage()
+	for _, p := range page {
+		for _, mk := range p.row.marks {
+			if mk.text == "" {
+				d.gp.RectFromUpperLeftWithStyle(mk.x, p.y+mk.drop, mk.w, mk.h, "F")
+				continue
+			}
+			if err := d.font(mk.face, mk.size); err != nil {
+				return nil, apperr.Wrap(err, apperr.CodeInternal, "LeGaJ couldn't draw the resume.")
+			}
+			d.gp.SetXY(mk.x, p.y)
+			if err := d.gp.Text(mk.text); err != nil {
+				return nil, apperr.Wrap(err, apperr.CodeInternal, "LeGaJ couldn't draw the resume.")
 			}
 		}
 	}
@@ -598,7 +582,7 @@ func (l *layout) build(r Resume) error {
 	contactGapNow := contactGap
 	if name := strings.TrimSpace(r.Name); name != "" {
 		start := len(l.rows)
-		if err := l.centred([]Run{{Text: name, Face: FaceBold}}, nameSize, 0, namePitch, false); err != nil {
+		if err := l.centred([]Run{{Text: name, Face: FaceBold}}, nameSize, 0, namePitch); err != nil {
 			return err
 		}
 		l.rows[start].first = nameBaseline
@@ -625,13 +609,9 @@ func (l *layout) build(r Resume) error {
 	return nil
 }
 
-// checkResumePrintable refuses a resume with characters the fonts can't
-// draw, naming them, as letters do (R24).
-func checkResumePrintable(r Resume) error {
-	cov, err := resumeCoverage()
-	if err != nil {
-		return apperr.Wrap(err, apperr.CodeInternal, apperr.GenericMessage)
-	}
+// checkResumePrintable refuses a resume with characters outside cov, what
+// the fonts can draw, naming them, as letters do (R24).
+func checkResumePrintable(r Resume, cov map[rune]bool) error {
 	texts := append([]string{r.Name, contactSep, bulletSign}, r.Contact...)
 	for _, s := range r.Sections {
 		texts = append(texts, strings.ToUpper(s.Title))

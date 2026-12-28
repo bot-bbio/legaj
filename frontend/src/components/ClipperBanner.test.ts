@@ -27,6 +27,7 @@ vi.mock('../lib/api', () => ({ api }));
 
 const { default: ClipperBanner } = await import('./ClipperBanner.svelte');
 const { navigate, route } = await import('../lib/stores/route');
+const { settingsIntent } = await import('../lib/stores/settingsIntent');
 
 describe('R18 clipper banner', () => {
   beforeEach(() => {
@@ -54,6 +55,7 @@ describe('R18 clipper banner', () => {
     render(ClipperBanner);
     await userEvent.click(await screen.findByRole('button', { name: /reinstall bookmarklet/i }));
     expect(get(route)).toBe('settings');
+    expect(get(settingsIntent)).toBe('clipper');
   });
 
   it('clears once the bookmarklet is reinstalled, without a restart', async () => {

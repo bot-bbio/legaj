@@ -348,6 +348,32 @@ describe('R112 Settings in two tabs', () => {
     expect(scrolledTo).toEqual([]);
   });
 
+  it('R112: pressed again after a look at Logistics, the banner works again', async () => {
+    render(SettingsView_);
+    await screen.findByRole('button', { name: 'Save settings' });
+    openSettings('clipper');
+    await waitFor(() => expect(scrolledTo).toEqual(['settings-clipper']));
+    await openTab('Logistics');
+    openSettings('clipper');
+    await waitFor(() => expect(scrolledTo).toEqual(['settings-clipper', 'settings-clipper']));
+    expect(selected()).toBe('Basic');
+  });
+
+  it('R112: Settings closed before it loads forgets the link', async () => {
+    let load: (v: SettingsView) => void = () => {};
+    api.getSettings.mockReturnValue(new Promise((resolve) => (load = resolve)));
+    openSettings('folder');
+    const first = render(SettingsView_);
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
+    first.unmount();
+    load(view(true));
+    api.getSettings.mockResolvedValue(view(true));
+    render(SettingsView_);
+    await screen.findByRole('button', { name: 'Save settings' });
+    expect(selected()).toBe('Basic');
+    expect(scrolledTo).toEqual([]);
+  });
+
   it('R112: a link to the save folder opens Logistics', async () => {
     openSettings('folder');
     render(SettingsView_);

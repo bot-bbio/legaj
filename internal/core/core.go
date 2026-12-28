@@ -10,7 +10,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"os"
 	"sync"
 	"time"
 
@@ -49,10 +48,6 @@ type Options struct {
 	Emitter events.Emitter
 	// Secrets stores the API key; default Windows Credential Manager.
 	Secrets secrets.Store
-	// Autostart manages the HKCU Run entry; default the registry.
-	Autostart settings.Autostart
-	// Exe returns this program's path; default os.Executable.
-	Exe func() (string, error)
 	// AI is the model provider; default the Gemini client.
 	AI ai.Provider
 	// KeyTester checks a candidate API key; default one small Gemini call.
@@ -268,12 +263,6 @@ func Boot(ctx context.Context, opts Options) (*Core, store.Startup, error) {
 	if opts.Secrets == nil {
 		opts.Secrets = secrets.NewKeyring()
 	}
-	if opts.Autostart == nil {
-		opts.Autostart = settings.RegistryAutostart{}
-	}
-	if opts.Exe == nil {
-		opts.Exe = os.Executable
-	}
 	redactor := logx.NewRedactor()
 	log, logFile, err := logx.NewFile(opts.Dir, redactor, slog.LevelInfo)
 	if err != nil {
@@ -323,7 +312,7 @@ func (c *Core) open(ctx context.Context) (store.Startup, error) {
 	}
 	svc := &Services{
 		DB:       db,
-		Settings: settings.New(db, c.Bus, c.opts.Autostart, c.opts.Exe),
+		Settings: settings.New(db, c.Bus),
 		Profile:  profile.NewService(db, c.Bus, c.Now),
 	}
 	lister, _ := c.AI.(ai.ModelLister) // nil when the provider can't list
@@ -424,11 +413,6 @@ func (c *Core) open(ctx context.Context) (store.Startup, error) {
 	// Letters still in the data folder (V2's, or ones that couldn't move
 	// last time) move into the save folder once one is chosen (R56).
 	c.moveLetters(ctx, svc.Documents)
-	// Make the Run entry match the saved setting, healing any save that
-	// changed one but not the other (R37).
-	if err := svc.Settings.Reconcile(ctx); err != nil {
-		c.Log.Warn("start-with-Windows reconcile failed", "err", err)
-	}
 	// Publish the services and register the background loops in one
 	// critical section, so a concurrent Close always sees and stops them.
 	stop := make(chan struct{})

@@ -46,8 +46,7 @@ func TestR67_SavingAKeyListsItsModels(t *testing.T) {
 	fake.set(lite, flash)
 	c, st, err := core.Boot(context.Background(), core.Options{
 		Dir: testenv.Isolate(t), Now: time.Now, Emitter: &events.Recorder{},
-		Secrets: secrets.NewMemory(), Autostart: noAutostart{}, AI: fake, KeyTester: func(context.Context, string) error { return nil },
-		Exe:      func() (string, error) { return `C:\LeGaJ\legaj.exe`, nil },
+		Secrets: secrets.NewMemory(), AI: fake, KeyTester: func(context.Context, string) error { return nil },
 		Launcher: &launches{},
 	})
 	if err != nil {

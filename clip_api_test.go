@@ -27,9 +27,8 @@ func newClipApp(t *testing.T) (*App, *core.Services, *events.Recorder) {
 	emitted := &events.Recorder{}
 	c, st, err := core.Boot(context.Background(), core.Options{
 		Dir: testenv.Isolate(t), Now: time.Now, Emitter: emitted,
-		Secrets: secrets.NewMemory(), Autostart: noAutostart{}, AI: &aitest.Fake{},
+		Secrets: secrets.NewMemory(), AI: &aitest.Fake{},
 		KeyTester:       func(context.Context, string) error { return nil },
-		Exe:             func() (string, error) { return `C:\LeGaJ\legaj.exe`, nil },
 		Launcher:        &launches{},
 		StartClipServer: true,
 	})

@@ -14,7 +14,6 @@ const view = (gmailAddress?: string): SettingsView => ({
     defaultMaterials: 'letter',
     followUpDays: 7,
     updateCheck: true,
-    startWithWindows: false,
     appearance: 'system',
     ...(gmailAddress === undefined ? {} : { gmailAddress }),
   },

@@ -24,12 +24,6 @@ func TestMain(m *testing.M) { testenv.Main(m) }
 
 const sentinelKey = "AIzaSyD-SENTINEL-KEY-0123456789abcdWXYZ"
 
-type noAutostart struct{}
-
-func (noAutostart) Enable(string) error            { return nil }
-func (noAutostart) Disable() error                 { return nil }
-func (noAutostart) Current() (string, bool, error) { return "", false, nil }
-
 // launches records what would have been opened; tests never open anything.
 type launches struct{ targets []string }
 
@@ -56,8 +50,7 @@ func newTestAppWithLaunches(t *testing.T) (*App, *secrets.Memory, *launches) {
 	opened := &launches{}
 	c, st, err := core.Boot(context.Background(), core.Options{
 		Dir: testenv.Isolate(t), Now: time.Now, Emitter: &events.Recorder{},
-		Secrets: keys, Autostart: noAutostart{}, AI: &aitest.Fake{}, KeyTester: func(context.Context, string) error { return nil },
-		Exe:      func() (string, error) { return `C:\LeGaJ\legaj.exe`, nil },
+		Secrets: keys, AI: &aitest.Fake{}, KeyTester: func(context.Context, string) error { return nil },
 		Launcher: opened,
 	})
 	if err != nil {

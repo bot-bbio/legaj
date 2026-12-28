@@ -181,6 +181,13 @@ describe('R75 the facts Help keeps', () => {
     expect(text).not.toMatch(/click Save/i);
   });
 
+  it('R102: Help says LeGaJ has to be running for the clipper to work, and never Start with Windows', async () => {
+    render(Help);
+    const text = (await openTopic('Getting started')).textContent.replace(/\s+/g, ' ');
+    expect(text).toContain('LeGaJ has to be running for the clipper to work.');
+    for (const name of TOPICS) expect((await openTopic(name)).textContent).not.toMatch(/with windows/i);
+  });
+
   it('the clipper topic leads to its part of Settings', async () => {
     render(Help);
     const s = await openTopic('The clipper');

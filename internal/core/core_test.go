@@ -25,24 +25,16 @@ func TestMain(m *testing.M) { testenv.Main(m) }
 
 var ctx = context.Background()
 
-// noAutostart stands in for the registry; tests never touch HKCU.
-type noAutostart struct{}
-
-func (noAutostart) Enable(string) error            { return nil }
-func (noAutostart) Disable() error                 { return nil }
-func (noAutostart) Current() (string, bool, error) { return "", false, nil }
-
 // noLaunch never opens anything: tests must not pop up a browser.
 type noLaunch struct{}
 
 func (*noLaunch) Launch(string) error { return nil }
 
-// opts never reaches real user state: memory secrets, no registry.
+// opts never reaches real user state: memory secrets, no browser.
 func opts(dir string, now time.Time) core.Options {
 	return core.Options{
 		Dir: dir, Now: func() time.Time { return now }, Emitter: &events.Recorder{},
-		Secrets: secrets.NewMemory(), Autostart: noAutostart{}, AI: &aitest.Fake{}, KeyTester: func(context.Context, string) error { return nil }, Launcher: &noLaunch{},
-		Exe: func() (string, error) { return `C:\LeGaJ\legaj.exe`, nil },
+		Secrets: secrets.NewMemory(), AI: &aitest.Fake{}, KeyTester: func(context.Context, string) error { return nil }, Launcher: &noLaunch{},
 	}
 }
 
@@ -215,61 +207,6 @@ func TestR2_DailyBackupWhileRunning(t *testing.T) {
 			t.Fatalf("%d backups after a day of uptime, want 2 (one per day)", len(backups))
 		}
 		time.Sleep(10 * time.Millisecond)
-	}
-}
-
-// recordingAutostart remembers the last registry action.
-type recordingAutostart struct {
-	mu      sync.Mutex
-	enabled bool
-	calls   int
-}
-
-func (r *recordingAutostart) Enable(string) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.enabled, r.calls = true, r.calls+1
-	return nil
-}
-
-func (r *recordingAutostart) Disable() error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.enabled, r.calls = false, r.calls+1
-	return nil
-}
-
-func (r *recordingAutostart) Current() (string, bool, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return "", r.enabled, nil
-}
-
-func TestR37_BootReconcilesStartWithWindows(t *testing.T) {
-	dir := testenv.Isolate(t)
-	o := opts(dir, time.Now())
-	c, _, err := core.Boot(ctx, o)
-	if err != nil {
-		t.Fatal(err)
-	}
-	svc, _ := c.Ready()
-	s, _ := svc.Settings.Get(ctx)
-	s.StartWithWindows = true
-	if _, err := svc.Settings.Save(ctx, s); err != nil {
-		t.Fatal(err)
-	}
-	_ = c.Close()
-
-	// The Run entry went missing (or a save half-failed): the next start fixes it.
-	reg := &recordingAutostart{}
-	o.Autostart = reg
-	c, _, err = core.Boot(ctx, o)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.Close()
-	if !reg.enabled {
-		t.Fatal("boot didn't bring the Run entry in line with the saved setting")
 	}
 }
 

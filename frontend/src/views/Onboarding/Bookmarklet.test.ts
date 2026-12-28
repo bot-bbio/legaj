@@ -98,12 +98,12 @@ describe('R18 install page', () => {
     expect(await screen.findByText('LeGaJ couldn’t read its clipper settings.')).toBeInTheDocument();
   });
 
-  it('explains that LeGaJ must be running and points to Start with Windows', async () => {
+  it('R102: the clipper says LeGaJ has to be running', async () => {
     render(Bookmarklet);
     await link();
-    const page = document.body.textContent;
-    expect(page).toMatch(/has to be running/i);
-    expect(page).toMatch(/start legaj with windows/i);
+    const page = document.body.textContent.replace(/\s+/g, ' ');
+    expect(page).toContain('LeGaJ has to be running for the clipper to work.');
+    expect(page).not.toMatch(/with windows|sign in/i);
   });
 
   it('shows the bookmarks bar shortcut (R7)', async () => {

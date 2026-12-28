@@ -62,7 +62,7 @@ const item = (appId: number, company: string, status: ReviewItem['status'], reas
 
 /** Settings with Skip review on or off (R99: on by default; R52's tests run with it off). */
 const settingsView = (skipReview: boolean): SettingsView => ({
-  settings: { models: [], skipReview, defaultMaterials: 'letter', followUpDays: 7, updateCheck: true, startWithWindows: false, appearance: 'system' },
+  settings: { models: [], skipReview, defaultMaterials: 'letter', followUpDays: 7, updateCheck: true, appearance: 'system' },
   key: { saved: true, masked: '••••abcd' },
 });
 

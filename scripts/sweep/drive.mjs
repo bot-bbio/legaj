@@ -26,7 +26,6 @@ const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
 const DATA = join(process.env.LOCALAPPDATA, 'LeGaJ');
 const DB = join(DATA, 'legaj.db');
 const WEBVIEW_DATA = join(process.env.APPDATA, 'legaj.exe');
-const RUN_KEY = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
 const UNINSTALLER = join(process.env.LOCALAPPDATA, 'Programs', 'LeGaJ', 'unins000.exe');
 const START_MENU = join(process.env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'LeGaJ.lnk');
 // Edge sits under LeGaJ's window. LeGaJ can't be shorter than 600 px, and its
@@ -567,17 +566,6 @@ async function dialog(titleLike, re, ms = 20000) {
 }
 const pressIn = (d, button) => win.call('press', { hwnd: d.hwnd, button });
 
-/** Turns "Start LeGaJ with Windows" on in Settings and saves. */
-async function startWithWindows() {
-  await nav('Settings');
-  const box = await ui('Start LeGaJ with Windows*', 'find', { type: 'CheckBox' });
-  if (box.toggle !== 'On') {
-    await ui('Start LeGaJ with Windows*', 'toggle', { type: 'CheckBox' });
-    await press('Save settings');
-  }
-  return until('the Run value', () => win.call('regvalue', { key: RUN_KEY, name: 'LeGaJ' }), 10000, 300);
-}
-
 // ================================================================= main
 
 async function mainPhase() {
@@ -983,11 +971,7 @@ async function mainPhase() {
   });
   await stopEdge();
 
-  // ---- Start with Windows, then the sentinel scan (item 45)
-  await check('R37', '"Start LeGaJ with Windows" writes the Run value', async () => {
-    const v = await startWithWindows();
-    return pass(v);
-  });
+  // ---- The sentinel scan (item 45)
   const rows = apps().length;
   await quitApp();
   await check('item45', 'scan-sentinels.ps1 finds no key, email, phone or resume line where they must not be', async () => {
@@ -1070,12 +1054,11 @@ async function mainPhase() {
     await sleep(2000);
     return seen;
   }
-  await check('R38', 'Uninstall, answer Yes to keep: the data stays, the Run value goes; reinstalling brings the data back', async () => {
+  await check('R38', 'Uninstall, answer Yes to keep: the data stays; reinstalling brings the data back', async () => {
     const seen = await uninstall(true);
     const problems = [];
     if (!seen.some((t) => /Keep your applications/i.test(t))) problems.push(`no keep question (saw: ${seen.join(' || ').slice(0, 200)})`);
     if (!existsSync(DB)) problems.push('the database is gone');
-    if (await win.call('regvalue', { key: RUN_KEY, name: 'LeGaJ' })) problems.push('the Run value is still there');
     if (existsSync(cfg.exe)) problems.push('legaj.exe is still installed');
     const r = await install();
     if (r.code !== 0) problems.push(`reinstall exit ${r.code}`);
@@ -1091,8 +1074,7 @@ async function mainPhase() {
     return problems.length ? fail(problems.join('; ')) : pass(`data kept; all ${back} applications back after reinstall`);
   });
   saveAppLogs();
-  await check('R82', 'Uninstall, answer No: LeGaJ\'s own files, WebView2 data, the saved key and the Run value go; a file LeGaJ didn\'t make and the save folder stay', async () => {
-    await startWithWindows();
+  await check('R82', 'Uninstall, answer No: LeGaJ\'s own files, WebView2 data and the saved key go; a file LeGaJ didn\'t make and the save folder stay', async () => {
     const folder = saveFolder();
     const letters = folder ? readdirSync(join(folder, 'Cover Letters')).length : 0;
     await quitApp();
@@ -1111,7 +1093,6 @@ async function mainPhase() {
     if (existsSync(WEBVIEW_DATA)) problems.push('%APPDATA%\\legaj.exe is still there');
     const keys = await win.call('run', { file: 'cmdkey.exe', args: ['/list'] });
     if (/LeGaJ:gemini-api-key/.test(keys.output)) problems.push('the key is still in Credential Manager');
-    if (await win.call('regvalue', { key: RUN_KEY, name: 'LeGaJ' })) problems.push('the Run value is still there');
     return problems.length ? fail(problems.join('; ')) : pass(`LeGaJ's files removed; my-notes.txt and ${letters} letters in the save folder kept`);
   });
 }

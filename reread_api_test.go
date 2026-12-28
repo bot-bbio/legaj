@@ -43,9 +43,8 @@ func newRereadAppWith(t *testing.T, respond func(ai.Request) (string, error)) (*
 	t.Helper()
 	c, st, err := core.Boot(context.Background(), core.Options{
 		Dir: testenv.Isolate(t), Now: time.Now, Emitter: &events.Recorder{},
-		Secrets: secrets.NewMemory(), Autostart: noAutostart{}, AI: &aitest.Fake{Respond: respond},
+		Secrets: secrets.NewMemory(), AI: &aitest.Fake{Respond: respond},
 		KeyTester: func(context.Context, string) error { return nil },
-		Exe:       func() (string, error) { return `C:\LeGaJ\legaj.exe`, nil },
 		Launcher:  &launches{},
 	})
 	if err != nil {

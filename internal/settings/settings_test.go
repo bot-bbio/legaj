@@ -3,7 +3,7 @@ package settings_test
 import (
 	"context"
 	"database/sql"
-	"errors"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -18,40 +18,11 @@ func TestMain(m *testing.M) { testenv.Main(m) }
 
 var ctx = context.Background()
 
-// fakeAutostart records registry calls instead of touching HKCU.
-type fakeAutostart struct {
-	enabled  bool
-	command  string
-	failNext error
-	calls    []string
-}
-
-func (f *fakeAutostart) Enable(command string) error {
-	f.calls = append(f.calls, "enable")
-	if err := f.failNext; err != nil {
-		f.failNext = nil
-		return err
-	}
-	f.enabled, f.command = true, command
-	return nil
-}
-
-func (f *fakeAutostart) Disable() error {
-	f.calls = append(f.calls, "disable")
-	f.enabled, f.command = false, ""
-	return nil
-}
-
-func (f *fakeAutostart) Current() (string, bool, error) {
-	return f.command, f.enabled, nil
-}
-
 type fixture struct {
-	db   *store.DB
-	svc  *settings.Service
-	rec  *events.Recorder
-	auto *fakeAutostart
-	dir  string
+	db  *store.DB
+	svc *settings.Service
+	rec *events.Recorder
+	dir string
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -62,8 +33,8 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatalf("open: %v %+v", err, st)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	f := &fixture{db: db, rec: &events.Recorder{}, auto: &fakeAutostart{}, dir: dir}
-	f.svc = settings.New(db, events.NewBus(f.rec), f.auto, func() (string, error) { return `C:\Users\Łukasz Ż\AppData\Local\Programs\LeGaJ\legaj.exe`, nil })
+	f := &fixture{db: db, rec: &events.Recorder{}, dir: dir}
+	f.svc = settings.New(db, events.NewBus(f.rec))
 	return f
 }
 
@@ -77,12 +48,36 @@ func TestR37_DefaultsBeforeAnythingIsSaved(t *testing.T) {
 	if !got.Equal(want) {
 		t.Fatalf("Get = %+v, want defaults %+v", got, want)
 	}
-	if want.StartWithWindows {
-		t.Fatal("Start with Windows must be off by default (R37)")
-	}
 	// Automatic is the default model choice (D65).
 	if len(want.Models) != 0 || want.FollowUpDays != 7 || !want.SkipReview {
 		t.Fatalf("unexpected defaults: %+v", want)
+	}
+}
+
+// TestR102_NoAutostartSetting: Start with Windows is gone (D79). The
+// settings carry no such key, and the one an older LeGaJ stored is ignored.
+func TestR102_NoAutostartSetting(t *testing.T) {
+	f := newFixture(t)
+	data, err := json.Marshal(settings.Defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.ToLower(string(data)), "windows") {
+		t.Fatalf("the settings still carry Start with Windows: %s", data)
+	}
+	if err := f.db.Tx(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO settings(key, value) VALUES ('startWithWindows', 'true')`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.svc.Get(ctx)
+	if err != nil || !got.Equal(settings.Defaults()) {
+		t.Fatalf("with an old stored key: %+v, %v; want the defaults", got, err)
+	}
+	got.FollowUpDays = 12
+	if saved, err := f.svc.Save(ctx, got); err != nil || saved.FollowUpDays != 12 {
+		t.Fatalf("Save with an old stored key: %+v, %v", saved, err)
 	}
 }
 
@@ -111,7 +106,6 @@ func TestR37_SettingsPersistAndEmit(t *testing.T) {
 		DefaultMaterials: settings.MaterialsBoth,
 		FollowUpDays:     10,
 		UpdateCheck:      false,
-		StartWithWindows: false,
 		Appearance:       settings.AppearanceDark,
 	}
 	saved, err := f.svc.Save(ctx, in)
@@ -164,88 +158,6 @@ func TestR37_InvalidSettingsRejectedAndNothingSaved(t *testing.T) {
 	}
 	if len(f.rec.Events()) != 0 {
 		t.Fatal("rejected saves emitted change events")
-	}
-}
-
-func TestR37_StartWithWindowsWritesHKCURun(t *testing.T) {
-	f := newFixture(t)
-	s := settings.Defaults()
-	s.StartWithWindows = true
-	if _, err := f.svc.Save(ctx, s); err != nil {
-		t.Fatal(err)
-	}
-	if !f.auto.enabled || f.auto.command != `"C:\Users\Łukasz Ż\AppData\Local\Programs\LeGaJ\legaj.exe"` {
-		t.Fatalf("Run entry = %v %q; want the quoted exe path", f.auto.enabled, f.auto.command)
-	}
-
-	// Saving again without a change doesn't rewrite the registry.
-	if _, err := f.svc.Save(ctx, s); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Count(strings.Join(f.auto.calls, ","), "enable") != 1 {
-		t.Fatalf("calls = %v", f.auto.calls)
-	}
-
-	s.StartWithWindows = false
-	if _, err := f.svc.Save(ctx, s); err != nil {
-		t.Fatal(err)
-	}
-	if f.auto.enabled {
-		t.Fatal("turning the setting off left the Run entry")
-	}
-}
-
-func TestR37_ReconcileAppliesStoredSetting(t *testing.T) {
-	f := newFixture(t)
-	f.auto.enabled = true // the Run entry exists, but the saved setting is off
-	if err := f.svc.Reconcile(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if f.auto.enabled {
-		t.Fatal("Reconcile left a Run entry the setting says shouldn't exist")
-	}
-}
-
-func TestR37_ReconcileOnlyRepairsAMismatch(t *testing.T) {
-	f := newFixture(t)
-	s := settings.Defaults()
-	s.StartWithWindows = true
-	if _, err := f.svc.Save(ctx, s); err != nil {
-		t.Fatal(err)
-	}
-
-	// Another copy of LeGaJ (an installed build vs a dev build) owns the
-	// entry: starting this one must not take autostart over.
-	f.auto.command = `"D:\other\legaj.exe"`
-	f.auto.calls = nil
-	if err := f.svc.Reconcile(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if len(f.auto.calls) != 0 || f.auto.command != `"D:\other\legaj.exe"` {
-		t.Fatalf("Reconcile rewrote a matching entry: calls %v, command %q", f.auto.calls, f.auto.command)
-	}
-
-	// The entry vanished while the setting is on: put it back.
-	f.auto.enabled, f.auto.command = false, ""
-	if err := f.svc.Reconcile(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if !f.auto.enabled {
-		t.Fatal("Reconcile didn't restore a missing entry")
-	}
-}
-
-func TestR37_RegistryFailureSavesNothing(t *testing.T) {
-	f := newFixture(t)
-	f.auto.failNext = errors.New("access denied")
-	s := settings.Defaults()
-	s.StartWithWindows = true
-	s.FollowUpDays = 12
-	if _, err := f.svc.Save(ctx, s); err == nil {
-		t.Fatal("Save succeeded although the registry write failed")
-	}
-	if got, _ := f.svc.Get(ctx); !got.Equal(settings.Defaults()) {
-		t.Fatalf("settings changed despite the failure: %+v", got)
 	}
 }
 

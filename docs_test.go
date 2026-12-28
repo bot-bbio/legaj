@@ -85,6 +85,7 @@ func TestR75_DocsAgree(t *testing.T) {
 		{"human reviewers", helpAndPrivacy},
 		{"which models your key can use", helpAndPrivacy},
 		{"saves the job and closes itself", []string{help, "README.md"}}, // the clipper (R100)
+		{"LeGaJ has to be running for the clipper to work.", []string{help, "README.md"}}, // R102
 		// The AI disclaimer (R102), word for word.
 		{"AI and the Internet are inherently dangerous. Any tool that inputs unverified information from the web is vulnerable to prompt injection. Use at your own risk.", []string{disclaimer, "README.md", "PRIVACY.md"}},
 		{"Read every letter and answer before you send it. LeGaJ never sends or submits anything for you.", []string{disclaimer, "README.md", "PRIVACY.md"}},
@@ -96,6 +97,27 @@ func TestR75_DocsAgree(t *testing.T) {
 		for _, name := range s.in {
 			if !strings.Contains(docs[name], s.phrase) {
 				t.Errorf("%s doesn't say %q, which the other docs do", name, s.phrase)
+			}
+		}
+	}
+}
+
+// TestR102_NoStartWithWindows: Start with Windows is gone (D79), so no page
+// or doc offers it. The uninstaller still deletes an old Run value.
+func TestR102_NoStartWithWindows(t *testing.T) {
+	for _, name := range []string{
+		"README.md", "INSTALL.md", "PRIVACY.md", "docs/RELEASE_CHECKLIST.md",
+		"frontend/src/views/Help.svelte", "frontend/src/views/Settings.svelte",
+		"frontend/src/views/Onboarding/Bookmarklet.svelte",
+	} {
+		b, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatalf("%s is missing: %v", name, err)
+		}
+		text := strings.ToLower(strings.Join(strings.Fields(string(b)), " "))
+		for _, phrase := range []string{"start legaj with windows", "start with windows"} {
+			if strings.Contains(text, phrase) {
+				t.Errorf("%s still says %q", name, phrase)
 			}
 		}
 	}

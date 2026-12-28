@@ -66,9 +66,6 @@ type Settings struct {
 	FollowUpDays int `json:"followUpDays"`
 	// UpdateCheck allows the GitHub release check (R40).
 	UpdateCheck bool `json:"updateCheck"`
-	// StartWithWindows adds LeGaJ to HKCU\...\Run, so the clipper works
-	// right after login (R18, R37).
-	StartWithWindows bool `json:"startWithWindows"`
 	// Appearance picks the brand's light or dark mode, or follows Windows
 	// (R76).
 	Appearance Appearance `json:"appearance"`
@@ -89,7 +86,7 @@ type ModelChoice struct {
 func (s Settings) Equal(o Settings) bool {
 	return slices.Equal(s.Models, o.Models) && s.SkipReview == o.SkipReview &&
 		s.DefaultMaterials == o.DefaultMaterials && s.FollowUpDays == o.FollowUpDays &&
-		s.UpdateCheck == o.UpdateCheck && s.StartWithWindows == o.StartWithWindows && s.Appearance == o.Appearance &&
+		s.UpdateCheck == o.UpdateCheck && s.Appearance == o.Appearance &&
 		s.GmailAddress == o.GmailAddress
 }
 
@@ -101,7 +98,6 @@ func Defaults() Settings {
 		DefaultMaterials: MaterialsLetter,
 		FollowUpDays:     7,
 		UpdateCheck:      true,
-		StartWithWindows: false,
 		Appearance:       AppearanceSystem,
 	}
 }
@@ -165,27 +161,16 @@ func CheckGmailAddress(a string) error {
 	return nil
 }
 
-// Autostart controls the HKCU Run entry. Implemented for Windows in
-// autostart_windows.go; tests use a fake.
-type Autostart interface {
-	Enable(command string) error
-	Disable() error
-	// Current reports the entry's command and whether it exists.
-	Current() (command string, enabled bool, err error)
-}
-
 // Service reads and writes settings.
 type Service struct {
-	saveMu    sync.Mutex // one Save at a time: a revert must not undo another save
-	db        *store.DB
-	bus       *events.Bus
-	autostart Autostart
-	exe       func() (string, error)
+	saveMu sync.Mutex // one write at a time
+	db     *store.DB
+	bus    *events.Bus
 }
 
-// New creates the service. exe returns this program's path (os.Executable).
-func New(db *store.DB, bus *events.Bus, autostart Autostart, exe func() (string, error)) *Service {
-	return &Service{db: db, bus: bus, autostart: autostart, exe: exe}
+// New creates the service.
+func New(db *store.DB, bus *events.Bus) *Service {
+	return &Service{db: db, bus: bus}
 }
 
 // Get returns the saved settings over the defaults.
@@ -222,11 +207,7 @@ func (s *Service) Get(ctx context.Context) (Settings, error) {
 	return out, nil
 }
 
-// Save validates and stores the settings, then applies Start with Windows
-// to the registry. If the registry refuses, the previous settings are put
-// back and an error returned, so the setting and Windows agree. Saves are
-// serialized, so that revert can never undo another save. Emits a settings
-// change (R3). The Gmail address is Send with's (SaveGmailAddress): the
+// Save validates and stores the settings. Emits a settings change (R3). The Gmail address is Send with's (SaveGmailAddress): the
 // caller's copy may be stale, so Save never writes it, and what it returns
 // carries the stored one.
 func (s *Service) Save(ctx context.Context, in Settings) (Settings, error) {
@@ -239,20 +220,8 @@ func (s *Service) Save(ctx context.Context, in Settings) (Settings, error) {
 	if err != nil {
 		return Settings{}, err
 	}
-	// The DB commits first, then Windows is told. If the registry refuses,
-	// the stored settings are put back, so the two never disagree; should
-	// even that fail, Reconcile at the next start heals it.
 	if err := s.store(ctx, in); err != nil {
 		return Settings{}, err
-	}
-	if in.StartWithWindows != current.StartWithWindows {
-		if err := s.applyAutostart(in.StartWithWindows); err != nil {
-			if revertErr := s.store(ctx, current); revertErr != nil {
-				// Reconcile at the next start re-applies the stored value.
-				return Settings{}, errors.Join(err, revertErr)
-			}
-			return Settings{}, err
-		}
 	}
 	in.GmailAddress = current.GmailAddress // as stored: store never writes it
 	return in, nil
@@ -300,7 +269,7 @@ func (s *Service) SaveGmailAddress(ctx context.Context, address string) (string,
 	if err != nil {
 		return "", apperr.Wrap(err, apperr.CodeInternal, apperr.GenericMessage)
 	}
-	s.saveMu.Lock() // a Save's revert must not undo this either
+	s.saveMu.Lock()
 	defer s.saveMu.Unlock()
 	if err := events.Mutate(ctx, s.db, s.bus, events.Change(events.EntitySettings), func(tx *sql.Tx) error {
 		return put(ctx, tx, gmailAddressKey, value)
@@ -308,45 +277,6 @@ func (s *Service) SaveGmailAddress(ctx context.Context, address string) (string,
 		return "", err
 	}
 	return a, nil
-}
-
-// Reconcile repairs a mismatch between the saved setting and the HKCU Run
-// entry, at startup: it adds a missing entry or removes an unwanted one.
-// An existing entry is never rewritten, so starting a second copy of
-// LeGaJ (say, a dev build) can't take autostart over.
-func (s *Service) Reconcile(ctx context.Context) error {
-	cur, err := s.Get(ctx)
-	if err != nil {
-		return err
-	}
-	_, enabled, err := s.autostart.Current()
-	if err != nil {
-		return err
-	}
-	if enabled == cur.StartWithWindows {
-		return nil
-	}
-	return s.applyAutostart(cur.StartWithWindows)
-}
-
-func (s *Service) applyAutostart(on bool) error {
-	fail := func(err error) error {
-		return apperr.Wrap(err, apperr.CodeStorage, "Windows didn't accept the Start with Windows change.")
-	}
-	if !on {
-		if err := s.autostart.Disable(); err != nil {
-			return fail(err)
-		}
-		return nil
-	}
-	exe, err := s.exe()
-	if err != nil {
-		return fail(err)
-	}
-	if err := s.autostart.Enable(`"` + exe + `"`); err != nil {
-		return fail(err)
-	}
-	return nil
 }
 
 // toKeyValues splits a Settings value into its stored JSON keys, less the

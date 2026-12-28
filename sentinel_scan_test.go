@@ -90,9 +90,8 @@ func TestR4_R34_SentinelScan(t *testing.T) {
 	keys := secrets.NewMemory()
 	c, st, err := core.Boot(context.Background(), core.Options{
 		Dir: dir, Now: time.Now, Emitter: &events.Recorder{},
-		Secrets: keys, Autostart: noAutostart{}, AI: &aitest.Fake{Respond: scanModel},
+		Secrets: keys, AI: &aitest.Fake{Respond: scanModel},
 		KeyTester: func(context.Context, string) error { return nil },
-		Exe:       func() (string, error) { return `C:\LeGaJ\legaj.exe`, nil },
 		Launcher:  &launches{},
 	})
 	if err != nil {

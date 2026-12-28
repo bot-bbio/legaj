@@ -57,10 +57,7 @@
     <button type="button" class="secondary" onclick={copy}>Copy the clipper</button>
     {#if copied}<span class="muted" role="status">Copied.</span>{/if}
   </p>
-  <p>
-    LeGaJ has to be running for the clipper to work. To have it ready whenever you sign in, turn on
-    <b>Start LeGaJ with Windows</b> in Settings.
-  </p>
+  <p>LeGaJ has to be running for the clipper to work.</p>
   <p class="muted">On an unfamiliar site, select the job description before you click the clipper.</p>
 {/if}
 {#if failure}<p class="error" role="alert">{failure}</p>{/if}

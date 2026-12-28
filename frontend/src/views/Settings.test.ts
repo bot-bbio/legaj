@@ -12,7 +12,6 @@ const base: Settings = {
   defaultMaterials: 'letter',
   followUpDays: 7,
   updateCheck: true,
-  startWithWindows: false,
   appearance: 'system',
 };
 const view = (saved: boolean): SettingsView => ({
@@ -132,10 +131,16 @@ describe('R37 preferences', () => {
     await userEvent.clear(days);
     await userEvent.type(days, '10');
     await userEvent.selectOptions(screen.getByLabelText(/default materials/i), 'both');
-    await userEvent.click(screen.getByLabelText(/start legaj with windows/i));
     await userEvent.click(screen.getByRole('button', { name: /save settings/i }));
 
-    expect(api.saveSettings).toHaveBeenCalledWith({ ...base, followUpDays: 10, defaultMaterials: 'both', startWithWindows: true });
+    expect(api.saveSettings).toHaveBeenCalledWith({ ...base, followUpDays: 10, defaultMaterials: 'both' });
+  });
+
+  it('R102: no Start with Windows anywhere', async () => {
+    render(SettingsView_);
+    await screen.findByLabelText(/follow up after/i);
+    expect(screen.queryByLabelText(/with windows/i)).toBeNull();
+    expect(document.body.textContent).not.toMatch(/with windows|after you sign in/i);
   });
 
   it('Save is disabled until something changes', async () => {
@@ -260,7 +265,7 @@ describe('R56 letters that stayed in the data folder', () => {
 
   it('R101: a pick that is already the save folder, or inside it, changes nothing', async () => {
     const user = userEvent.setup();
-    render(SettingsView_);
+    await renderLogistics();
     await screen.findByText('C:\\Users\\ada\\Documents\\LeGaJ');
     api.pickSaveFolder.mockResolvedValue({
       cancelled: false,

@@ -37,9 +37,8 @@ func TestR71_LetterTemplateThroughTheBindings(t *testing.T) {
 	}}
 	c, st, err := core.Boot(context.Background(), core.Options{
 		Dir: dir, Now: time.Now, Emitter: &events.Recorder{},
-		Secrets: secrets.NewMemory(), Autostart: noAutostart{}, AI: fake,
+		Secrets: secrets.NewMemory(), AI: fake,
 		KeyTester: func(context.Context, string) error { return nil },
-		Exe:       func() (string, error) { return `C:\LeGaJ\legaj.exe`, nil },
 		Launcher:  &launches{},
 	})
 	if err != nil {

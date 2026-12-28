@@ -1,7 +1,6 @@
 package settings_test
 
 import (
-	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -138,8 +137,7 @@ func TestR89_SaveGmailAddressStoresOnlyThatKey(t *testing.T) {
 // Send with writes the Gmail address (SaveGmailAddress). The Settings page
 // and Pipeline's switch save {...loaded, change}, a copy that may be stale
 // by then, so Save never writes the address, "" or another one alike, and
-// returns the one stored; a registry refusal's revert leaves it too. Get
-// still returns it.
+// returns the one stored. Get still returns it.
 func TestR89_SaveSettingsLeavesTheAddressAlone(t *testing.T) {
 	// The whole-struct checks here and in settings_test.go see the address.
 	named := settings.Defaults()
@@ -191,20 +189,5 @@ func TestR89_SaveSettingsLeavesTheAddressAlone(t *testing.T) {
 		if s, _ := f.svc.Get(ctx); s.GmailAddress != "ada@gmail.com" || s.FollowUpDays != 10+i {
 			t.Fatalf("after Save with %q: %+v, want the stored address kept", stale, s)
 		}
-	}
-
-	before, err := f.svc.Get(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.auto.failNext = errors.New("access denied")
-	in := settings.Defaults()
-	in.StartWithWindows = true
-	in.GmailAddress = "work@acme.com"
-	if _, err := f.svc.Save(ctx, in); err == nil {
-		t.Fatal("Save succeeded although the registry write failed")
-	}
-	if s, _ := f.svc.Get(ctx); !s.Equal(before) {
-		t.Fatalf("after the registry refused: %+v, want %+v", s, before)
 	}
 }

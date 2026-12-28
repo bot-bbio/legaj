@@ -47,7 +47,7 @@ LeGaJ has seven tabs: **Home**, **Pipeline**, **Interviews**, **Files**, **Profi
 
 ### Add jobs
 
-The quickest way is the **clipper**, a bookmark you install during setup (or from **Settings**). On a job posting, click the bookmark: the small window that opens saves the job and closes itself. LeGaJ has to be running; **Start LeGaJ with Windows** in Settings keeps it ready. On a site LeGaJ doesn't know, select the job description first.
+The quickest way is the **clipper**, a bookmark you install during setup (or from **Settings**). On a job posting, click the bookmark: the small window that opens saves the job and closes itself. LeGaJ has to be running for the clipper to work. On a site LeGaJ doesn't know, select the job description first.
 
 A page that doesn't let LeGaJ read it, or a job you only have as text, goes in through **Paste job** in **Pipeline**, with the posting's link and description. Either way the same posting is never added twice: links are compared after removing tracking parameters.
 
@@ -88,7 +88,7 @@ Your **profile** is what every letter and answer is written from: about you (wit
 
 ### Settings and Help
 
-**Settings** holds your Gemini key; the **Models** LeGaJ uses (Automatic, or your own order with each model on or off); your save folder; default materials; follow-up timing; **Skip review**; the update check; **Start LeGaJ with Windows**; the browser clipper; and **Run setup again**.
+**Settings** holds your Gemini key; the **Models** LeGaJ uses (Automatic, or your own order with each model on or off); your save folder; default materials; follow-up timing; **Skip review**; the update check; the browser clipper; and **Run setup again**.
 
 **Help** has a topic each for getting started, what the stages mean, the clipper, your files, fixing problems (and where LeGaJ keeps its data), privacy and AI, and the version, license and credits.
 

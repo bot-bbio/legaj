@@ -37,9 +37,8 @@ func resumeReply(ai.Request) (string, error) {
 func TestR62_ImportListsWhatWasLeftOut(t *testing.T) {
 	c, st, err := core.Boot(context.Background(), core.Options{
 		Dir: testenv.Isolate(t), Now: time.Now, Emitter: &events.Recorder{},
-		Secrets: secrets.NewMemory(), Autostart: noAutostart{}, AI: &aitest.Fake{Respond: resumeReply},
+		Secrets: secrets.NewMemory(), AI: &aitest.Fake{Respond: resumeReply},
 		KeyTester: func(context.Context, string) error { return nil },
-		Exe:       func() (string, error) { return `C:\LeGaJ\legaj.exe`, nil },
 		Launcher:  &launches{},
 	})
 	if err != nil {

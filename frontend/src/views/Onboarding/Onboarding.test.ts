@@ -102,7 +102,6 @@ const api = {
           defaultMaterials: 'letter',
           followUpDays: 7,
           updateCheck: true,
-          startWithWindows: false,
           appearance: 'system',
         },
         key: { saved: true, masked: '••••WXYZ' },

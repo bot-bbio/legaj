@@ -72,10 +72,6 @@
         <input type="checkbox" bind:checked={draft.updateCheck} onchange={() => (dirty = true)} />
         <span>Check GitHub for new versions</span>
       </label>
-      <label class="check">
-        <input type="checkbox" bind:checked={draft.startWithWindows} onchange={() => (dirty = true)} />
-        <span>Start LeGaJ with Windows (so the clipper works right after you sign in)</span>
-      </label>
       <p class="save">
         <button type="submit" disabled={!dirty || saving}>Save settings</button>
         {#if saved}<span class="muted">Saved.</span>{/if}

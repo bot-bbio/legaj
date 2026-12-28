@@ -19,7 +19,6 @@ const settings = (models: ModelChoice[] = []): Settings => ({
   defaultMaterials: 'letter',
   followUpDays: 7,
   updateCheck: true,
-  startWithWindows: false,
   appearance: 'system',
 });
 

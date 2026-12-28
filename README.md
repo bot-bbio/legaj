@@ -90,7 +90,7 @@ Your **profile** is what every letter and answer is written from: about you (wit
 
 **Settings** holds your Gemini key; the **Models** LeGaJ uses (Automatic, or your own order with each model on or off); your save folder; default materials; follow-up timing; **Skip review**; the update check; **Start LeGaJ with Windows**; the browser clipper; and **Run setup again**.
 
-**Help** has a short guide to applying in batches, the clipper, your files, troubleshooting and where LeGaJ keeps its data, privacy, the AI disclaimer, the license and credits.
+**Help** has a topic each for getting started, what the stages mean, the clipper, your files, fixing problems (and where LeGaJ keeps its data), privacy and AI, and the version, license and credits.
 
 ## Architecture
 

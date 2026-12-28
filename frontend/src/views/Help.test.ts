@@ -117,6 +117,7 @@ describe('R75 the facts Help keeps', () => {
   it('getting started walks through applying in batches', () => {
     render(Help);
     expect(panel()).toHaveTextContent(/Generate letters for the jobs you select/);
+    expect(panel()).toHaveTextContent(/Turn off Skip review in Settings/);
     expect(panel()).toHaveTextContent(/choose Approve letter/);
     expect(panel()).toHaveTextContent(/Setup asks for each one, and you can run it again/);
   });
@@ -130,11 +131,17 @@ describe('R75 the facts Help keeps', () => {
   it('privacy says data stays local, nothing is submitted for you, and how Gemini uses what it gets', async () => {
     render(Help);
     const s = await openTopic('Privacy and AI');
-    expect(s).toHaveTextContent(/stays on your computer/);
+    expect(s).toHaveTextContent(/stores everything you put into it on your computer/);
     expect(s).toHaveTextContent(/never sends an email or submits an application for you/);
     expect(s).toHaveTextContent(/Free tier/);
     expect(s).toHaveTextContent(/Paid tier/);
     expect(s).toHaveTextContent(/which models your key can use/);
+    // What else Gemini gets, and the update check, as in PRIVACY.md.
+    expect(s).toHaveTextContent(/your resume, when you ask LeGaJ to read it/);
+    expect(s).toHaveTextContent(/a letter you wrote, when you use it to set your letter style/);
+    expect(s).toHaveTextContent(/a follow-up draft, when you ask Gemini to rewrite it/);
+    expect(s).toHaveTextContent(/a clipped page’s title and description, when LeGaJ can’t find the company or role/);
+    expect(s).toHaveTextContent(/asks GitHub whether there is a newer version/);
     await userEvent.click(within(s).getByRole('button', { name: 'Read the full privacy notice' }));
     expect(api.openURL).toHaveBeenLastCalledWith('https://github.com/bot-bbio/legaj/blob/master/PRIVACY.md');
   });
@@ -145,5 +152,24 @@ describe('R75 the facts Help keeps', () => {
     await userEvent.click(within(s).getByRole('button', { name: 'Settings › Browser clipper' }));
     expect(get(route)).toBe('settings');
     expect(get(settingsIntent)).toBe('clipper');
+  });
+
+  it('the clipper topic says the window closes itself, and what to do when a page won’t clip', async () => {
+    render(Help);
+    const s = await openTopic('The clipper');
+    expect(s).toHaveTextContent(/saves the job and closes itself/);
+    expect(s).toHaveTextContent(/Use Paste job in Pipeline/);
+  });
+
+  it.each([
+    ['Settings › Browser clipper', 'clipper'],
+    ['Settings › API key', 'key'],
+  ])('fixing problems: %s leads to its part of Settings', async (name, part) => {
+    render(Help);
+    const s = await openTopic('Fixing problems');
+    expect(s).toHaveTextContent(/choose Waiting for review/);
+    await userEvent.click(within(s).getByRole('button', { name }));
+    expect(get(route)).toBe('settings');
+    expect(get(settingsIntent)).toBe(part);
   });
 });

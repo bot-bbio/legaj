@@ -62,8 +62,8 @@
       <li><strong>Follow up</strong> when Interviews says one is due.</li>
     </ol>
     <p>
-      LeGaJ drafts letters two at a time. With Skip review off, each one waits for you: open the job, change what you want
-      in its Letter section, and choose Approve letter.
+      Want to read each letter before it’s saved? Turn off Skip review in Settings. Each letter then waits for you: open
+      the job, change what you want under Letter, and choose Approve letter.
     </p>
 
     <h2>Before you start</h2>
@@ -102,8 +102,15 @@
   {:else if topic === 'clipper'}
     <h2>Saving a job</h2>
     <p>
-      The clipper is a bookmark. On a job posting, click it and LeGaJ saves the job, with its description, to your Pipeline.
-      LeGaJ has to be running. On a site LeGaJ doesn’t know, select the job description first.
+      The clipper is a bookmark in your browser. Click it on a job posting: a small window opens, saves the job and closes
+      itself. The job is then in Pipeline, with its description.
+    </p>
+    <p>LeGaJ has to be running. On an unfamiliar site, select the job description before you click.</p>
+
+    <h2>If a page won’t clip</h2>
+    <p>
+      Use Paste job in Pipeline: paste the link and the description. LeGaJ won’t add the same posting twice, whichever way
+      it comes in.
     </p>
 
     <h2>If it stops working</h2>
@@ -112,46 +119,75 @@
       <button type="button" class="link" onclick={() => openSettings('clipper')}>Settings › Browser clipper</button>.
     </p>
   {:else if topic === 'files'}
-    <h2>What LeGaJ saves</h2>
-    <p>
-      LeGaJ saves each letter you approve as a PDF in your save folder’s Cover Letters folder, named after the company and
-      role, and keeps a copy of your resume in Resumes. When you upload a new resume, the old copy moves to Old Docs with
-      the date. LeGaJ never writes over a file there, and your own files there are never touched.
-    </p>
+    <h2>Your save folder</h2>
+    <ul>
+      <li><strong>Cover Letters</strong> holds each letter as a PDF, named after the company and role.</li>
+      <li><strong>Resumes</strong> holds a copy of your current resume.</li>
+      <li><strong>Old Docs</strong> holds earlier resumes, each with the date it was replaced.</li>
+    </ul>
+    <p>LeGaJ never writes over a file there, and it leaves your own files alone.</p>
 
     <h2>The Files tab</h2>
-    <p>It lists the save folder: preview, open, rename, copy or delete a file, or open its job.</p>
+    <p>
+      Files shows what’s in the save folder. You can preview, open, rename, copy or delete a file, or go to its job.
+    </p>
   {:else if topic === 'problems'}
     <h2>What to try</h2>
     <ul>
-      <li>Gemini says the key is wrong: replace it in Settings › Logistics › API key.</li>
-      <li>A letter’s PDF is missing: the job’s Files section can find it or make it again.</li>
-      <li>The clipper does nothing: check LeGaJ is running, then reinstall the bookmark from Settings.</li>
+      <li>
+        <strong>The clipper does nothing.</strong> Check that LeGaJ is running, then reinstall the clipper from
+        <button type="button" class="link" onclick={() => openSettings('clipper')}>Settings › Browser clipper</button>.
+      </li>
+      <li>
+        <strong>Gemini says the key is wrong.</strong> Replace it in
+        <button type="button" class="link" onclick={() => openSettings('key')}>Settings › API key</button>.
+      </li>
+      <li>
+        <strong>A letter wasn’t made.</strong> In Pipeline, choose Waiting for review. The job says what went wrong and offers
+        Generate again.
+      </li>
+      <li>
+        <strong>A letter’s PDF is missing.</strong> Open the job and go to Files. You can point LeGaJ to the PDF or make it
+        again.
+      </li>
     </ul>
 
     <h2>Where LeGaJ keeps its data</h2>
     <p>
-      LeGaJ keeps its data in <code>%LOCALAPPDATA%\LeGaJ</code>: the database, your resume files, calendar files, daily
-      backups and a log with your key, email addresses and phone numbers removed. Your Gemini key is in Windows Credential
-      Manager, not in that folder.
+      LeGaJ keeps its data in <code>%LOCALAPPDATA%\LeGaJ</code>: the database, your uploaded resumes, calendar files, daily
+      backups and a log. The log leaves out your key, email addresses and phone numbers.
     </p>
+    <p>Your Gemini key isn’t in that folder. Windows Credential Manager keeps it.</p>
   {:else if topic === 'privacy'}
     <h2>What stays on your computer</h2>
     <p>
-      Everything you put into LeGaJ stays on your computer. There is no LeGaJ server, account or tracking. LeGaJ never
+      LeGaJ stores everything you put into it on your computer. There is no LeGaJ server, account or tracking. LeGaJ never
       sends an email or submits an application for you.
     </p>
 
     <h2>What Gemini gets</h2>
     <p>
-      When you use an AI feature, LeGaJ sends that one job’s description and your profile, without your email, phone,
-      location or links, to Google’s Gemini with your own key. Once a day it also asks Gemini which models your key can
-      use; that request carries only the key.
+      LeGaJ uses Google’s Gemini with your own key. For each letter, answer or set of interview questions, Gemini gets that
+      one job’s description and your profile, without your email, phone, location or links.
     </p>
+    <p>It also gets:</p>
     <ul>
-      <li>Free tier: Google may use what you send to improve its products, and human reviewers may read it.</li>
-      <li>Paid tier: Google says it doesn’t use it to improve its products.</li>
+      <li>your resume, when you ask LeGaJ to read it</li>
+      <li>a letter you wrote, when you use it to set your letter style</li>
+      <li>a follow-up draft, when you ask Gemini to rewrite it</li>
+      <li>a clipped page’s title and description, when LeGaJ can’t find the company or role</li>
+      <li>your key alone, once a day, to ask which models your key can use</li>
     </ul>
+    <p>What Google does with it depends on your Gemini plan:</p>
+    <ul>
+      <li><strong>Free tier:</strong> Google may use it to improve its products, and human reviewers may read it.</li>
+      <li><strong>Paid tier:</strong> Google says it doesn’t use it to improve its products.</li>
+    </ul>
+
+    <h2>Checking for updates</h2>
+    <p>
+      When LeGaJ starts, it asks GitHub whether there is a newer version. You can turn this off in Settings.
+    </p>
     <p><button type="button" class="link" onclick={() => open(PRIVACY_URL)}>Read the full privacy notice</button></p>
 
     <h2>AI disclaimer</h2>

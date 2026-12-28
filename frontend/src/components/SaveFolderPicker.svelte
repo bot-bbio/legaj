@@ -8,7 +8,8 @@
    * checked before anything is created: a folder LeGaJ can't write is
    * refused with the reason, and one that syncs to the cloud says so before
    * the user confirms. A pick that is the save folder, or inside it, changes
-   * nothing. Choosing creates the folder and its
+   * nothing. With pickOnOpen, the dialog opens as the picker does (Files'
+   * Change folder…). Choosing creates the folder and its
    * subfolders, and moves LeGaJ's files from the previous one. Letters
    * that couldn't move out of the data folder are listed, with why (R56).
    */
@@ -19,12 +20,14 @@
 
   interface Props {
     confirmLabel?: string;
+    /** Open the folder picker as soon as the folder is read. */
+    pickOnOpen?: boolean;
     onchosen?: (f: SaveFolder) => void;
     /** A button of the caller's beside Change… */
     more?: Snippet;
   }
 
-  let { confirmLabel = 'Use this folder', onchosen, more }: Props = $props();
+  let { confirmLabel = 'Use this folder', pickOnOpen = false, onchosen, more }: Props = $props();
 
   let current = $state<SaveFolder | null>(null);
   let picked = $state<SaveFolderCheck | null>(null);
@@ -44,6 +47,7 @@
 
   onMount(() => {
     void loadMove();
+    if (pickOnOpen) void change();
     api
       .saveFolder()
       .then((f) => {

@@ -90,6 +90,12 @@ export async function installFakeBackend(page: Page, data: FakeData): Promise<vo
         }),
         SaveFolder: () => ({ path: d.files.folder, chosen: d.files.chosen, synced: '' }),
         LetterMove: () => ({ moved: 0, failed: [] }),
+        // The folder dialog's pick, already turned into the folder it saves to (R101).
+        PickSaveFolder: () => ({
+          cancelled: false,
+          current: false,
+          check: { path: 'D:\\Job Hunt\\LeGaJ', ok: true, reason: '', synced: '', exists: false },
+        }),
         // Send with's Gmail address (R89): stored trimmed; one "@" or nothing.
         SaveGmailAddress: (address) => {
           const a = String(address).trim();

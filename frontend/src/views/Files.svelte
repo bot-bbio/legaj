@@ -9,9 +9,12 @@
    * Delete and Copy to…. LeGaJ's own changes show at once (the store follows
    * them); changes made outside show when the window regains focus, or on
    * Refresh. A job page's Show in Files lands here with its file selected.
+   * Double-clicking the folder's path opens it in File Explorer, and Change
+   * folder… opens the save-folder picker Settings uses (R101).
    */
   import { untrack } from 'svelte';
 
+  import SaveFolderPicker from '../components/SaveFolderPicker.svelte';
   import VirtualTable from '../components/VirtualTable.svelte';
   import { api, type FileEntry } from '../lib/api';
   import { errorMessage } from '../lib/errors';
@@ -31,6 +34,9 @@
 
   let chip = $state<Chip>('all');
   let query = $state('');
+  // Each Change folder… press opens a fresh picker, straight into the dialog.
+  let pickRequest = $state(0);
+  let folderFailure = $state('');
   let sort = $state<Sort>('newest');
   const intent = takeFilesIntent();
   let selectedPath = $state<string | null>(intent?.select ?? null);
@@ -115,6 +121,15 @@
     }
   }
 
+  async function showFolder(): Promise<void> {
+    folderFailure = '';
+    try {
+      await api.showSaveFolder();
+    } catch (err) {
+      folderFailure = errorMessage(err);
+    }
+  }
+
   const open = (f: FileEntry): Promise<void> => act(() => api.openFile(f.path));
   const show = (f: FileEntry): Promise<void> => act(() => api.showInExplorer(f.path));
 
@@ -177,8 +192,36 @@
 
 <div class="title">
   <h1>Files</h1>
-  <button type="button" class="secondary" onclick={refresh}>Refresh</button>
+  <div class="title-actions">
+    <button type="button" class="secondary" onclick={() => pickRequest++}>Change folder…</button>
+    <button type="button" class="secondary" onclick={refresh}>Refresh</button>
+  </div>
 </div>
+{#if listing?.chosen}
+  <p class="muted folder">
+    <button
+      type="button"
+      class="path"
+      title="Double-click to open in File Explorer"
+      ondblclick={showFolder}
+      onkeydown={(e) => {
+        if (e.key === 'Enter') void showFolder();
+      }}>{listing.folder}</button
+    >
+  </p>
+  {#if folderFailure}<p class="error" role="alert">{folderFailure}</p>{/if}
+{/if}
+{#if pickRequest > 0}
+  {#key pickRequest}
+    <section class="change" aria-label="Change the save folder">
+      <SaveFolderPicker
+        pickOnOpen
+        confirmLabel={listing?.chosen ? 'Move LeGaJ’s files here' : 'Use this folder'}
+        onchosen={refresh}
+      />
+    </section>
+  {/key}
+{/if}
 
 {#if $filesStore.status === 'loading'}
   <p class="muted">Loading…</p>
@@ -187,7 +230,6 @@
 {:else if listing && !listing.chosen}
   <p class="muted">Choose a save folder in Settings, and the files LeGaJ makes are listed here.</p>
 {:else if listing}
-  <p class="muted folder">{listing.folder}</p>
   <div class="bar">
     <div class="chips" role="group" aria-label="Show">
       {#each CHIPS as c (c.id)}
@@ -322,9 +364,28 @@
     align-items: baseline;
     justify-content: space-between;
   }
+  .title-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .change {
+    margin-bottom: 1rem;
+  }
   .folder {
     margin-top: -0.5rem;
     overflow-wrap: anywhere;
+  }
+  /* The path reads as the text it was; a double-click opens it. */
+  .path {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: default;
   }
   .bar {
     display: flex;

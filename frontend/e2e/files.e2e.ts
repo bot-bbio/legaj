@@ -38,6 +38,20 @@ for (const viewport of VIEWPORTS) {
         await snapshot(page, 'files', scheme);
         await expectAllHandled(page);
       });
+
+      test('R101: Change folder… opens the picker above the list, with no overflow', async ({ page }) => {
+        await openFiles(page);
+        await page.getByRole('button', { name: 'Change folder…' }).click();
+        const picker = page.getByRole('region', { name: 'Change the save folder' });
+        await expect(picker.getByText('D:\\Job Hunt\\LeGaJ')).toBeVisible();
+        await expect(picker.getByRole('button', { name: 'Move LeGaJ’s files here' })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'C:\\Users\\alex\\Documents\\LeGaJ' })).toBeVisible();
+        expect(await horizontalOverflow(page)).toEqual([]);
+        expect(await sideColumns(page)).toEqual([]);
+        expect(await unstyledFields(page)).toEqual([]);
+        await snapshot(page, 'files-change-folder', scheme);
+        await expectAllHandled(page);
+      });
     });
   }
 }

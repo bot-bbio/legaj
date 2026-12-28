@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { get } from 'svelte/store';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { CopyResult, FileEntry, FileListing } from '../lib/api';
+import type { CopyResult, FileEntry, FileListing, LetterMove, SaveFolder, SaveFolderPick } from '../lib/api';
 
 vi.mock('../lib/events', () => ({ onEntityChanged: () => () => {} }));
 
@@ -43,6 +43,12 @@ const api = {
   deleteFile: vi.fn<(path: string) => Promise<void>>(() => Promise.resolve()),
   deleteFilePermanently: vi.fn<(path: string) => Promise<void>>(() => Promise.resolve()),
   copyFileTo: vi.fn<(path: string) => Promise<CopyResult>>(() => Promise.resolve({ cancelled: false, path: 'D:\\Backup\\Resume.pdf' })),
+  // The save folder and its picker (R101).
+  showSaveFolder: vi.fn<() => Promise<void>>(() => Promise.resolve()),
+  saveFolder: vi.fn<() => Promise<SaveFolder>>(() => Promise.resolve({ path: ROOT, chosen: true, synced: '' })),
+  letterMove: vi.fn<() => Promise<LetterMove>>(() => Promise.resolve({ moved: 0, failed: [] })),
+  pickSaveFolder: vi.fn<() => Promise<SaveFolderPick>>(),
+  chooseSaveFolder: vi.fn<(path: string) => Promise<SaveFolder>>((path) => Promise.resolve({ path, chosen: true, synced: '' })),
 };
 vi.mock('../lib/api', () => ({ api }));
 
@@ -248,5 +254,65 @@ describe('R58 Show in Files', () => {
     const table = await screen.findByRole('table', { name: 'Files' });
     expect(await within(table).findByText('Letter 0900.pdf')).toBeInTheDocument();
     expect(within(table).queryByText('Letter 0000.pdf')).not.toBeInTheDocument();
+  });
+});
+
+describe('R101 the save folder from Files', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.listFiles.mockResolvedValue(listing());
+  });
+
+  it('R101: double-clicking the path opens it in Explorer', async () => {
+    const user = userEvent.setup();
+    render(Files);
+    const path = await screen.findByRole('button', { name: ROOT });
+    await user.click(path);
+    expect(api.showSaveFolder).not.toHaveBeenCalled();
+    await user.dblClick(path);
+    expect(api.showSaveFolder).toHaveBeenCalledTimes(1);
+  });
+
+  it('R101: Enter on the path opens it too, and a failure says why', async () => {
+    const user = userEvent.setup();
+    api.showSaveFolder.mockRejectedValueOnce('LeGaJ couldn’t open that folder.');
+    render(Files);
+    (await screen.findByRole('button', { name: ROOT })).focus();
+    await user.keyboard('{Enter}');
+    expect(api.showSaveFolder).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole('alert')).toHaveTextContent('LeGaJ couldn’t open that folder.');
+  });
+
+  it('R101: Change folder… opens the save-folder picker, and a choice lists the new folder', async () => {
+    const user = userEvent.setup();
+    const picked = 'D:\\Jobs\\LeGaJ';
+    api.pickSaveFolder.mockResolvedValue({ cancelled: false, current: false, check: { path: picked, ok: true, reason: '', synced: '', exists: false } });
+    render(Files);
+    await screen.findByRole('button', { name: ROOT });
+    expect(screen.queryByRole('region', { name: 'Change the save folder' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Change folder…' }));
+    const picker = await screen.findByRole('region', { name: 'Change the save folder' });
+    await waitFor(() => expect(api.pickSaveFolder).toHaveBeenCalledTimes(1));
+    expect(await within(picker).findByText(picked)).toBeInTheDocument();
+    expect(within(picker).getByText('Saves to:')).toBeInTheDocument();
+    expect(api.chooseSaveFolder).not.toHaveBeenCalled();
+
+    const before = api.listFiles.mock.calls.length;
+    await user.click(within(picker).getByRole('button', { name: 'Move LeGaJ’s files here' }));
+    expect(api.chooseSaveFolder).toHaveBeenCalledWith(picked);
+    expect(await within(picker).findByRole('status')).toHaveTextContent(`LeGaJ saves your documents in ${picked}.`);
+    await waitFor(() => expect(api.listFiles.mock.calls.length).toBeGreaterThan(before));
+  });
+
+  it('R101: Change folder… is there before any folder is chosen', async () => {
+    const user = userEvent.setup();
+    api.listFiles.mockResolvedValue({ ...listing([]), chosen: false });
+    api.saveFolder.mockResolvedValue({ path: ROOT, chosen: false, synced: '' });
+    api.pickSaveFolder.mockResolvedValue({ cancelled: true, current: false, check: { path: '', ok: false, reason: '', synced: '', exists: false } });
+    render(Files);
+    await user.click(await screen.findByRole('button', { name: 'Change folder…' }));
+    const picker = await screen.findByRole('region', { name: 'Change the save folder' });
+    expect(await within(picker).findByRole('button', { name: 'Use this folder' })).toBeInTheDocument();
   });
 });

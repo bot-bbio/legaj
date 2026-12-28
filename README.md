@@ -80,7 +80,7 @@ Its **Follow-ups** list shows what's due: a nudge a week after you apply (the de
 
 ### Files
 
-**Files** lists the documents in your save folder: `Cover Letters`, `Resumes` and `Old Docs`. Filter by folder, search by name and sort; select a file to preview it, open it, show it in Explorer, rename it, copy it elsewhere or delete it to the Recycle Bin. A job page's **Files** lists that job's documents, and finds a letter that was moved or makes it again.
+**Files** lists the documents in your save folder: `Cover Letters`, `Resumes` and `Old Docs`. Double-click the folder's path to open it in Explorer, or move to another with **Change folder…**. Filter by folder, search by name and sort; select a file to preview it, open it, show it in Explorer, rename it, copy it elsewhere or delete it to the Recycle Bin. A job page's **Files** lists that job's documents, and finds a letter that was moved or makes it again.
 
 ### Profile
 

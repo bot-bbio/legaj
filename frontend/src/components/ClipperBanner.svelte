@@ -5,7 +5,7 @@
    * start at all. Everything else about the clipper lives in Settings.
    */
   import { clipStore } from '../lib/stores/clip';
-  import { navigate } from '../lib/stores/route';
+  import { openSettings } from '../lib/stores/settingsIntent';
 
   const status = $derived($clipStore.status === 'ready' ? $clipStore.data : null);
 </script>
@@ -13,7 +13,7 @@
 {#if status?.needsReinstall}
   <div class="banner" role="status">
     <span>Your clipper bookmark no longer reaches LeGaJ. Reinstall it, then clip a job to clear this message.</span>
-    <button type="button" onclick={() => navigate('settings')}>Reinstall bookmarklet</button>
+    <button type="button" onclick={() => openSettings('clipper')}>Reinstall bookmarklet</button>
   </div>
 {:else if status && !status.running && status.message}
   <div class="banner" role="alert"><span>{status.message}</span></div>

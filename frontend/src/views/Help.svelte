@@ -6,7 +6,7 @@
    */
   import { api } from '../lib/api';
   import { AI_DISCLAIMER } from '../lib/disclaimer';
-  import { navigate } from '../lib/stores/route';
+  import { openSettings } from '../lib/stores/settingsIntent';
 
   const REPO = 'https://github.com/bot-bbio/legaj';
   const LICENSE_URL = `${REPO}/blob/master/LICENSE`;
@@ -41,7 +41,7 @@
     </p>
     <p>
       If it stops working, reinstall it from
-      <button type="button" class="link" onclick={() => navigate('settings')}>Settings › Browser clipper</button>.
+      <button type="button" class="link" onclick={() => openSettings('clipper')}>Settings › Browser clipper</button>.
     </p>
   </details>
 
@@ -60,7 +60,7 @@
     <ul>
       <li>LeGaJ keeps its data in <code>%LOCALAPPDATA%\LeGaJ</code>: the database, your resume files, calendar files, daily backups and a log with your key, email addresses and phone numbers removed.</li>
       <li>Your Gemini key is in Windows Credential Manager, not in that folder.</li>
-      <li>Gemini says the key is wrong: replace it in Settings › Gemini API key.</li>
+      <li>Gemini says the key is wrong: replace it in Settings › Logistics › API key.</li>
       <li>A letter’s PDF is missing: the job’s Files section can find it or make it again.</li>
       <li>The clipper does nothing: check LeGaJ is running, then reinstall the bookmark from Settings.</li>
     </ul>

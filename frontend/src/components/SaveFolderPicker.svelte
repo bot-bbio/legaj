@@ -9,13 +9,19 @@
    * subfolders, and moves LeGaJ's files from the previous one. Letters
    * that couldn't move out of the data folder are listed, with why (R56).
    */
-  import { onMount } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
 
   import { api, type LetterMove, type SaveFolder, type SaveFolderCheck } from '../lib/api';
   import { errorMessage } from '../lib/errors';
 
-  let { confirmLabel = 'Use this folder', onchosen }: { confirmLabel?: string; onchosen?: (f: SaveFolder) => void } =
-    $props();
+  interface Props {
+    confirmLabel?: string;
+    onchosen?: (f: SaveFolder) => void;
+    /** A button of the caller's beside Change… */
+    more?: Snippet;
+  }
+
+  let { confirmLabel = 'Use this folder', onchosen, more }: Props = $props();
 
   let current = $state<SaveFolder | null>(null);
   let picked = $state<SaveFolderCheck | null>(null);
@@ -101,6 +107,7 @@
         <button type="button" disabled={busy || refused || path === ''} onclick={choose}>{confirmLabel}</button>
       {/if}
       <button type="button" class="secondary" disabled={busy} onclick={change}>Change…</button>
+      {@render more?.()}
     </div>
   {:else if !failure}
     <p class="muted">Loading…</p>

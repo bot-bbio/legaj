@@ -103,7 +103,15 @@ export async function installFakeBackend(page: Page, data: FakeData): Promise<vo
           return a;
         },
       },
-      ProfileAPI: { GetProfile: () => d.profile, CurrentResume: () => d.resume },
+      ProfileAPI: {
+        GetProfile: () => d.profile,
+        CurrentResume: () => d.resume,
+        // R104: a made-up path; the layout suite never reads the file.
+        ExportResume: (useAsCurrent) => ({
+          path: `C:\\Users\\you\\Documents\\LeGaJ\\Resumes\\${d.profile.fullName} - Resume.pdf`,
+          current: useAsCurrent === true,
+        }),
+      },
       OnboardingAPI: { OnboardingState: () => d.onboarding },
       PipelineAPI: {
         ListApplications: () => d.applications,

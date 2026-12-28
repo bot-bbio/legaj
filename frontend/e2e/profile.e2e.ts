@@ -129,6 +129,19 @@ for (const viewport of VIEWPORTS) {
         await expectAllHandled(page);
       });
 
+      test('R104: the resume card’s export fits, and says where it saved', async ({ page }) => {
+        await openProfile(page);
+        const card = page.getByRole('region', { name: 'Resume' });
+        await expect(card.getByRole('checkbox', { name: 'Use as my current resume' })).not.toBeChecked();
+        await card.getByRole('button', { name: 'Export resume (PDF)' }).click();
+        await expect(card.getByRole('status')).toContainText('Saved to C:\\Users\\you\\Documents\\LeGaJ\\Resumes\\Alex Rivera - Resume.pdf.');
+        expect(await horizontalOverflow(page)).toEqual([]);
+        expect(await sideColumns(page)).toEqual([]);
+        expect(await unstyledFields(page)).toEqual([]);
+        await snapshot(page, 'profile-resume-export', scheme);
+        await expectAllHandled(page);
+      });
+
       test('R98: the template mode, the note and the guide fit', async ({ page }) => {
         await openProfile(page);
         await openTab(page, 'Letter');

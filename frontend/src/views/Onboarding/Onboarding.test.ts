@@ -74,6 +74,9 @@ const api = {
   saveKeyAndTest: vi.fn(() => Promise.resolve({ verified: true, message: 'Key works.' })),
   finishOnboarding: vi.fn(() => Promise.resolve()),
   fillInByHand: vi.fn(() => Promise.resolve()),
+  exportResume: vi.fn((useAsCurrent: boolean) =>
+    Promise.resolve({ path: `${DOCS}\\Resumes\\Ada Lovelace - Resume.pdf`, current: useAsCurrent }),
+  ),
   getProfile: vi.fn(() => Promise.resolve(savedProfile)),
   currentResume: vi.fn<() => Promise<ResumeFileView>>(),
   uploadNewResume: vi.fn<() => Promise<ResumeImport>>(),
@@ -393,6 +396,46 @@ describe('R65 setup wizard', () => {
     expect(api.fillInByHand).toHaveBeenCalledTimes(1);
     expect(await screen.findByRole('heading', { level: 2, name: 'Check your profile' })).toBeInTheDocument();
     expect(api.reReadResume).not.toHaveBeenCalled();
+  });
+
+  it('R104: build from your profile opens fill-in-by-hand', async () => {
+    render(App);
+    await screen.findByRole('heading', { name: /set up legaj/i });
+    await goTo('Resume');
+    expect(await screen.findByText(/No resume\?/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Build one from your profile' }));
+    expect(api.fillInByHand).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole('heading', { level: 2, name: 'Check your profile' })).toBeInTheDocument();
+    expect(api.reReadResume).not.toHaveBeenCalled();
+  });
+
+  it('R104: the review step offers Export as PDF and saves first', async () => {
+    savedProfile = parsed();
+    render(App);
+    await screen.findByRole('heading', { name: /set up legaj/i });
+    await goTo('Review profile');
+    await userEvent.type(await screen.findByLabelText(/target role/i), 'Data Engineer');
+    await userEvent.click(screen.getByRole('button', { name: 'Export as PDF' }));
+    expect(await screen.findByText(`Saved to ${DOCS}\\Resumes\\Ada Lovelace - Resume.pdf.`, { exact: false })).toBeInTheDocument();
+    expect(api.saveProfile).toHaveBeenCalledWith(expect.objectContaining({ fullName: 'Ada Lovelace', targetRole: 'Data Engineer' }));
+    expect(api.exportResume).toHaveBeenCalledTimes(1);
+    const saved = api.saveProfile.mock.invocationCallOrder[0] ?? Infinity;
+    const exported = api.exportResume.mock.invocationCallOrder[0] ?? -Infinity;
+    expect(saved).toBeLessThan(exported);
+    // Exporting doesn't move on: Save profile does.
+    expect(stepHeading()).toHaveTextContent('Check your profile');
+  });
+
+  it('R104: with no save folder, the review step’s export leads to the save folder step', async () => {
+    savedProfile = parsed();
+    api.exportResume.mockRejectedValueOnce('Choose a save folder first.');
+    render(App);
+    await screen.findByRole('heading', { name: /set up legaj/i });
+    await goTo('Review profile');
+    await userEvent.click(await screen.findByRole('button', { name: 'Export as PDF' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Choose a save folder first.');
+    await userEvent.click(await screen.findByRole('button', { name: 'Choose a save folder' }));
+    expect(stepHeading()).toHaveTextContent('Choose where LeGaJ saves your documents');
   });
 
   it('the letter style step moves on once a style is saved (R71)', async () => {

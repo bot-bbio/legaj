@@ -90,7 +90,7 @@
     {:else if current === 'resume'}
       <ResumeStep onnext={next} />
     {:else if current === 'profile'}
-      <ReviewStep onnext={next} />
+      <ReviewStep onnext={next} onfolder={() => (index = steps.findIndex((s) => s.id === 'folder'))} />
     {:else if current === 'letter'}
       <LetterStyleStep alreadySaved={done('letter')} onnext={next} />
     {:else}

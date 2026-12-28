@@ -6,10 +6,13 @@
    * role is saved exactly as typed (R7, U1). Each job's tags (R92) show as
    * chips to keep, remove or add; projects and Research entries (R93) are
    * never tagged by the reader, so when there are some the step asks
-   * whether to tag them, with the profile's tags as quick picks.
+   * whether to tag them, with the profile's tags as quick picks. It ends
+   * with Export as PDF (R104), which saves the step's changes first, since
+   * only the saved profile is exported.
    */
   import { onMount } from 'svelte';
 
+  import ResumeExport from '../../components/ResumeExport.svelte';
   import TagChips from '../../components/TagChips.svelte';
   import UrlField from '../../components/UrlField.svelte';
   import { api, type Profile } from '../../lib/api';
@@ -18,7 +21,7 @@
   import { createValidity } from '../../lib/formValidity';
   import { profileTags } from '../../lib/tags';
 
-  let { onnext }: { onnext: () => void } = $props();
+  let { onnext, onfolder }: { onnext: () => void; onfolder?: (() => void) | undefined } = $props();
 
   let base = $state<Profile | null>(null);
   let failure = $state('');
@@ -49,6 +52,19 @@
       failure = errorMessage(err);
     } finally {
       busy = false;
+    }
+  }
+
+  // Export as PDF saves first and stays on the step.
+  async function saveFirst(): Promise<boolean> {
+    if (!base || invalid.size > 0) return false;
+    failure = '';
+    try {
+      await api.saveProfile($state.snapshot(base));
+      return true;
+    } catch (err) {
+      failure = errorMessage(err);
+      return false;
     }
   }
 
@@ -140,4 +156,5 @@
       <button type="button" class="secondary" onclick={onnext}>Skip for now</button>
     </div>
   </form>
+  <ResumeExport label="Export as PDF" disabled={busy || invalid.size > 0} prepare={saveFirst} {onfolder} />
 {/if}

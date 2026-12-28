@@ -2,7 +2,10 @@ import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Profile } from '../../lib/api';
+import type { Profile, ResumeFileView } from '../../lib/api';
+
+// The step's Export as PDF (R104) follows the current resume.
+vi.mock('../../lib/events', () => ({ onEntityChanged: () => () => {} }));
 
 const saved = (): Profile => ({
   fullName: 'Ada King',
@@ -39,6 +42,9 @@ const saved = (): Profile => ({
 const api = {
   getProfile: vi.fn<() => Promise<Profile>>(),
   saveProfile: vi.fn<(p: Profile) => Promise<Profile>>((p) => Promise.resolve(p)),
+  currentResume: vi.fn<() => Promise<ResumeFileView>>(() =>
+    Promise.resolve({ id: 0, fileName: '', sizeBytes: 0, uploadedAt: '' }),
+  ),
 };
 vi.mock('../../lib/api', () => ({ api }));
 

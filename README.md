@@ -21,7 +21,7 @@ On first launch a short setup walks you through:
 
 1. A **Gemini API key**, free from [Google AI Studio](https://aistudio.google.com/apikey). LeGaJ tests it and stores it in Windows Credential Manager.
 2. A **save folder** for your documents, with `Cover Letters`, `Resumes` and `Old Docs` inside: `Documents\LeGaJ`, or a `LeGaJ` folder in a folder you pick (a folder named LeGaJ, or one that already holds those three, is used as it is).
-3. Your **resume** (PDF, Word, plain text or Markdown). Gemini reads it into a profile draft, or you fill in your profile by hand.
+3. Your **resume** (PDF, Word, plain text or Markdown). Gemini reads it into a profile draft, or you fill in your profile by hand. No resume? Build one from your profile: fill it in, then **Export as PDF** on the next step.
 4. A quick **review of that profile**. Everything LeGaJ writes for you is based on it, so it's worth getting right.
 5. Your **letter style**: a template made from a cover letter you wrote, or LeGaJ's built-in one.
 6. The **clipper**, a bookmark that saves job postings to LeGaJ.
@@ -84,7 +84,7 @@ Its **Follow-ups** list shows what's due: a nudge a week after you apply (the de
 
 ### Profile
 
-Your **profile** is what every letter and answer is written from: about you (with your links), experience, education, projects, research, skills and any extra sections. Jobs, projects and research carry up to four **tags** across the profile, kinds of job such as "Sales" or "Research": the resume read suggests them for your jobs, and you add or remove them on any entry. **Re-read my resume** reads your resume again and compares it with your profile section by section, so you choose what changes. Your **Letter style** (a template made from a letter you wrote, or LeGaJ's built-in one, plus how many roles a letter mentions, which to emphasize, up to five key skills that connect them and the narrative style; for your own template, also its mode and note) and the **Answer bank** are here too.
+Your **profile** is what every letter and answer is written from: about you (with your links), experience, education, projects, research, skills and any extra sections. Jobs, projects and research carry up to four **tags** across the profile, kinds of job such as "Sales" or "Research": the resume read suggests them for your jobs, and you add or remove them on any entry. **Re-read my resume** reads your resume again and compares it with your profile section by section, so you choose what changes. **Export resume (PDF)** lays out your saved profile as a resume, with no AI, in the save folder's `Resumes`; it becomes your current resume when you have none, or when you tick **Use as my current resume**. Your **Letter style** (a template made from a letter you wrote, or LeGaJ's built-in one, plus how many roles a letter mentions, which to emphasize, up to five key skills that connect them and the narrative style; for your own template, also its mode and note) and the **Answer bank** are here too.
 
 ### Settings and Help
 
@@ -107,10 +107,10 @@ internal/
   onboarding/ settings/  the setup steps and when each is done; the settings, validated
   store/             SQLite (pure Go), migrations, daily backups, integrity checks
   pipeline/          applications, the stage state machine, undoable deletes
-  profile/ resume/   the profile; resumes kept unchanged and read field by field, a bad field left blank and listed
+  profile/ resume/   the profile; resumes kept unchanged and read field by field, a bad field left blank and listed; a resume PDF built from the profile
   letters/ answers/  grounded drafting in your letter style, with validation and one retry
   jobs/              background generation: 2 at a time, rate-limit backoff
-  pdf/ documents/    one-page cover-letter PDFs, "<Company> - <Role>.pdf" in Cover Letters
+  pdf/ documents/    one-page cover-letter PDFs, "<Company> - <Role>.pdf" in Cover Letters; the resume layout
   followups/         templates, due rules (local calendar days), compose links
   interviews/        rounds, .ics export, questions to ask
   ai/gemini/         the Gemini client (structured JSON output, schema-checked)

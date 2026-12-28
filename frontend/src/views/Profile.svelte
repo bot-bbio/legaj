@@ -173,7 +173,7 @@
     {/if}
 
     <div hidden={tab !== 'resume'}>
-      <ResumeCard onreread={() => (rereading = true)} rereadBlocked={dirty} />
+      <ResumeCard onreread={() => (rereading = true)} rereadBlocked={dirty} unsaved={dirty} />
     </div>
 
     <div hidden={tab !== 'letter'}>

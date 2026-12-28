@@ -5,7 +5,9 @@
    * straight to its review, a filled one is compared section by section,
    * so a read never replaces the profile outright. The step is done once a
    * read is saved, or when the user chooses to fill in the profile by
-   * hand; a failed read leaves it pending.
+   * hand; a failed read leaves it pending. With no resume, building one
+   * from the profile starts the same way: fill it in by hand, then export
+   * it from the review step (R104).
    */
   import { onMount } from 'svelte';
 
@@ -83,9 +85,26 @@
     {/if}
     <button type="button" class="secondary" disabled={busy} onclick={byHand}>Fill in my profile by hand</button>
   </div>
+  {#if !file}
+    <p class="muted">
+      No resume? <button type="button" class="link" disabled={busy} onclick={byHand}>Build one from your profile</button>:
+      fill it in on the next step, then export it as a PDF.
+    </p>
+  {/if}
   {#if failure}<p class="error" role="alert">{failure}</p>{/if}
 
   <div class="actions">
     <button type="button" class="secondary" onclick={onnext}>Skip for now</button>
   </div>
 {/if}
+
+<style>
+  .link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    text-decoration: underline;
+    cursor: pointer;
+  }
+</style>

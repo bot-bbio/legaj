@@ -30,6 +30,25 @@ for (const viewport of VIEWPORTS) {
         }
         await expectAllHandled(page);
       });
+
+      test('R104: with no resume, the resume step offers to build one from the profile', async ({ page }) => {
+        const data = baseData(0);
+        data.onboarding = { finished: false, steps: data.onboarding.steps.map((s) => ({ ...s, done: false })) };
+        data.resume = { id: 0, fileName: '', sizeBytes: 0, uploadedAt: '' };
+        await installFakeBackend(page, data);
+        await page.goto('/');
+        await page.getByRole('list', { name: 'Setup steps' }).getByRole('button', { name: 'Resume' }).click();
+        await expect(page.getByRole('button', { name: 'Build one from your profile' })).toBeVisible();
+        expect(await horizontalOverflow(page)).toEqual([]);
+        expect(await sideColumns(page)).toEqual([]);
+        await snapshot(page, 'wizard-resume-none', scheme);
+        await page.getByRole('list', { name: 'Setup steps' }).getByRole('button', { name: 'Review profile' }).click();
+        await expect(page.getByRole('button', { name: 'Export as PDF' })).toBeVisible();
+        await expect(page.getByRole('checkbox', { name: 'Use as my current resume' })).toHaveCount(0);
+        expect(await horizontalOverflow(page)).toEqual([]);
+        await snapshot(page, 'wizard-review-none', scheme);
+        await expectAllHandled(page);
+      });
     });
   }
 }

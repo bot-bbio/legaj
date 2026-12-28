@@ -343,4 +343,31 @@ describe('R64 Re-read my resume', () => {
     await user.click(screen.getByRole('tab', { name: 'Letter' }));
     expect(screen.getByRole('textbox', { name: /^Template/ })).toHaveValue('Dear [Hiring Manager], hello');
   });
+
+  it('R104: the resume card offers Export resume (PDF), off while the profile has unsaved changes', async () => {
+    const user = userEvent.setup();
+    render(ProfileView);
+    const name = await screen.findByDisplayValue('Ada Lovelace');
+    const card = screen.getByRole('region', { name: 'Resume' });
+    const button = within(card).getByRole('button', { name: 'Export resume (PDF)' });
+    expect(button).toBeEnabled();
+    expect(within(card).getByRole('checkbox', { name: 'Use as my current resume' })).not.toBeChecked();
+    await user.type(name, ' King');
+    expect(button).toBeDisabled();
+    expect(within(card).getByText('Save your profile changes first to export them.')).toBeInTheDocument();
+  });
+
+  it('R113: Export resume sits under Resume and on no other tab', async () => {
+    const user = userEvent.setup();
+    render(ProfileView);
+    await screen.findByDisplayValue('Ada Lovelace');
+    const exports = (): HTMLElement[] => screen.queryAllByRole('button', { name: 'Export resume (PDF)' });
+    expect(exports()).toHaveLength(1);
+    for (const name of ['Experiences', 'Letter', 'Answer bank']) {
+      await user.click(screen.getByRole('tab', { name }));
+      expect(exports()).toHaveLength(0);
+    }
+    await user.click(screen.getByRole('tab', { name: 'Resume' }));
+    expect(exports()).toHaveLength(1);
+  });
 });

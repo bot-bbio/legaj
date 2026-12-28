@@ -29,6 +29,7 @@ import {
   type main,
   type onboarding,
   type pipeline,
+  type resume,
   type savefolder,
   settings,
   type store,
@@ -73,6 +74,8 @@ export type DeleteResult = Plain<pipeline.DeleteResult>;
 export type UndoResult = Plain<pipeline.UndoResult>;
 export type StatsView = Plain<main.StatsView>;
 export type ResumeFileView = Plain<main.ResumeFileView>;
+/** A resume built from the saved profile (R104): where it was saved, and whether it became the current one. */
+export type ResumeExport = Plain<resume.Exported>;
 export type Draft = Plain<letters.Draft>;
 export type DocumentVersion = Plain<documents.Version>;
 export type DraftPart = 'opening' | 'body' | 'closing';
@@ -185,6 +188,8 @@ export const api = {
   currentResume: (): Promise<ResumeFileView> => ProfileAPI.CurrentResume(),
   uploadNewResume: (): Promise<ResumeImport> => ProfileAPI.UploadNewResume(),
   openCurrentResume: (): Promise<void> => ProfileAPI.OpenCurrentResume(),
+  /** Builds a PDF from the saved profile into the save folder's Resumes (R104). */
+  exportResume: (useAsCurrent: boolean): Promise<ResumeExport> => ProfileAPI.ExportResume(useAsCurrent),
   /** Reads the current resume again and compares it with the saved profile (R64). Saves nothing. */
   reReadResume: (): Promise<ReRead> => ProfileAPI.ReReadResume(),
   /** Merges a re-read by section choice; returns the profile for review and the tags it left out (R92). Saves nothing. */

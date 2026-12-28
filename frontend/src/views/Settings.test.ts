@@ -47,7 +47,7 @@ const { default: SettingsView_ } = await import('./Settings.svelte');
 
 const { openSettings } = await import('../lib/stores/settingsIntent');
 
-// jsdom has no layout, so it has no scrollIntoView.
+// Replaces the empty one in vitest-setup.ts, to see where the page scrolled.
 const scrolledTo: string[] = [];
 Element.prototype.scrollIntoView = function (this: Element) {
   scrolledTo.push(this.id);

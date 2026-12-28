@@ -15,7 +15,7 @@ Everything you put into LeGaJ is stored in your Windows user profile, in `%LOCAL
 | Daily database backups (the last 7, plus copies taken before upgrades) | `backups\` |
 | A log of errors and events, with your key, email addresses and phone numbers removed | `logs\` |
 
-**Your save folder.** Once you choose a folder for your documents (`Documents\LeGaJ` unless you pick another), LeGaJ makes `Cover Letters`, `Resumes` and `Old Docs` in it and puts a copy of your current resume in `Resumes`. Approved letters go to `Cover Letters`, named after the company and role; when you upload a new resume, the old copy moves to `Old Docs` with the date. LeGaJ never writes over a file there: a name already taken gets a counter. Nothing is saved there before you choose. When you do, the letters LeGaJ saved until then (V2's too) move there: each is copied, checked against the original, and only then removed from LeGaJ's data folder; one that's open in another program stays where it is and moves the next time LeGaJ starts. If the folder syncs to OneDrive or Google Drive, LeGaJ tells you before you confirm, because what LeGaJ saves there is then uploaded by that service.
+**Your save folder.** Once you choose a folder for your documents (`Documents\LeGaJ`, or a `LeGaJ` folder in a folder you pick), LeGaJ makes `Cover Letters`, `Resumes` and `Old Docs` in it and puts a copy of your current resume in `Resumes`. Approved letters go to `Cover Letters`, named after the company and role; when you upload a new resume, the old copy moves to `Old Docs` with the date. LeGaJ never writes over a file there: a name already taken gets a counter. Nothing is saved there before you choose. When you do, the letters LeGaJ saved until then (V2's too) move there: each is copied, checked against the original, and only then removed from LeGaJ's data folder; one that's open in another program stays where it is and moves the next time LeGaJ starts. If the folder syncs to OneDrive or Google Drive, LeGaJ tells you before you confirm, because what LeGaJ saves there is then uploaded by that service.
 
 Your **Gemini API key** is not in that folder. It's stored in **Windows Credential Manager** (entry `LeGaJ:gemini-api-key`), encrypted with your Windows login. LeGaJ only ever shows its last four characters.
 
@@ -56,6 +56,12 @@ When the **update check** is on (Settings, on by default), LeGaJ asks GitHub onc
 ### Your mail client and calendar
 
 LeGaJ never sends email. For a follow-up it opens a draft in Gmail, Outlook or your mail app, and you press Send there. With Gmail, the link names the account the draft opens in: the **Gmail address** you enter under Send with, or else your profile email when it's a Gmail address. The Gmail address is stored in LeGaJ's database on this computer and goes into the Gmail link you open. **Add to calendar** writes an `.ics` file and opens it in your calendar app. Links you click (job postings, meeting links) open in your browser.
+
+## AI disclaimer
+
+AI and the Internet are inherently dangerous. Any tool that inputs unverified information from the web is vulnerable to prompt injection. Use at your own risk.
+
+Read every letter and answer before you send it. LeGaJ never sends or submits anything for you.
 
 ## Removing your data
 

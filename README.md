@@ -131,6 +131,12 @@ Some rules the code keeps:
 
 Data lives in `%LOCALAPPDATA%\LeGaJ`, your documents in the save folder you choose (`Documents\LeGaJ` by default); the Gemini key lives in Windows Credential Manager. Details are in [PRIVACY.md](PRIVACY.md).
 
+## AI disclaimer
+
+AI and the Internet are inherently dangerous. Any tool that inputs unverified information from the web is vulnerable to prompt injection. Use at your own risk.
+
+Read every letter and answer before you send it. LeGaJ never sends or submits anything for you.
+
 ## License and credit
 
 LeGaJ is released under the [MIT License](LICENSE).

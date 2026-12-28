@@ -112,13 +112,14 @@ describe('R18 install page', () => {
     expect(document.body.textContent).toContain('Ctrl+Shift+B');
   });
 
-  // Saving a clip can send page text to Google with no further click (D31).
-  it('says when a clip reaches Gemini, and what it sends', async () => {
+  // What a clip can send Gemini (D31) is said in Help and PRIVACY.md now.
+  it('R102: the wizard shows the tip and not the Gemini sentence', async () => {
     render(Bookmarklet);
     await link();
     const page = document.body.textContent.replace(/\s+/g, ' ');
-    expect(page).toMatch(/missing its company or role/i);
-    expect(page).toMatch(/LeGaJ asks Gemini, sending the page’s title and the saved description/i);
+    expect(page).toContain('On an unfamiliar site, select the job description before you click the clipper.');
+    expect(page).not.toMatch(/Gemini/);
+    expect(page).not.toMatch(/missing its company or role/i);
   });
 
   it('says that selecting the description helps on unknown pages (R19)', async () => {

@@ -14,6 +14,13 @@ const { route } = await import('../lib/stores/route');
 const { AI_DISCLAIMER } = await import('../lib/disclaimer');
 const { STAGES } = await import('../lib/stages');
 const { settingsIntent } = await import('../lib/stores/settingsIntent');
+const { default: WelcomeStep } = await import('./Onboarding/WelcomeStep.svelte');
+
+// R102's disclaimer, word for word.
+const CHUNK = [
+  'AI and the Internet are inherently dangerous. Any tool that inputs unverified information from the web is vulnerable to prompt injection. Use at your own risk.',
+  'Read every letter and answer before you send it. LeGaJ never sends or submits anything for you.',
+];
 
 const TOPICS = ['Getting started', 'Stages', 'The clipper', 'Your files', 'Fixing problems', 'Privacy and AI', 'About'];
 
@@ -128,6 +135,27 @@ describe('R75 the facts Help keeps', () => {
     for (const line of AI_DISCLAIMER) expect(s).toHaveTextContent(line);
   });
 
+  it('R102: Welcome and Help show the same chunk', async () => {
+    const said = (p: Element): string => p.textContent.replace(/\s+/g, ' ').trim();
+    render(Help);
+    const s = await openTopic('Privacy and AI');
+    const lines: string[] = [];
+    let el = within(s).getByRole('heading', { name: 'AI disclaimer' }).nextElementSibling;
+    for (; el instanceof HTMLParagraphElement; el = el.nextElementSibling) lines.push(said(el));
+    expect(lines).toEqual(CHUNK);
+    document.body.innerHTML = '';
+    render(WelcomeStep, { onnext: () => {} });
+    expect(Array.from(screen.getByRole('complementary', { name: 'AI disclaimer' }).querySelectorAll('p')).map(said)).toEqual(CHUNK);
+  });
+
+  it('R102: privacy says what a clip sends Gemini when it lacks its company or role', async () => {
+    render(Help);
+    const text = (await openTopic('Privacy and AI')).textContent.replace(/\s+/g, ' ');
+    expect(text).toContain('a clipped page’s title and description');
+    expect(text).toContain('with your email and phone number removed');
+    expect(text).toContain('when LeGaJ can’t find the company or role');
+  });
+
   it('privacy says data stays local, nothing is submitted for you, and how Gemini uses what it gets', async () => {
     render(Help);
     const s = await openTopic('Privacy and AI');
@@ -140,7 +168,7 @@ describe('R75 the facts Help keeps', () => {
     expect(s).toHaveTextContent(/your resume, when you ask LeGaJ to read it/);
     expect(s).toHaveTextContent(/a letter you wrote, when you use it to set your letter style/);
     expect(s).toHaveTextContent(/a follow-up draft, when you ask Gemini to rewrite it/);
-    expect(s).toHaveTextContent(/a clipped page’s title and description, when LeGaJ can’t find the company or role/);
+    expect(s).toHaveTextContent(/a clipped page’s title and description, with your email and phone number removed, when LeGaJ can’t find the company or role/);
     expect(s).toHaveTextContent(/asks GitHub whether there is a newer version/);
     await userEvent.click(within(s).getByRole('button', { name: 'Read the full privacy notice' }));
     expect(api.openURL).toHaveBeenLastCalledWith('https://github.com/bot-bbio/legaj/blob/master/PRIVACY.md');

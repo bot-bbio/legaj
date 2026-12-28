@@ -61,8 +61,10 @@ func TestR75_DocsAgree(t *testing.T) {
 		return strings.Join(strings.Fields(string(b)), " ")
 	}
 	help := "frontend/src/views/Help.svelte"
+	// Help and the wizard's Welcome step show the disclaimer from here (R102).
+	disclaimer := "frontend/src/lib/disclaimer.ts"
 	docs := map[string]string{}
-	for _, name := range []string{help, "README.md", "PRIVACY.md"} {
+	for _, name := range []string{help, disclaimer, "README.md", "PRIVACY.md"} {
 		docs[name] = read(name)
 	}
 	all := []string{help, "README.md", "PRIVACY.md"}
@@ -83,6 +85,12 @@ func TestR75_DocsAgree(t *testing.T) {
 		{"human reviewers", helpAndPrivacy},
 		{"which models your key can use", helpAndPrivacy},
 		{"saves the job and closes itself", []string{help, "README.md"}}, // the clipper (R100)
+		// The AI disclaimer (R102), word for word.
+		{"AI and the Internet are inherently dangerous. Any tool that inputs unverified information from the web is vulnerable to prompt injection. Use at your own risk.", []string{disclaimer, "README.md", "PRIVACY.md"}},
+		{"Read every letter and answer before you send it. LeGaJ never sends or submits anything for you.", []string{disclaimer, "README.md", "PRIVACY.md"}},
+		// What a clip missing its company or role sends Gemini (R102, D31).
+		{"company or role", helpAndPrivacy},
+		{"with your email and phone number removed", helpAndPrivacy},
 	}
 	for _, s := range shared {
 		for _, name := range s.in {

@@ -61,11 +61,7 @@
     LeGaJ has to be running for the clipper to work. To have it ready whenever you sign in, turn on
     <b>Start LeGaJ with Windows</b> in Settings.
   </p>
-  <p class="muted">
-    On a site LeGaJ doesn’t know, select the job description first: it helps LeGaJ find the details. If a clip is still
-    missing its company or role and you have a Gemini key saved, LeGaJ asks Gemini, sending the page’s title and the
-    saved description, without your email or phone number.
-  </p>
+  <p class="muted">On an unfamiliar site, select the job description before you click the clipper.</p>
 {/if}
 {#if failure}<p class="error" role="alert">{failure}</p>{/if}
 

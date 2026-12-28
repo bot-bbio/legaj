@@ -175,7 +175,10 @@
       <li>your resume, when you ask LeGaJ to read it</li>
       <li>a letter you wrote, when you use it to set your letter style</li>
       <li>a follow-up draft, when you ask Gemini to rewrite it</li>
-      <li>a clipped page’s title and description, when LeGaJ can’t find the company or role</li>
+      <li>
+        a clipped page’s title and description, with your email and phone number removed, when LeGaJ can’t find the
+        company or role
+      </li>
       <li>your key alone, once a day, to ask which models your key can use</li>
     </ul>
     <p>What Google does with it depends on your Gemini plan:</p>

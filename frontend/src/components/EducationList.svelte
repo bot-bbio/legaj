@@ -2,6 +2,7 @@
   /** Education (R9, R60): each school, as short rows (R113). */
   import type { Education } from '../lib/api';
   import { readableSpan } from '../lib/dates';
+  import { educationTitle } from '../lib/entryTitle';
   import { PROFILE_LIMITS } from '../lib/profileLimits';
   import DateField from './DateField.svelte';
   import EntryRow from './EntryRow.svelte';
@@ -11,8 +12,6 @@
 
   // The entry just added, whose form opens at once.
   let added = $state.raw<Education>();
-
-  const named = (...parts: string[]): string => parts.map((p) => p.trim()).filter((p) => p !== '').join(', ');
 
   const blank = (): Education => ({
     id: '',
@@ -46,7 +45,7 @@
       {#if edu.details.trim() !== ''}<p class="text">{edu.details}</p>{/if}
     {/snippet}
     <EntryRow
-      title={named([edu.degree, edu.field].map((s) => s.trim()).filter((s) => s !== '').join(' '), edu.school) || place}
+      title={educationTitle(edu) || place}
       legend={place}
       line={readableSpan(edu.start, edu.end, { yearsOnly: true })}
       details={edu.gpa.trim() !== '' || edu.details.trim() !== '' ? details : undefined}

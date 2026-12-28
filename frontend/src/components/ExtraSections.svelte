@@ -6,6 +6,7 @@
    * them in the profile. Each is a short row (R113).
    */
   import type { Section } from '../lib/api';
+  import { sectionTitle } from '../lib/entryTitle';
   import { PROFILE_LIMITS, linesOf } from '../lib/profileLimits';
   import EntryRow from './EntryRow.svelte';
   import EntrySection from './EntrySection.svelte';
@@ -42,7 +43,7 @@
       </ul>
     {/snippet}
     <EntryRow
-      title={section.title.trim() || place}
+      title={sectionTitle(section) || place}
       legend={place}
       line={listed.length === 0 ? '' : `${listed.length} ${listed.length === 1 ? 'item' : 'items'}`}
       details={listed.length > 0 ? details : undefined}

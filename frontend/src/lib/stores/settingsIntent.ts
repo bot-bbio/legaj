@@ -30,8 +30,7 @@ export const settingsIntent: Readable<SettingsPart | null> = { subscribe: pendin
 
 /** Goes to Settings, on the tab that holds the part, scrolled to it. */
 export function openSettings(part: SettingsPart): void {
-  pending.set(part);
-  navigate('settings');
+  navigate('settings', () => pending.set(part));
 }
 
 /** Settings has shown the part, or has closed: the next visit opens plain. */

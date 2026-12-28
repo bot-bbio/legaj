@@ -109,7 +109,7 @@ describe('R115 the stage guide', () => {
     const automatic = rows.filter((r) => within(r).queryByText('Automatic') !== null);
     expect(automatic).toHaveLength(2);
     expect(automatic[0]).toHaveTextContent(/Ready.*Automatic.*when everything you chose for a Lead is approved/);
-    expect(automatic[1]).toHaveTextContent(/Interviewing.*Automatic.*when you add the first interview round/);
+    expect(automatic[1]).toHaveTextContent(/Interviewing.*Automatic.*when you add the first interview round to a Lead, Ready or Applied job/);
   });
 });
 

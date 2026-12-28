@@ -6,6 +6,7 @@
    * says all of it, so its title opens nothing.
    */
   import type { SkillGroup } from '../lib/api';
+  import { skillGroupTitle } from '../lib/entryTitle';
   import EntryRow from './EntryRow.svelte';
   import EntrySection from './EntrySection.svelte';
 
@@ -43,7 +44,7 @@
   {#each groups as group, i (group)}
     {@const place = `Skill group ${i + 1}`}
     <EntryRow
-      title={group.category.trim() || place}
+      title={skillGroupTitle(group) || place}
       legend={place}
       line={group.items.join(', ')}
       fresh={group === added}

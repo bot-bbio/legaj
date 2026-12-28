@@ -26,8 +26,8 @@ const api = { clipStatus: vi.fn<() => Promise<ClipStatus>>() };
 vi.mock('../lib/api', () => ({ api }));
 
 const { default: ClipperBanner } = await import('./ClipperBanner.svelte');
-const { navigate, route } = await import('../lib/stores/route');
-const { settingsIntent } = await import('../lib/stores/settingsIntent');
+const { discardAndLeave, guardLeave, keepEditing, navigate, pendingLeave, route } = await import('../lib/stores/route');
+const { clearSettingsIntent, settingsIntent } = await import('../lib/stores/settingsIntent');
 
 describe('R18 clipper banner', () => {
   beforeEach(() => {
@@ -56,6 +56,26 @@ describe('R18 clipper banner', () => {
     await userEvent.click(await screen.findByRole('button', { name: /reinstall bookmarklet/i }));
     expect(get(route)).toBe('settings');
     expect(get(settingsIntent)).toBe('clipper');
+  });
+
+  it('R112: Keep editing drops the part with the move, and Discard goes to it', async () => {
+    clearSettingsIntent();
+    const release = guardLeave(() => true);
+    api.clipStatus.mockResolvedValue(status({ needsReinstall: true }));
+    render(ClipperBanner);
+    const button = await screen.findByRole('button', { name: /reinstall bookmarklet/i });
+
+    await userEvent.click(button);
+    expect(get(pendingLeave)).not.toBeNull();
+    keepEditing();
+    expect(get(route)).toBe('profile');
+    expect(get(settingsIntent)).toBeNull();
+
+    await userEvent.click(button);
+    discardAndLeave();
+    expect(get(route)).toBe('settings');
+    expect(get(settingsIntent)).toBe('clipper');
+    release();
   });
 
   it('clears once the bookmarklet is reinstalled, without a restart', async () => {

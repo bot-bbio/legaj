@@ -3,9 +3,12 @@
    * One entry on Profile › Experiences (R113): a short row that a click on
    * its title opens to what it says, read only, and Edit turns into the
    * full form. Done puts the row back and saves nothing: only Save profile
-   * saves. It stays on the form while a field in it can't be read.
+   * saves. It stays on the form while a field in it can't be read, or holds
+   * a tag that can't be added.
    */
   import { onMount, tick, type Snippet } from 'svelte';
+
+  import { createEntryForm } from '../lib/entryForm.svelte';
 
   interface Props {
     /** What the entry is called, or its place ("Experience 2") while it has no name. */
@@ -27,6 +30,7 @@
   let { title, legend, line = '', tags = [], details, fresh = false, onremove, children }: Props = $props();
 
   const uid = $props.id();
+  const finish = createEntryForm();
   // Whether the row starts as a form; from then on Edit and Done decide.
   // svelte-ignore state_referenced_locally
   let editing = $state(fresh);
@@ -54,6 +58,7 @@
       unread.focus();
       return;
     }
+    if (!finish()) return;
     editing = false;
     await tick();
     editButton?.focus();

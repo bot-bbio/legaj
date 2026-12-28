@@ -79,9 +79,13 @@ export function keepEditing(): void {
 
 // ---- Moves
 
-/** Shows a tab. A tab always opens on its own main view, so a job page closes. */
-export function navigate(section: SectionId): void {
+/**
+ * Shows a tab. A tab always opens on its own main view, so a job page closes.
+ * first runs only if the move is made, just before it: Keep editing drops both.
+ */
+export function navigate(section: SectionId, first?: () => void): void {
   askToLeave(() => {
+    first?.();
     jobRoute.set(null);
     route.set(section);
   });

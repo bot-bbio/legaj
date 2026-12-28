@@ -627,6 +627,46 @@ describe('R113 Experiences as short rows', () => {
     expect(screen.getByRole('button', { name: 'Save profile' })).toBeDisabled();
   });
 
+  it('R113: Done adds a tag that was typed but not added', async () => {
+    render(ProfileView);
+    await openTab('Experiences');
+    const form = await editEntry(JOB, 'Experience 1');
+    await userEvent.type(within(form).getByRole('textbox', { name: /^New tag/ }), 'Sales');
+    await userEvent.click(within(form).getByRole('button', { name: 'Done' }));
+    expect(screen.queryByRole('group', { name: 'Experience 1' })).not.toBeInTheDocument();
+    expect(screen.getByText(/Tags: Sales$/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /save profile/i }));
+    expect(lastSaved().experiences[0]?.tags).toEqual(['Sales']);
+  });
+
+  it('R113: Done stays open on a tag it can’t add, until the tag is cleared', async () => {
+    const full = stored();
+    full.projects = [{ id: 'p1', name: 'Engine', description: '', technologies: [], link: '', details: [], tags: ['A', 'B', 'C', 'D'] }];
+    api.getProfile.mockResolvedValue(full);
+    render(ProfileView);
+    await openTab('Experiences');
+    const form = await editEntry(JOB, 'Experience 1');
+    const tag = within(form).getByRole('textbox', { name: /^New tag/ });
+    await userEvent.type(tag, 'Sales');
+    await userEvent.click(within(form).getByRole('button', { name: 'Done' }));
+    expect(tag).toHaveFocus();
+    expect(tag).toHaveValue('Sales');
+    expect(within(form).getByRole('alert')).toHaveTextContent(/at most 4 tags/);
+
+    await userEvent.clear(tag);
+    await userEvent.click(within(form).getByRole('button', { name: 'Done' }));
+    expect(screen.queryByRole('group', { name: 'Experience 1' })).not.toBeInTheDocument();
+  });
+
+  it('R113: a refused save names the entry as its row does', async () => {
+    api.saveProfile.mockRejectedValue('Experience 1: the end date is before the start date');
+    render(ProfileView);
+    await openTab('Experiences');
+    await userEvent.click(screen.getByRole('button', { name: 'Add a job' }));
+    await userEvent.click(screen.getByRole('button', { name: /save profile/i }));
+    expect(await screen.findByText(`Experience 1 (${JOB}): the end date is before the start date`)).toBeInTheDocument();
+  });
+
   it('R113: Add opens the new entry’s form, and only that one', async () => {
     const user = userEvent.setup();
     render(ProfileView);

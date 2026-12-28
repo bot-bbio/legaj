@@ -10,6 +10,7 @@
    * short row (R113).
    */
   import type { Project } from '../lib/api';
+  import { projectTitle } from '../lib/entryTitle';
   import { PROFILE_LIMITS, linesOf } from '../lib/profileLimits';
   import EntryRow from './EntryRow.svelte';
   import EntrySection from './EntrySection.svelte';
@@ -68,7 +69,7 @@
 <EntrySection title={label.title} add={label.add} onadd={add} {full} count="{items.length} of {limit} {label.count}">
   {#each items as project, i (project)}
     {@const place = `${label.entry} ${i + 1}`}
-    {@const title = project.name.trim() || place}
+    {@const title = projectTitle(project) || place}
     {#snippet details()}
       {#if project.description.trim() !== ''}<p>{project.description}</p>{/if}
       {#if project.link.trim() !== ''}<p>{project.link}</p>{/if}

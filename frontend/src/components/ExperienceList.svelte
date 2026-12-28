@@ -6,6 +6,7 @@
    */
   import type { Experience } from '../lib/api';
   import { readableSpan } from '../lib/dates';
+  import { experienceTitle } from '../lib/entryTitle';
   import DateField from './DateField.svelte';
   import EntryRow from './EntryRow.svelte';
   import EntrySection from './EntrySection.svelte';
@@ -20,7 +21,6 @@
   // The entry just added, whose form opens at once.
   let added = $state.raw<Experience>();
 
-  const named = (...parts: string[]): string => parts.map((p) => p.trim()).filter((p) => p !== '').join(', ');
   const points = (exp: Experience): string[] => exp.bullets.filter((b) => b.trim() !== '');
 
   const blank = (): Experience => ({
@@ -50,7 +50,7 @@
 <EntrySection title="Experience" add="Add a job" onadd={add}>
   {#each items as exp, i (exp)}
     {@const place = `Experience ${i + 1}`}
-    {@const title = named(exp.title, exp.company) || place}
+    {@const title = experienceTitle(exp) || place}
     {#snippet details()}
       <ul>
         {#each points(exp) as point, n (n)}<li>{point}</li>{/each}

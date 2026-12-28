@@ -21,6 +21,7 @@
   import SkillsEditor from '../components/SkillsEditor.svelte';
   import SubTabs from '../components/SubTabs.svelte';
   import { api, type Profile } from '../lib/api';
+  import { nameEntry } from '../lib/entryTitle';
   import { errorMessage } from '../lib/errors';
   import { createValidity } from '../lib/formValidity';
   import { profileStore } from '../lib/stores/profile';
@@ -96,14 +97,15 @@
     if (!draft || invalid.size > 0) return;
     saving = true;
     saveError = '';
+    const sent = $state.snapshot(draft);
     try {
-      const stored = await api.saveProfile($state.snapshot(draft));
+      const stored = await api.saveProfile(sent);
       applied = JSON.stringify(stored);
       draft = structuredClone(stored);
       dirty = false;
       saved = true;
     } catch (err) {
-      saveError = errorMessage(err);
+      saveError = nameEntry(errorMessage(err), sent);
     } finally {
       saving = false;
     }

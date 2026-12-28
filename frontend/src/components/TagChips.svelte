@@ -6,6 +6,7 @@
    * the profile takes that spelling. A profile keeps at most
    * PROFILE_LIMITS.tags, so a new fifth is refused with a message.
    */
+  import { onEntryDone } from '../lib/entryForm.svelte';
   import { PROFILE_LIMITS } from '../lib/profileLimits';
   import { cleanTag, tagKey } from '../lib/tags';
 
@@ -26,6 +27,7 @@
 
   let typed = $state('');
   let refusal = $state('');
+  let field = $state<HTMLInputElement>();
 
   const mine = $derived(new Set(tags.map(tagKey)));
   const picks = $derived(all.filter((t) => !mine.has(tagKey(t))));
@@ -53,6 +55,13 @@
     onchange(tags.filter((_, i) => i !== index));
   }
 
+  // A tag typed but not added yet: the form's Done adds it, or stays open on the refusal.
+  onEntryDone(() => {
+    add(typed);
+    if (refusal !== '') field?.focus();
+    return refusal === '';
+  });
+
   function onkeydown(e: KeyboardEvent): void {
     if (e.key === 'Enter') {
       e.preventDefault(); // inside a form, Enter adds the tag and saves nothing
@@ -77,6 +86,7 @@
     maxlength={PROFILE_LIMITS.tagLength}
     placeholder="Add a tag"
     aria-label="New tag: {name}"
+    bind:this={field}
     bind:value={typed}
     {onkeydown}
   />

@@ -86,6 +86,29 @@ func (p *ProfileAPI) OpenCurrentResume() error {
 	return p.app.public("ProfileAPI.OpenCurrentResume", c.Opener.OpenFile(path))
 }
 
+// ExportResume builds a PDF resume from the saved profile, not from the
+// screen's unsaved edits, into the save folder's Resumes (R104). It becomes
+// the current resume when useAsCurrent or when there is none yet.
+func (p *ProfileAPI) ExportResume(useAsCurrent bool) (resume.Exported, error) {
+	c, svc, err := p.app.services()
+	if err != nil {
+		return resume.Exported{}, err
+	}
+	saved, err := svc.Profile.Get(p.app.ctx)
+	if err != nil {
+		return resume.Exported{}, p.app.public("ProfileAPI.ExportResume", err)
+	}
+	folder, chosen, err := svc.SaveFolder.ChosenIn(p.app.ctx, c.DB().Reader())
+	if err != nil {
+		return resume.Exported{}, p.app.public("ProfileAPI.ExportResume", err)
+	}
+	if !chosen {
+		folder = ""
+	}
+	out, err := svc.Resume.Export(p.app.ctx, saved, folder, useAsCurrent)
+	return out, p.app.public("ProfileAPI.ExportResume", err)
+}
+
 // pickAndStoreResume shows the file dialog, reads the chosen file in Go
 // (its bytes never cross the JavaScript bridge) and stores it unchanged.
 func (a *App) pickAndStoreResume(r *resume.Service) (info resume.FileInfo, cancelled bool, err error) {

@@ -61,7 +61,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "..\build\bin\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
-; The bundled fonts' licences (SIL OFL 1.1): Manrope in the UI, Tinos in the letters.
+; The bundled fonts' licences (SIL OFL 1.1): Manrope in the UI, Tinos in the letter and resume PDFs.
 Source: "..\frontend\src\assets\fonts\OFL.txt"; DestDir: "{app}\licenses"; DestName: "Manrope-OFL.txt"; Flags: ignoreversion
 Source: "..\internal\pdf\fonts\OFL.txt"; DestDir: "{app}\licenses"; DestName: "Tinos-OFL.txt"; Flags: ignoreversion
 #ifdef WebView2Bootstrapper

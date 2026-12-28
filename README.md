@@ -141,6 +141,6 @@ Read every letter and answer before you send it. LeGaJ never sends or submits an
 
 LeGaJ is released under the [MIT License](LICENSE).
 
-It bundles two fonts under the [SIL Open Font License 1.1](https://openfontlicense.org): Manrope for the wordmark and headings, and Tinos for the letters' PDFs. Their licences sit beside them (`frontend/src/assets/fonts/OFL.txt`, `internal/pdf/fonts/OFL.txt`) and are installed in LeGaJ's `licenses` folder.
+It bundles two fonts under the [SIL Open Font License 1.1](https://openfontlicense.org): Manrope for the wordmark and headings, and Tinos for the PDFs of letters and resumes. Their licences sit beside them (`frontend/src/assets/fonts/OFL.txt`, `internal/pdf/fonts/OFL.txt`) and are installed in LeGaJ's `licenses` folder.
 
 Made by Roberto Montero ([LinkedIn](https://linkedin.com/in/alvvays)).

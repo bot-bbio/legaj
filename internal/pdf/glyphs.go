@@ -11,12 +11,23 @@ import (
 	"github.com/bot-bbio/legaj/internal/apperr"
 )
 
-// coverage is the set of characters both embedded fonts can draw. gopdf
-// draws anything else as nothing, silently, so a name in another script
-// would vanish from the letter (the A11 bug class R24 exists to prevent).
+// coverage is the set of characters both of the letter's fonts can draw.
+// gopdf draws anything else as nothing, silently, so a name in another
+// script would vanish from the letter (the A11 bug class R24 exists to
+// prevent).
 var coverage = sync.OnceValues(func() (map[rune]bool, error) {
+	return covered(regularTTF, boldTTF)
+})
+
+// resumeCoverage is the same for the resume, which also prints italics (R104).
+var resumeCoverage = sync.OnceValues(func() (map[rune]bool, error) {
+	return covered(regularTTF, boldTTF, italicTTF)
+})
+
+// covered returns the characters every one of the fonts can draw.
+func covered(fonts ...[]byte) (map[rune]bool, error) {
 	both := map[rune]bool{}
-	for i, data := range [][]byte{regularTTF, boldTTF} {
+	for i, data := range fonts {
 		var p core.TTFParser
 		if err := p.ParseFontData(data); err != nil {
 			return nil, err
@@ -38,11 +49,10 @@ var coverage = sync.OnceValues(func() (map[rune]bool, error) {
 		}
 	}
 	return both, nil
-})
+}
 
 // unprintable lists, in order of first appearance, the characters of the
-// letter that the fonts can't draw. Whitespace and control characters are
-// layout, not glyphs.
+// letter that the fonts can't draw.
 func unprintable(l Letter) ([]rune, error) {
 	cov, err := coverage()
 	if err != nil {
@@ -50,6 +60,12 @@ func unprintable(l Letter) ([]rune, error) {
 	}
 	texts := append([]string{l.Name, l.Contact, l.Date, l.Salutation, l.Closing, l.Signature}, l.Recipient...)
 	texts = append(texts, l.Paragraphs...)
+	return missing(cov, texts), nil
+}
+
+// missing lists, in order of first appearance, the characters of texts
+// outside cov. Whitespace and control characters are layout, not glyphs.
+func missing(cov map[rune]bool, texts []string) []rune {
 	seen := map[rune]bool{}
 	var out []rune
 	for _, t := range texts {
@@ -61,7 +77,7 @@ func unprintable(l Letter) ([]rune, error) {
 			out = append(out, r)
 		}
 	}
-	return out, nil
+	return out
 }
 
 // checkPrintable refuses a letter with characters the fonts can't draw,
@@ -75,6 +91,12 @@ func checkPrintable(l Letter) error {
 	if len(bad) == 0 {
 		return nil
 	}
+	return apperr.New(apperr.CodeInvalid, fmt.Sprintf(
+		"The letter has characters LeGaJ's PDF font can't print: %s. Replace them and try again.", named(bad)))
+}
+
+// named lists the first ten characters for a message.
+func named(bad []rune) string {
 	names := make([]string, 0, len(bad))
 	for i, r := range bad {
 		if i == 10 {
@@ -83,6 +105,5 @@ func checkPrintable(l Letter) error {
 		}
 		names = append(names, string(r))
 	}
-	return apperr.New(apperr.CodeInvalid, fmt.Sprintf(
-		"The letter has characters LeGaJ's PDF font can't print: %s. Replace them and try again.", strings.Join(names, " ")))
+	return strings.Join(names, " ")
 }

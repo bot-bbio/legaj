@@ -19,6 +19,23 @@ func stepsDone(t *testing.T, f *fixture) map[onboarding.StepID]bool {
 
 // TestR65_ResumeStepPendingAfterAFailedRead reproduces the 2026-11-08 bug:
 // the resume was stored, its read failed, and the step showed as done.
+// Finish is the wizard's only way out, and the clipper is its last step, so
+// finishing counts that step done; the others still need their data (R102).
+func TestR102_ClipperStepDoneWhenTheWizardFinishes(t *testing.T) {
+	f := newFixture(t)
+	if stepsDone(t, f)[onboarding.StepClipper] {
+		t.Fatal("the clipper step is done before any clip or Finish")
+	}
+	if err := f.svc.Finish(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for id, ok := range stepsDone(t, f) {
+		if want := id == onboarding.StepClipper; ok != want {
+			t.Errorf("after Finish, step %s done = %v, want %v", id, ok, want)
+		}
+	}
+}
+
 func TestR65_ResumeStepPendingAfterAFailedRead(t *testing.T) {
 	f := newFixture(t)
 	now := store.FormatTime(time.Now())

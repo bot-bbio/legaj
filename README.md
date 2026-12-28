@@ -26,7 +26,7 @@ On first launch a short setup walks you through:
 5. Your **letter style**: a template made from a cover letter you wrote, or LeGaJ's built-in one.
 6. The **clipper**, a bookmark that saves job postings to LeGaJ.
 
-Any step can be skipped and finished later from the checklist at the top of the app. **Run setup again** (Home or Settings) goes through it all again.
+Any step can be skipped and finished later from the setup checklist on Home. **Run setup again** (Home or Settings) goes through it all again.
 
 ### Build from source
 

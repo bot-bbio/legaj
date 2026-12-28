@@ -49,6 +49,9 @@
     failure = '';
     try {
       await api.finishOnboarding();
+      // Finishing completes the clipper step (R102): Home's checklist must
+      // show that at once, not after the change event.
+      await onboardingStore.refresh();
       closeWizard();
       navigate('home');
     } catch (err) {

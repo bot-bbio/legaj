@@ -2,8 +2,9 @@
   /**
    * Home (R45, D47): where the search stands and what needs doing today.
    * With no jobs it's the same board at zero, saying how to start (R110).
-   * The setup checklist sits above every tab, Home included (R7).
+   * The setup checklist sits at its top, and on no other tab (R102).
    */
+  import SetupChecklist from '../components/SetupChecklist.svelte';
   import type { Stage } from '../lib/api';
   import { stageLabel } from '../lib/stages';
   import { dueStore } from '../lib/stores/due';
@@ -24,6 +25,7 @@
     new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 </script>
 
+<SetupChecklist />
 <h1>Let's get a job!</h1>
 
 {#if $statsStore.status === 'error'}

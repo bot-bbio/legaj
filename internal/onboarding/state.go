@@ -2,11 +2,11 @@
 //
 // Step completion is derived from the data itself: a key is saved, a save
 // folder is chosen, a resume read was saved to the profile, the profile
-// has a name, a letter style was saved, a job has been clipped. So a
-// skipped step stays on the resumable checklist until it's actually done,
-// and there's no separate bookkeeping to drift. Only "the user went through
-// the wizard" and "the user chose to fill in the profile by hand" are
-// stored.
+// has a name, a letter style was saved, a job has been clipped or the wizard
+// was finished. So a skipped step stays on the resumable checklist until
+// it's actually done, and there's no separate bookkeeping to drift. Only
+// "the user went through the wizard" and "the user chose to fill in the
+// profile by hand" are stored.
 package onboarding
 
 import (
@@ -121,13 +121,15 @@ func (s *Service) State(ctx context.Context) (State, error) {
 			{ID: StepResume, Done: read || byHand},
 			{ID: StepProfile, Done: profile},
 			{ID: StepLetter, Done: letter},
-			{ID: StepClipper, Done: clipped},
+			// The clipper is the wizard's last step and Finish its only way
+			// out, so finishing completes it (R102); a clip does too.
+			{ID: StepClipper, Done: clipped || finished},
 		},
 	}, nil
 }
 
-// Finish records that the user went through the wizard. Unfinished steps
-// remain on the checklist.
+// Finish records that the user went through the wizard. That completes the
+// clipper step (R102); the other unfinished steps remain on the checklist.
 func (s *Service) Finish(ctx context.Context) error { return s.setTrue(ctx, finishedKey) }
 
 // FillInByHand records that the user chose to fill in the profile by hand,

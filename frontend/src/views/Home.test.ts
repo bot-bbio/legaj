@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { get } from 'svelte/store';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { DueView, StatsView } from '../lib/api';
+import type { DueView, OnboardingState, StatsView } from '../lib/api';
 import type { EntityChange } from '../lib/events';
 
 // A controllable change feed, so a test can play the backend's change events.
@@ -48,7 +48,12 @@ const stats: StatsView = {
 const api = {
   pipelineStats: vi.fn<() => Promise<StatsView>>(),
   followupsDue: vi.fn<() => Promise<DueView[]>>(),
+  onboardingState: vi.fn<() => Promise<OnboardingState>>(),
 };
+const setup = (pending: string[]): OnboardingState => ({
+  finished: true,
+  steps: ['key', 'folder', 'resume', 'profile', 'letter', 'clipper'].map((id) => ({ id, done: !pending.includes(id) })),
+});
 vi.mock('../lib/api', () => ({ api }));
 
 const { default: Home } = await import('./Home.svelte');
@@ -67,9 +72,27 @@ describe('R45 Home', () => {
     vi.clearAllMocks();
     api.pipelineStats.mockResolvedValue(stats);
     api.followupsDue.mockResolvedValue([due(1)]);
+    api.onboardingState.mockResolvedValue(setup([]));
     route.set('home');
     closeWizard();
     takePipelineIntent();
+  });
+
+  it('R102: shows the setup checklist above the heading while a step is pending, and none when setup is done', async () => {
+    api.onboardingState.mockResolvedValue(setup(['folder', 'letter']));
+    const first = render(Home);
+    const checklist = await screen.findByRole('complementary', { name: 'Finish setting up' });
+    expect(within(checklist).getAllByRole('button').map((b) => b.textContent.trim())).toEqual([
+      'Choose your save folder',
+      'Choose your letter style',
+    ]);
+    const heading = screen.getByRole('heading', { level: 1 });
+    expect(checklist.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    first.unmount();
+
+    api.onboardingState.mockResolvedValue(setup([]));
+    await shown();
+    expect(screen.queryByRole('complementary', { name: 'Finish setting up' })).toBeNull();
   });
 
   it('says "Let\'s get a job!" and shows a bar per open stage with its count', async () => {

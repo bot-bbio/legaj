@@ -710,11 +710,17 @@ async function mainPhase() {
     record('R18', 'Fallback the page offers: the copied clipper, pasted as a favorite\'s address, shows on the bar', bookmarkInstalled ? 'PASS' : 'FAIL', bookmarkInstalled ? 'favorite made from the clipboard text' : 'Edge shows no favorite');
   }
 
-  await check('item45', 'Finish the wizard', async () => {
+  // Every step was done above, and Finish completes the clipper step (R102),
+  // so Home opens with no setup checklist.
+  await check('R102', 'Finish the wizard: Home opens with no setup checklist, the clipper step done at Finish', async () => {
     await focusApp();
     await press('Finish');
     await waitNoText(/Set up LeGaJ/);
+    await waitText(/Let.s get a job!/, 10000);
+    const text = await appText();
     await shot('after-wizard');
+    const left = text.match(/Finish setting up LeGaJ.{0,160}/s)?.[0];
+    return left ? fail(`the checklist still shows: ${left}`) : pass('Home, with no checklist');
   });
 
   // Skip review is on by default (R99); the letter checks below drive the
@@ -733,9 +739,8 @@ async function mainPhase() {
 
   // ---- First clip (R18)
   let port = clipPort();
-  await check('R18', 'A real favorite click on a job page saves it with no click (R100): the job is in Pipeline at once and "Install the clipper" leaves the checklist', async () => {
+  await check('R18', 'A real favorite click on a job page saves it with no click (R100): the job is in Pipeline at once', async () => {
     if (!bookmarkInstalled) return skip('no favorite to click');
-    const before = /Install the clipper/.test(await appText());
     await navigate(localJob(1, 'Data Analyst', 'Babbage and Co'));
     const r = await clipCurrentPage('local', port);
     if (!/good/.test(r.kind)) return fail(`popup says "${r.status}"`);
@@ -745,8 +750,6 @@ async function mainPhase() {
     if (row && row.source !== 'clip') problems.push(`row source is ${row.source}`);
     await nav('Pipeline');
     await waitText(/Babbage and Co/, 10000).catch(() => problems.push('the row is not shown in Pipeline'));
-    if (!before) problems.push('"Install the clipper" was not on the checklist before the clip');
-    await waitNoText(/Install the clipper/, 10000).catch(() => problems.push('"Install the clipper" is still on the checklist'));
     await shot('after-first-clip');
     return problems.length ? fail(problems.join('; ')) : pass(`popup: "${r.status}"; row: ${row.company} / ${row.role} / ${row.location}${r.lna ? '; LOCAL NETWORK PROMPT SEEN' : ''}`);
   });

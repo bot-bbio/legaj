@@ -1,24 +1,30 @@
 import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { OnboardingState } from './lib/api';
+
+// Setup is done unless a test says otherwise.
+const allDone = (): OnboardingState => ({
+  finished: true,
+  steps: ['key', 'resume', 'profile', 'clipper'].map((id) => ({ id, done: true })),
+});
+const onboardingState = vi.hoisted(() => vi.fn<() => Promise<OnboardingState>>());
 
 // The views behind the nav load their own data; give them empty answers.
 vi.mock('./lib/events', () => ({ onEntityChanged: () => () => {} }));
 vi.mock('./lib/api', () => ({
   api: {
     startup: () => Promise.resolve({ kind: 'ready', movedAside: '', backups: [], message: '' }),
-    onboardingState: () =>
-      Promise.resolve({
-        finished: true,
-        steps: ['key', 'resume', 'profile', 'clipper'].map((id) => ({ id, done: true })),
-      }),
+    onboardingState,
     clipStatus: () => Promise.resolve({ running: true, port: 47123, needsReinstall: true, message: '' }),
     setWindowTheme: () => undefined,
     currentResume: () => Promise.resolve({ id: 0, fileName: '', sizeBytes: 0, uploadedAt: '' }),
     getProfile: () =>
       Promise.resolve({
         fullName: '', email: '', phone: '', location: '', headline: '', targetRole: '', summary: '',
-        links: [], experiences: [], education: [], skills: [],
+        linkedIn: '', gitHub: '', website: '',
+        links: [], experiences: [], education: [], projects: [], research: [], skills: [], sections: [],
       }),
     getSettings: () =>
       Promise.resolve({
@@ -29,10 +35,19 @@ vi.mock('./lib/api', () => ({
     models: () => Promise.resolve({ models: [], order: [] }),
     saveFolder: () => Promise.resolve({ path: 'C:\\Users\\ada\\Documents\\LeGaJ', chosen: true, synced: '' }),
     letterMove: () => Promise.resolve({ moved: 0, failed: [] }),
+    // Profile's letter style reads these (R83).
+    letterPrefs: () =>
+      Promise.resolve({ count: 2, emphasis: [], keySkills: [], emphasisGone: false, roles: [], skills: [] }),
+    letterTemplate: () => Promise.resolve({ source: 'builtin', text: 'Dear {{hiring_manager}},' }),
   },
 }));
 
 const { default: App } = await import('./App.svelte');
+const { navigate } = await import('./lib/stores/route');
+
+beforeEach(() => {
+  onboardingState.mockResolvedValue(allDone());
+});
 
 async function mainNav(): Promise<HTMLElement> {
   render(App);
@@ -84,6 +99,30 @@ describe('R44 navigation', () => {
     await userEvent.click(within(nav).getByRole('button', { name: 'Interviews' }));
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Interviews');
     expect(within(nav).getByRole('button', { current: 'page' })).toHaveTextContent('Interviews');
+  });
+});
+
+describe('R102 setup checklist', () => {
+  it('R102: the checklist shows on Home and on no other tab', async () => {
+    onboardingState.mockResolvedValue({
+      finished: true,
+      steps: [
+        { id: 'key', done: true },
+        { id: 'letter', done: false },
+      ],
+    });
+    navigate('home');
+    const nav = await mainNav();
+    const checklist = (): HTMLElement | null => screen.queryByRole('complementary', { name: 'Finish setting up' });
+    await vi.waitFor(() => expect(checklist()).toBeInTheDocument());
+    expect(checklist()).toHaveTextContent('Choose your letter style');
+    for (const tab of ['Pipeline', 'Interviews', 'Files', 'Profile', 'Settings', 'Help']) {
+      await userEvent.click(within(nav).getByRole('button', { name: tab }));
+      expect(within(nav).getByRole('button', { current: 'page' })).toHaveTextContent(tab);
+      expect(checklist()).toBeNull();
+    }
+    await userEvent.click(within(nav).getByRole('button', { name: 'Home' }));
+    expect(checklist()).toBeInTheDocument();
   });
 });
 

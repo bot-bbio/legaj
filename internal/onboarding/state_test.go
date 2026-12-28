@@ -132,7 +132,8 @@ func TestR7_FinishPersistsAndSkippedStepsStayOnChecklist(t *testing.T) {
 		t.Fatal("Finish didn't persist")
 	}
 	for id, ok := range done(st) {
-		if ok {
+		// Finishing counts the clipper step done (R102).
+		if ok && id != onboarding.StepClipper {
 			t.Errorf("skipped step %s reported done", id)
 		}
 	}

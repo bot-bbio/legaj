@@ -194,6 +194,11 @@ describe('R65 setup wizard', () => {
     expect(api.saveProfile).not.toHaveBeenCalled();
     expect(api.finishOnboarding).not.toHaveBeenCalled();
 
+    // As the backend does, finishing counts the clipper step done (R102).
+    api.finishOnboarding.mockImplementationOnce(() => {
+      api.onboardingState.mockResolvedValue(state(true, ['clipper']));
+      return Promise.resolve();
+    });
     await userEvent.click(screen.getByRole('button', { name: /finish/i }));
     expect(api.finishOnboarding).toHaveBeenCalledTimes(1);
     const checklist = await screen.findByRole('complementary', { name: /finish setting up/i });
@@ -204,12 +209,30 @@ describe('R65 setup wizard', () => {
       'Upload your resume',
       'Check your profile',
       'Choose your letter style',
-      'Install the clipper',
     ]);
 
     // Resuming opens the wizard at that step.
     await userEvent.click(within(checklist).getByRole('button', { name: /upload your resume/i }));
     expect(await screen.findByRole('button', { name: /choose resume file/i })).toBeInTheDocument();
+  });
+
+  it('R102: finishing the wizard marks the clipper step done', async () => {
+    api.onboardingState.mockResolvedValue(state(false, ['key', 'folder', 'resume', 'profile', 'letter']));
+    // The backend counts the clipper step done once the wizard is finished.
+    api.finishOnboarding.mockImplementationOnce(() => {
+      api.onboardingState.mockResolvedValue(state(true, STEPS));
+      return Promise.resolve();
+    });
+    render(App);
+    await screen.findByRole('heading', { name: /set up legaj/i });
+    await goTo('Clipper');
+    expect(document.body.textContent).not.toMatch(/setup checklist|first clip/i);
+    await userEvent.click(screen.getByRole('button', { name: /finish/i }));
+    // Home opens with the state as it is now: nothing is left to set up.
+    expect(await screen.findByRole('heading', { level: 1, name: "Let's get a job!" })).toBeInTheDocument();
+    expect(api.onboardingState.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByRole('complementary', { name: /finish setting up/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Install the clipper' })).toBeNull();
   });
 
   it('the clipper step offers the real bookmarklet (R18)', async () => {

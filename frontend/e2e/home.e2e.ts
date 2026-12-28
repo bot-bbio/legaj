@@ -65,6 +65,29 @@ test("R110: a bar's track still shows while the pointer is on it", async ({ page
   await expectAllHandled(page);
 });
 
+test.describe('Home with setup left to do', () => {
+  test.use({ viewport: VIEWPORTS[0] });
+
+  test('R102: the setup checklist shows on Home, with no overflow, and on no other tab', async ({ page }) => {
+    const data = baseData(60);
+    data.onboarding.steps.push({ id: 'letter', done: false });
+    await installFakeBackend(page, data);
+    await page.goto('/');
+    const checklist = page.getByRole('complementary', { name: 'Finish setting up' });
+    await expect(checklist).toBeVisible();
+    await expect(checklist.getByRole('button', { name: 'Choose your letter style' })).toBeVisible();
+    expect(await horizontalOverflow(page)).toEqual([]);
+    await snapshot(page, 'home-checklist', 'light');
+    const nav = page.getByRole('navigation', { name: 'Main' });
+    for (const tab of ['Pipeline', 'Interviews', 'Files', 'Profile', 'Settings', 'Help']) {
+      await nav.getByRole('button', { name: tab }).click();
+      await expect(nav.getByRole('button', { name: tab })).toHaveAttribute('aria-current', 'page');
+      await expect(checklist).toHaveCount(0);
+    }
+    await expectAllHandled(page);
+  });
+});
+
 test('R45: a stage bar opens Pipeline filtered to its stage', async ({ page }) => {
   await openHome(page, 60);
   const bar = page.getByRole('region', { name: 'Your pipeline' }).getByRole('button', { name: /^Applied \d+$/ });
